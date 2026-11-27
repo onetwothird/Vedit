@@ -6,6 +6,9 @@
 # 2. packaging\build_engine.py: the engine folder and FFmpeg, into app\src-tauri\engine and app\src-tauri\ffmpeg
 # 3. npm run tauri build: the NSIS installer in app\src-tauri\target\release\bundle\nsis
 #
+# Sync with the website: set VITE_CLOUD_URL to the cloud API address (the Modal URL of vedit-engine's api) first.
+# The app then syncs with that API, and its CSP allows that one origin instead of every *.modal.run address.
+#
 # Update signing: set TAURI_SIGNING_PRIVATE_KEY to the path or contents of the private updater key (kept outside the
 # repo, for example %USERPROFILE%\.tauri\vedit-updater.key) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty if none).
 $ErrorActionPreference = "Stop"
@@ -28,6 +31,13 @@ if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
 }
 Set-Location app
 npm ci
-npm run tauri build
+if ($env:VITE_CLOUD_URL) {
+  # sync with the website: the app talks to this one cloud API, so the CSP allows only its origin
+  npm run csp:desktop
+  if ($LASTEXITCODE -ne 0) { throw "VITE_CLOUD_URL must be the cloud API address, like https://<workspace>--vedit-engine-api.modal.run" }
+  npm run tauri build -- --config src-tauri/tauri.cloud.conf.json
+} else {
+  npm run tauri build
+}
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
 Get-ChildItem src-tauri\target\release\bundle\nsis

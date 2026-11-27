@@ -147,7 +147,7 @@ def test_supabase_charge_ok_sends_expected_request():
     u.charge(UID, "j1", 600)
     assert seen["url"] == "https://example.supabase.test/rest/v1/rpc/vedit_charge"
     assert seen["headers"]["apikey"] == KEY
-    assert seen["headers"]["authorization"] == f"Bearer {KEY}"
+    assert "authorization" not in seen["headers"]  # KEY is not a JWT (see the header tests below)
     assert seen["body"] == {
         "p_uid": UID,
         "p_job_id": "j1",
@@ -240,3 +240,36 @@ def test_supabase_status_bad_shape_is_error():
 
     with pytest.raises(UsageError):
         _make(lambda req: httpx.Response(200, json={"seconds_used": 1})).status(UID)
+
+
+def _headers_for(key):
+    httpx = pytest.importorskip("httpx")
+    seen = {}
+
+    def handler(req):
+        seen.update(req.headers)
+        return httpx.Response(200, json=60)
+
+    SupabaseUsage("https://example.supabase.test", key, transport=httpx.MockTransport(handler),
+                  now=clock()).remaining(UID)
+    return seen
+
+
+def test_supabase_secret_key_goes_only_in_apikey():
+    """An sb_secret_ key is not a JWT: sent as a Bearer token the gateway may reject it."""
+    key = "sb_" + "secret_" + "fake" * 8
+    h = _headers_for(key)
+    assert h["apikey"] == key
+    assert "authorization" not in h
+
+
+def test_supabase_legacy_jwt_key_also_goes_as_bearer():
+    key = ".".join(["eyJ" + "fakeheader", "eyJ" + "fakepayload", "fakesignature"])
+    h = _headers_for(key)
+    assert h["apikey"] == key
+    assert h["authorization"] == f"Bearer {key}"
+
+
+@pytest.mark.parametrize("key", ["a.b", "a..c", ".b.c", "a.b.c.d"])
+def test_supabase_key_that_is_not_three_parts_is_not_bearer(key):
+    assert "authorization" not in _headers_for(key)

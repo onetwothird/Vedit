@@ -95,6 +95,16 @@ class MemoryUsage:
             c["refunded"] = True
 
 
+def _auth_headers(key: str) -> dict[str, str]:
+    """The key always goes as `apikey`. A legacy service_role key is a JWT and is also sent as the Bearer token; a new
+    sb_secret_ key is not a JWT, and the gateway may reject it as a Bearer token, so it goes in `apikey` alone."""
+    headers = {"apikey": key}
+    parts = key.split(".")
+    if len(parts) == 3 and all(parts):
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
+
+
 class SupabaseUsage:
     """Calls the vedit_* Postgres functions (cloud/supabase/001_usage.sql) through PostgREST with the secret key."""
 
@@ -117,7 +127,7 @@ class SupabaseUsage:
         self._client = httpx.Client(
             transport=transport,
             timeout=RPC_TIMEOUT_SECONDS,
-            headers={"apikey": secret_key, "Authorization": f"Bearer {secret_key}"},
+            headers=_auth_headers(secret_key),
         )
 
     def _rpc(self, fn: str, body: dict[str, Any]) -> Any:
