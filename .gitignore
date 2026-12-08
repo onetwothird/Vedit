@@ -7,6 +7,8 @@ __pycache__/
 *.wav
 *.mp3
 !examples/**
+!app/public/mock/sample.mp4
+!app/src/screens/home/podcast.mp4
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
@@ -22,3 +24,18 @@ Claude outputs/
 juan_fact_a_day/
 alam_mo_ba/
 docs/superpowers/
+
+# brainstorm mockups and plan-execution scratch
+.superpowers/
+
+# vedit Studio app
+app/node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/bin/
+app/src-tauri/engine/
+app/src-tauri/ffmpeg/
+app/src-tauri/gen/schemas/
+
+# Local-only previews (third-party footage and memes, not cleared for release)
+app/src/screens/home/*-local.*

@@ -1,0 +1,120 @@
+/* Sign in: the product on the left (the Home hero, playing), the ways in on the right.
+   The mode switch is the app's segmented control, full width. One surface, no cards. */
+.signin { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(440px, 1fr); height: 100vh; overflow-y: auto; background: var(--panel); }
+
+/* The product side is a monitor, like Import's viewer: black in both themes, crop marks in the corners. */
+.signin-show {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
+  padding: 40px 56px 48px; background: #000; color: #f2f2f0; overflow: hidden; isolation: isolate;
+  background-image: radial-gradient(ellipse 70% 55% at 50% 48%, #ffffff0d, transparent 72%);
+}
+.signin-marks i { position: absolute; z-index: 1; width: 26px; height: 26px; border: 0 solid #ffffff4d; }
+.signin-marks i:nth-child(1) { top: 20px; left: 20px; border-top-width: 2px; border-left-width: 2px; }
+.signin-marks i:nth-child(2) { top: 20px; right: 20px; border-top-width: 2px; border-right-width: 2px; }
+.signin-marks i:nth-child(3) { bottom: 20px; left: 20px; border-bottom-width: 2px; border-left-width: 2px; }
+.signin-marks i:nth-child(4) { bottom: 20px; right: 20px; border-bottom-width: 2px; border-right-width: 2px; }
+.signin-show .signin-word { color: #f2f2f0; }
+.signin-brand { display: flex; align-items: center; gap: 9px; line-height: 1; }
+.signin-word { font: 400 22px/1 var(--pixel); font-synthesis: none; letter-spacing: .01em; color: var(--ink); }
+.signin-art { display: grid; place-items: center; }
+.signin-art .hero-art { justify-self: center; max-width: 720px; }
+.signin-line { max-width: 22ch; font: 400 34px/1.15 var(--pixel); font-synthesis: none; letter-spacing: 0; color: #f2f2f0; }
+
+.signin-main { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; min-width: 0; }
+
+/* The form column: no frame, no card. */
+.signin-card {
+  position: relative; width: 100%; max-width: 400px;
+  display: flex; flex-direction: column; justify-content: center; padding: 32px;
+}
+.signin-card > * { flex-shrink: 0; }
+/* Room for two lines, text set on the bottom one: switching modes grows the title upward and the switch stays put. */
+.signin-title {
+  display: flex; align-items: flex-end; min-height: 2.2em;
+  font: 400 40px/1.1 var(--pixel); font-synthesis: none; letter-spacing: 0; color: var(--ink);
+}
+
+.signin-modes { display: flex; margin: 24px 0; }
+.signin-modes .seg-tab { flex: 1 1 0; height: 32px; padding: 0 12px; font-size: 13px; }
+
+.signin-social { display: flex; flex-direction: column; gap: 8px; }
+.social {
+  display: flex; align-items: center; justify-content: center; gap: 10px; height: 44px; border-radius: var(--r-control);
+  border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); font: 500 14px var(--sans);
+  transition: background-color .15s, border-color .15s;
+}
+.social svg { width: 18px; height: 18px; }
+.social:hover:not(:disabled) { background: var(--chip); border-color: color-mix(in srgb, var(--ink) 25%, var(--line-2)); }
+.social:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.social:disabled { opacity: .6; cursor: progress; }
+
+.signin-or { display: flex; align-items: center; gap: 12px; margin: 20px 0; font-size: 12px; color: var(--body); }
+.signin-or::before, .signin-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.signin-form { display: flex; flex-direction: column; gap: 16px; }
+.field-text { display: flex; flex-direction: column; gap: 6px; }
+.field-text > span { font: 500 12.5px var(--sans); color: var(--body); }
+.field-text input {
+  height: 42px; padding: 0 12px; border-radius: var(--r-control); border: 1px solid var(--line-2);
+  background: var(--bg); color: var(--ink); font: 400 14px var(--sans); transition: border-color .15s;
+}
+.field-text input:hover { border-color: color-mix(in srgb, var(--ink) 25%, var(--line-2)); }
+.field-text input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.field-text small { font-size: 12px; color: var(--body); }
+
+/* The name field opens (0fr to 1fr) when creating an account. The inner padding keeps the focus ring unclipped. */
+.name-slot {
+  display: grid; grid-template-rows: 0fr; margin-bottom: -16px; opacity: 0;
+  transition: grid-template-rows .32s cubic-bezier(.2, .9, .25, 1), margin .32s cubic-bezier(.2, .9, .25, 1), opacity .2s;
+}
+.name-slot.open { grid-template-rows: 1fr; margin-bottom: 0; opacity: 1; }
+.name-slot > div { min-height: 0; overflow: hidden; padding: 3px; margin: -3px; }
+
+.signin-submit { justify-content: center; height: 44px; margin-top: 4px; font-size: 14px; }
+
+/* The way past sign in sits just outside the frame: not part of the form. */
+.signin-skip { margin-top: 16px; padding: 0; font: 500 13px/20px var(--sans); color: var(--body); }
+.signin-skip:hover { color: var(--ink); }
+.signin-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.signin-form .notice {
+  padding: 10px 12px; border-radius: var(--r-control); background: var(--chip);
+  font-size: 13px; line-height: 1.5; color: var(--ink);
+}
+
+/* A short waveform over the form that the playhead sweeps across once. On phones and narrow windows, where the
+   product panel is hidden, the wordmark sits above it. */
+.signin-strip { width: 100%; max-width: 400px; padding: 0 32px; display: none; }
+.signin-strip .signin-brand { display: none; }
+.signin-wave { position: relative; height: 56px; margin-top: 16px; overflow: hidden; color: var(--line-2); }
+.signin-wave svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.signin-sweep { position: absolute; inset: 0; transform: translateX(62%); }
+.signin-sweep i { position: absolute; left: 0; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); }
+.signin-sweep i::before {
+  content: ""; position: absolute; top: 0; left: -4px; width: 10px; height: 10px; background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .signin-sweep { animation: sweep 1.6s cubic-bezier(.45, 0, .2, 1) .2s both; }
+}
+@keyframes sweep { from { transform: translateX(0); } to { transform: translateX(62%); } }
+
+@media (max-width: 980px) {
+  .signin { grid-template-columns: minmax(0, 1fr); }
+  .signin-show { display: none; }
+  .signin-main { justify-content: flex-start; padding: 24px 16px 32px; }
+  .signin-strip { display: block; padding: 0; margin-bottom: 16px; }
+  .signin-strip .signin-brand { display: flex; }
+  .signin-card { justify-content: flex-start; }
+}
+@media (max-width: 1240px) {
+  .signin-show { padding: 36px 40px 40px; }
+  .signin-line { font-size: 28px; }
+}
+@media (max-width: 480px) {
+  .signin-card { padding: 28px 20px; }
+  .signin-title { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .name-slot { transition: none; }
+}

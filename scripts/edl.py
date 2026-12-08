@@ -15,6 +15,9 @@ from common import die, even, ffprobe, load_json, parse_time  # noqa: E402
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
 DEFAULT_PAD = (0.10, 0.18)
+TRANSITIONS = ("none", "crossfade", "whip")  # between kept segments; "none" is a hard cut
+TRANSITION_DURATION = 0.4  # seconds, when the edl names a type but no duration
+TRANSITION_RANGE = (0.1, 1.5)
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic"}
 
 
@@ -23,8 +26,55 @@ def is_image(path: str, info: dict) -> bool:
                                                       and info.get("duration", 0) < 0.5)
 
 
+def word_range(W: list[dict] | None, a: int, b: int, pad, alias: str = "main") -> tuple[float, float]:
+    """Source-time span of words a..b with the clip pad applied, clamped to the midpoint of the neighbouring gaps."""
+    if not W:
+        raise ValueError(f"clip uses 'words' but no transcript for '{alias}' (run analyze.py/transcribe.py)")
+    if not (0 <= a <= b < len(W)):
+        raise ValueError(f"word range [{a},{b}] out of bounds for '{alias}' (0..{len(W) - 1})")
+    p0, p1 = pad
+    start = W[a]["start"] - p0
+    if a > 0:
+        start = max(start, (W[a - 1]["end"] + W[a]["start"]) / 2)
+    end = W[b]["end"] + p1
+    if b + 1 < len(W):
+        end = min(end, (W[b]["end"] + W[b + 1]["start"]) / 2)
+    return max(0.0, start), end
+
+
+def transition_of(edl: dict) -> dict:
+    """The edl's "transition" as {"type", "duration"}: missing or "none" is a hard cut (duration 0). Raises ValueError
+    for an unknown type or a duration outside TRANSITION_RANGE."""
+    raw = edl.get("transition")
+    if raw is None:
+        return {"type": "none", "duration": 0.0}
+    raw = {"type": raw} if isinstance(raw, str) else raw
+    if not isinstance(raw, dict):
+        raise ValueError("transition must be an object")
+    kind = raw.get("type", "none")
+    if kind not in TRANSITIONS:
+        raise ValueError(f"transition type must be one of {', '.join(TRANSITIONS)}")
+    if kind == "none":
+        return {"type": "none", "duration": 0.0}
+    d = raw.get("duration", TRANSITION_DURATION)
+    lo, hi = TRANSITION_RANGE
+    if isinstance(d, bool) or not isinstance(d, (int, float)) or not lo <= d <= hi:
+        raise ValueError(f"transition duration must be a number from {lo} to {hi}")
+    return {"type": kind, "duration": float(d)}
+
+
+def clip_span(tin: float, tout: float, speed: float, fps: int | float) -> tuple[float, float]:
+    """(output duration, source end) of a clip once its length is snapped to whole output frames."""
+    if tout <= tin:
+        raise ValueError(f"out ({tout}) <= in ({tin})")
+    frames = max(1, round((tout - tin) / speed * fps))
+    dur = frames / fps
+    return dur, tin + dur * speed
+
+
 class Timeline:
-    def __init__(self, edl_path: str | Path, aspect: str | None = None):
+    def __init__(self, edl_path: str | Path, aspect: str | None = None, probe=None):
+        self._probe = probe or ffprobe  # callers that rebuild timelines often (Studio server) pass a cached probe
         self.path = Path(edl_path).resolve()
         self.dir = self.path.parent
         self.edl = load_json(self.path)
@@ -44,6 +94,10 @@ class Timeline:
         self.out = self._output()
         self.clips: list[dict] = []
         self._resolve_clips()
+        try:
+            self.transition = transition_of(self.edl)
+        except ValueError as e:
+            die(str(e))
 
     # ---------- sources ----------
     def _abs(self, p: str) -> str:
@@ -57,7 +111,7 @@ class Timeline:
             s["path"] = self._abs(s["path"])
             if not Path(s["path"]).exists():
                 die(f"source '{alias}' not found: {s['path']}")
-            s["info"] = ffprobe(s["path"])
+            s["info"] = self._probe(s["path"])
             s["is_image"] = is_image(s["path"], s["info"])
             s["synced"] = "offset" in s and alias != self.ref_alias(srcs)
             s["offset"] = float(s.get("offset", 0.0))
@@ -95,25 +149,46 @@ class Timeline:
         ref_img = self.sources[self.ref].get("is_image")
         o.setdefault("fps", 30 if ref_img else min(60, round(first.get("fps", 30)) or 30))
         o["path"] = self._abs(o.get("path", "final.mp4"))
-        o.setdefault("crf", 20)
+        o.setdefault("crf", 18)  # visually clean after Reels/TikTok re-encode it
         o.setdefault("preset", "medium")
         return o
 
     # ---------- clips ----------
     def _word_range(self, alias: str, a: int, b: int, pad) -> tuple[float, float]:
-        W = self.words_for(alias)
-        if not W:
-            die(f"clip uses 'words' but no transcript for '{alias}' (run analyze.py/transcribe.py)")
-        if not (0 <= a <= b < len(W)):
-            die(f"word range [{a},{b}] out of bounds for '{alias}' (0..{len(W) - 1})")
-        p0, p1 = pad
-        start = W[a]["start"] - p0
-        if a > 0:
-            start = max(start, (W[a - 1]["end"] + W[a]["start"]) / 2)
-        end = W[b]["end"] + p1
-        if b + 1 < len(W):
-            end = min(end, (W[b]["end"] + W[b + 1]["start"]) / 2)
-        return max(0.0, start), end
+        try:
+            return word_range(self.words_for(alias), a, b, pad, alias)
+        except ValueError as e:
+            die(str(e))
+
+    def sharp_zoom(self, alias: str) -> float:
+        """How far a static zoom can go before the crop is enlarged more than the unzoomed shot: 1 when the output
+        already needs every source pixel (or more), more when the source has pixels to spare."""
+        s = self.sources[alias]
+        if s.get("is_image"):
+            return 1.0
+        sw, sh = s["info"]["width"], s["info"]["height"]
+        OW, OH = self.out["width"], self.out["height"]
+        cw = sh * OW / OH if sw / sh > OW / OH else sw
+        return max(1.0, cw / OW)
+
+    def punchin_zoom(self, alias: str, zoom: float) -> float:
+        """An automatic punch-in, capped at sharp_zoom; under 1.02 it is not worth a visible step."""
+        z = min(zoom, self.sharp_zoom(alias))
+        return round(z, 3) if z >= 1.02 else 1.0
+
+    @staticmethod
+    def _punchins(raw: list[dict]) -> set[int]:
+        """Indices of automatic punch-ins: clips marked "punchin" (autocut), or, in edits made before the mark
+        existed, the alternating jump-cut zooms (some clips at one zoom, the rest at none). A zoom you set yourself
+        (punchin false, or the same zoom on every clip) is never changed."""
+        clips = [(i, c) for i, c in enumerate(raw) if not c.get("_bumper")]
+        if any("punchin" in c for _, c in clips):
+            return {i for i, c in clips if c.get("punchin") is True and isinstance(c.get("zoom"), (int, float))}
+        zoomed = {i: float(c["zoom"]) for i, c in clips
+                  if isinstance(c.get("zoom"), (int, float)) and not isinstance(c.get("zoom"), bool) and c["zoom"] > 1}
+        if zoomed and len(zoomed) < len(clips) and len(set(zoomed.values())) == 1:
+            return set(zoomed)
+        return set()
 
     def _resolve_clips(self):
         raw = list(self.edl.get("clips") or [])
@@ -125,6 +200,7 @@ class Timeline:
             die("edl.json has no clips")
         t = 0.0
         fps = self.out["fps"]
+        punch = self._punchins(raw)
         for i, c in enumerate(raw):
             c = dict(c)
             alias = c.get("src", self.ref)
@@ -142,11 +218,11 @@ class Timeline:
                     tout = tin + float(c.get("duration", 3.0))
                 else:
                     tout = s["info"]["duration"] - (s["offset"] if s["synced"] else 0)
-            if tout <= tin:
-                die(f"clip {i}: out ({tout}) <= in ({tin})")
             speed = float(c.get("speed", 1.0))
-            frames = max(1, round((tout - tin) / speed * fps))
-            dur = frames / fps
+            try:
+                dur, _ = clip_span(tin, tout, speed, fps)
+            except ValueError as e:
+                die(f"clip {i}: {e}")
             # video source time
             vin = tin + (s["offset"] if s["synced"] else 0.0)
             # audio source
@@ -160,6 +236,9 @@ class Timeline:
                 ain = tin + asrc["offset"]
             else:
                 ain = tin  # ref time
+            if i in punch:  # an automatic punch-in zooms only as far as the picture stays sharp
+                c["zoom_asked"] = c["zoom"]
+                c["zoom"] = self.punchin_zoom(alias, float(c["zoom"]))
             c.update({"index": i, "src": alias, "tin": tin, "tout": tin + dur * speed, "vin": vin, "ain": ain,
                       "audio_alias": a_alias, "speed": speed, "dur": dur, "t0": t, "t1": t + dur})
             self.clips.append(c)
@@ -169,7 +248,7 @@ class Timeline:
     def _as_clip(self, v) -> dict:
         v = {"path": v} if isinstance(v, str) else dict(v)
         alias = f"_bumper{len(self.sources)}"
-        info = ffprobe(self._abs(v["path"]))
+        info = self._probe(self._abs(v["path"]))
         self.sources[alias] = {"path": self._abs(v["path"]), "info": info, "synced": False, "offset": 0.0,
                                "transcript": None, "is_image": is_image(v["path"], info)}
         return {"src": alias, "in": v.get("in", 0), **({"out": v["out"]} if "out" in v else {}),

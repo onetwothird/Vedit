@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "templates" / "fact_reels"
 sys.path.insert(0, str(HERE))
 import brand as brandkit  # noqa: E402
+from common import ffmpeg_bin, py_cmd  # noqa: E402
 
 
 def stories_in(target: Path) -> list[Path]:
@@ -83,7 +84,7 @@ def build_one(sp: Path, a) -> int:
     cards.thumbnail_for_story(sp)
     if a.only == "cards":
         return 0
-    cmd = [sys.executable, str(HERE / "story.py"), "build", str(sp)] + (["--preview"] if a.preview else [])
+    cmd = py_cmd("story.py", "build", str(sp)) + (["--preview"] if a.preview else [])
     return subprocess.call(cmd)
 
 
@@ -117,7 +118,7 @@ def make_demo(folder: Path, quiet=False):
     (folder / "photos").mkdir(parents=True, exist_ok=True)
     (folder / "clips").mkdir(parents=True, exist_ok=True)
     photo, broll, talk = folder / "photos" / "sample.jpg", folder / "clips" / "broll.mp4", folder / "clips" / "talking.mp4"
-    ff = ["ffmpeg", "-y", "-v", "error"]
+    ff = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error"]
     if not photo.exists():
         from PIL import Image, ImageDraw
         im = Image.new("RGB", (1200, 900), "#1d3557")
@@ -127,10 +128,10 @@ def make_demo(folder: Path, quiet=False):
                       fill=("#e63946", "#f1faee", "#a8dadc", "#457b9d")[i % 4])
         d.text((40, 40), "Sample photo: replace with your own", fill="#f1faee")
         im.save(photo, quality=92)
-    if not broll.exists():  
+    if not broll.exists():
         subprocess.check_call(ff + ["-f", "lavfi", "-i", "mandelbrot=s=1280x720:r=30", "-t", "4", "-pix_fmt", "yuv420p",
                                     "-c:v", "libx264", "-preset", "veryfast", str(broll)])
-    if not talk.exists(): 
+    if not talk.exists():
         from tts import synth
         wav, _w, dur, _e = synth("Which fact surprised you the most? Tell me in the comments, and follow for a "
                                  "new fact every day!", {"engine": "edge", "voice": "en-US-AvaNeural"},

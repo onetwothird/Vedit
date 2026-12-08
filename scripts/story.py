@@ -50,8 +50,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from common import die, load_json, run, save_json, ts  
-from tts import synth 
+from common import die, ffmpeg_bin, py_cmd, load_json, run, save_json, ts
+from tts import synth
 
 SHOT_ZOOM = {"wide": 1.0, "medium": 1.35, "close": 1.8, "extreme": 2.4}
 AUTO_MOTIONS = ["in", "right", "out", "left", "up", "in", "down"]
@@ -73,7 +73,8 @@ def motion_path(m: str):
 def scale_motion(path, strength: float):
     """Shrink/grow the zoom of a motion path; 1.0 = default (18% zoom), 0.5 = 9%."""
     z0, z1, f0, f1 = path
-    s = lambda z: round(1 + (z - 1) * strength, 4) 
+    def s(z):
+        return round(1 + (z - 1) * strength, 4)
     return s(z0), s(z1), f0, f1
 
 
@@ -109,7 +110,7 @@ def lerp(a, b, t):
 def normalize_image(src: Path, build: Path, i: int) -> Path:
     """Apply EXIF rotation (phone photos) so the renderer sees the photo upright."""
     try:
-        from PIL import Image, ImageOps  
+        from PIL import Image, ImageOps
         im = Image.open(src)
         if (im.getexif() or {}).get(0x0112, 1) not in (1, None) or im.mode not in ("RGB", "L") \
                 or src.suffix.lower() in (".heic", ".webp", ".gif"):
@@ -137,7 +138,7 @@ def cmd_grid(a):
                       f"boxcolor=black@0.5," for k in range(1, 10))
         lab += "".join(f"drawtext=text='{k / 10:.1f}':x=4:y=h*{k / 10}+4:fontsize=h/28:fontcolor=cyan:box=1:"
                        f"boxcolor=black@0.5," for k in range(1, 10))
-        base = ["ffmpeg", "-y", "-v", "error", "-i", str(img), "-frames:v", "1", "-q:v", "3"]
+        base = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-i", str(img), "-frames:v", "1", "-q:v", "3"]
         grid = "scale='min(1280,iw)':-2,drawgrid=w=iw/10:h=ih/10:t=2:c=yellow@0.5"
         try:
             run(base + ["-vf", f"{grid},{lab.rstrip(',')}", str(out)])
@@ -159,7 +160,7 @@ def trim_line(wav: Path, words: list[dict], dur: float, build: Path, tail_keep: 
     out = build / "voice_trim" / f"{Path(wav).stem}_{round(s * 1000)}_{round(e * 1000)}.wav"
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
-        run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af",
+        run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af",
              f"atrim={s:.3f}:{e:.3f},asetpts=PTS-STARTPTS,afade=t=out:st={max(0, e - s - 0.06):.3f}:d=0.06",
              str(out)])
     shifted = [{**w, "start": round(max(0.0, w["start"] - s), 3), "end": round(min(e - s, w["end"] - s), 3)}
@@ -181,10 +182,10 @@ def tighten_pauses(wav: Path, words: list[dict], dur: float, build: Path, max_pa
     import numpy as np
     sr = 48000
     tmp = build / "voice_tmp_raw.pcm"
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-f", "s16le", "-ac", "1", "-ar", str(sr), str(tmp)])
+    run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-f", "s16le", "-ac", "1", "-ar", str(sr), str(tmp)])
     x = np.fromfile(tmp, dtype=np.int16)
     tmp.unlink(missing_ok=True)
-    cuts = [] 
+    cuts = []
     for a, b in zip(words, words[1:]):
         gap = b["start"] - a["end"]
         if gap > max_pause + 0.02:
@@ -200,7 +201,7 @@ def tighten_pauses(wav: Path, words: list[dict], dur: float, build: Path, max_pa
         keep.append(x[prev:int(s * sr)])
         prev = int(e * sr)
     keep.append(x[prev:])
-    fade = int(0.008 * sr) 
+    fade = int(0.008 * sr)
     for k in range(len(keep) - 1):
         if len(keep[k]) > fade and len(keep[k + 1]) > fade:
             keep[k] = keep[k].copy()
@@ -230,7 +231,7 @@ def synth_continuous(story: dict, root: Path, build: Path):
     d = story.get("defaults") or {}
     fps = int((story.get("output") or {}).get("fps", 30))
     items = [(si, ln) for si, sc in enumerate(story["scenes"]) for ln in (sc.get("lines") or [])]
-    if not items: 
+    if not items:
         return []
     spk = items[0][1].get("speaker", "narrator")
     cfg = dict(voices.get(spk) or {})
@@ -252,7 +253,8 @@ def synth_continuous(story: dict, root: Path, build: Path):
     scene_ids = sorted({si for si, _ in items})
     first = {si: min(w["start"] for (s2, _), ws in zip(items, per) if s2 == si for w in ws) for si in scene_ids}
     last = {si: max(w["end"] for (s2, _), ws in zip(items, per) if s2 == si for w in ws) for si in scene_ids}
-    fr = lambda t: round(t * fps) / fps 
+    def fr(t):
+        return round(t * fps) / fps
     cuts = [max(0.0, fr(first[scene_ids[0]] - 0.06))]
     for a, b in zip(scene_ids, scene_ids[1:]):
         gap_mid = (last[a] + first[b]) / 2 + float(d.get("cut_offset", 0.0))
@@ -266,7 +268,7 @@ def synth_continuous(story: dict, root: Path, build: Path):
         a, b = cuts[n], cuts[n + 1]
         out = sl_dir / f"{Path(wav).stem}_{si}_{round(a * 1000)}_{round(b * 1000)}.wav"
         if not out.exists():
-            run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af",
+            run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af",
                  f"atrim=start={a:.4f},asetpts=PTS-STARTPTS,apad,atrim=end={b - a:.4f}", "-ar", "48000", str(out)])
         sc = story["scenes"][si]
         disp, beats = [], []
@@ -275,7 +277,7 @@ def synth_continuous(story: dict, root: Path, build: Path):
                 continue
             ws = [{**w, "start": round(w["start"] - a, 3), "end": round(w["end"] - a, 3)} for w in ws]
             beats.append(ws[0]["start"])
-            disp += retime_caption(ln["text"], ws)  
+            disp += retime_caption(ln["text"], ws)
         joined = " ".join(ln["text"] for s2, ln in items if s2 == si)
         sc["lines"] = [{"speaker": spk, "text": joined, "_wav": out, "_words": disp, "_dur": round(b - a, 4),
                         "_engine": eng, "pause_after": 0}]
@@ -299,7 +301,7 @@ def synth_all(story: dict, root: Path, build: Path):
             for k in ("engine", "voice", "rate", "pitch", "volume", "style", "model", "stability"):
                 if k in ln:
                     cfg[k] = ln[k]
-            spoken = ln.get("say") or ln["text"] 
+            spoken = ln.get("say") or ln["text"]
             wav, words, dur, eng = synth(spoken, cfg, cache)
             if story.get("defaults", {}).get("trim_silence", True) and words:
                 wav, words, dur = trim_line(wav, words, dur, build,
@@ -337,7 +339,7 @@ def animate_scene(story: dict, sc: dict, root: Path, build: Path, si: int, parts
         if kind == "line":
             beats.append(round(t, 3))
         t += d
-    if sc.get("_beats"): 
+    if sc.get("_beats"):
         beats = [round(b, 3) for b in sc["_beats"]]
     key = hashlib.md5(json.dumps([str(card), card.stat().st_mtime, str(bgp), bgp.stat().st_mtime, round(T, 3),
                                   beats, round(t0, 3), 2]).encode()).hexdigest()[:10]
@@ -386,7 +388,7 @@ def transcribe_window(video: Path, start: float, dur: float, build: Path, cfg: d
     from transcribe import build as tbuild
     from transcribe import transcribe_words
     wav = build / f"talk_{key}.wav"
-    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(video), "-vn",
+    run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(video), "-vn",
          "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
     print(f"[story] transcribing {video.name} ({dur:.1f}s)")
     words, lang = transcribe_words(str(wav), cfg.get("model", "small"), cfg.get("language"), False)
@@ -418,11 +420,11 @@ def prepare_video(story, sc, si, root, build, video: Path, vin: float, T: float,
         animate(card, plate, silent, T, beats[1:], video=video, video_in=vin, card_hold=hold,
                 fps=int((story.get("output") or {}).get("fps", 30)), keep_top=_header_bottom(root))
     else:
-        run(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-ss", f"{vin:.3f}", "-i", str(video),
+        run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-stream_loop", "-1", "-ss", f"{vin:.3f}", "-i", str(video),
              "-t", f"{T:.3f}", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
              str(silent)])
     if sc.get("keep_audio"):
-        run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-ss", f"{vin:.3f}", "-t", f"{T:.3f}", "-i", str(video),
+        run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-i", str(silent), "-ss", f"{vin:.3f}", "-t", f"{T:.3f}", "-i", str(video),
              "-map", "0:v", "-map", "1:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out)])
         silent.unlink(missing_ok=True)
     else:
@@ -434,10 +436,10 @@ def build_edl(story: dict, root: Path, build: Path) -> dict:
     sources, clips, overlays = {}, [], []
     defaults = story.get("defaults") or {}
     gap = float(defaults.get("pause_after", 0.25))
-    scene_t0 = 0.0 
+    scene_t0 = 0.0
     for si, sc in enumerate(story["scenes"]):
         if sc.get("image") and sc.get("animate", defaults.get("animate")):
-            alias, vin = f"vid{si}", 0.0 
+            alias, vin = f"vid{si}", 0.0
         elif sc.get("image"):
             ip = root / sc["image"]
             if not ip.exists():
@@ -618,7 +620,7 @@ def main():
     print(f"[story] {len(edl['clips'])} clips -> {ep}")
     if a.no_render:
         return
-    cmd = [sys.executable, str(Path(__file__).parent / "render.py"), str(ep)] + (["--preview"] if a.preview else [])
+    cmd = py_cmd("render.py", str(ep)) + (["--preview"] if a.preview else [])
     sys.exit(subprocess.call(cmd))
 
 

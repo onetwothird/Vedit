@@ -11,7 +11,7 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
     "photo": "../img/product.png"                            // still images work as sources too
   },
   "output": {"path": "../final.mp4", "aspect": "16:9",       // 16:9 | 9:16 | 1:1 | 4:5   (or width/height)
-             "fps": 30, "crf": 20, "preset": "medium"},
+             "fps": 30, "crf": 18, "preset": "medium"},
   "fit": "crop",                                             // default fit when aspect differs: crop | blur | pad
   "pad": [0.10, 0.18],                                       // default padding around "words" clips (before, after)
   "intro": {"path": "../intro.mp4", "fade_out": 0.3},        // optional bumpers
@@ -40,7 +40,9 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
      "duration": 3, "mode": "full"},                         // full | pip  (+ position, scale)
     {"type": "image", "path": "../logo.png", "at": 0, "duration": 4, "mode": "pip",
      "position": "top-right", "scale": 0.2},
-    {"type": "audio", "path": "../sfx/whoosh.wav", "at": {"clip": 3, "t": 0}, "volume": 0.6}
+    {"type": "audio", "path": "../sfx/whoosh.wav", "at": {"clip": 3, "t": 0}, "volume": 0.6},
+    {"id": "o1", "type": "text", "text": "Wait for it", "at": {"src": "main", "t": 12.4}, "duration": 3,
+     "position": "top", "size": 1}                           // a Vedit Studio layer, see below
   ],
 
   "clips": [
@@ -56,6 +58,18 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
 }
 ```
 
+## Vedit Studio layers
+
+Text and b-roll added in the app's Edit screen carry an `id` and are anchored to a moment of the source,
+`"at": {"src": "main", "t": seconds}`, so they stay on their words when clips are cut or sped up (a moment that was
+cut is skipped). render.py draws text layers in Poppins Bold, wrapped to 88% of the frame width and centred, on a
+55% black box; `position` is `top`, `center` or `bottom` and `size` is 0.8, 1 or 1.4. B-roll `mode` is `full` or
+`pip` (a corner at 35% of the width, `position` `top-left` to `bottom-right`), fading in and out over 0.25 s.
+Text overlays without an `id` are hand-written ones and are drawn by captions.py as before.
+
+The app's Speed tool sets `speed` on every clip (0.5 to 4); the Color tool writes `brightness` (−0.2 to 0.2),
+`contrast` (0.7 to 1.4), `saturation` (0 to 2), `sharpen` and `vignette`.
+
 ## Clip fields
 | field | meaning |
 |---|---|
@@ -65,6 +79,7 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
 | `pad` | `[before, after]` seconds around `words` clips, never overlapping neighbor words |
 | `speed` | 0.25–4 (audio pitch preserved) |
 | `zoom` | number (static) or `{from, to, focus_from?, focus_to?, ease?}` (animated, Ken Burns/pan) |
+| `punchin` | `true` on autocut's jump-cut zooms: render keeps them only as far as the source has pixels to spare (none when the crop is already enlarged), so no cut looks softer. `false` = a zoom you chose, kept as it is |
 | `focus` | `[x, y]` subject point in source (0–1) for zooms |
 | `crop_x`, `crop_y` | center of the crop window (0–1) when output aspect differs; `"auto"` = face detection |
 | `fit` | `crop` (fill), `blur` (fit over blurred fill — screen recordings to vertical), `pad` (letterbox) |
