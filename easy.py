@@ -188,7 +188,7 @@ def main() -> None:
         say()
         say("Stopped.")
         code = 1
-    if sys.stdin.isatty():  # keep a double-clicked window open so people can read it
+    if sys.stdin.isatty():  
         say()
         try:
             input(" Press Enter to close this window...")
