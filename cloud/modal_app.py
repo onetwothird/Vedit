@@ -7,6 +7,7 @@ Needs the Modal secret "vedit-cloud" with: SUPABASE_URL, SUPABASE_JWT_SECRET (or
 R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET (default vedit-media), VEDIT_ORIGINS, and optionally
 VEDIT_GLOBAL_LIMIT_SECONDS, VEDIT_PAUSED=1 and VEDIT_SWEEP_TOKEN (the daily retention cron calls the API with it). Nothing here is imported by the engine or its tests.
 """
+
 from __future__ import annotations
 
 import os
