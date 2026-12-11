@@ -11,6 +11,7 @@ import contextlib
 import dataclasses
 import hmac
 import json
+import logging
 import os
 import queue
 import re
@@ -1085,6 +1086,77 @@ def _ffmpeg_status() -> tuple[bool, bool]:
     return True, re.search(r"^\s*\S+\s+(ass|subtitles)\s", r.stdout, re.M) is not None
 
 
+# ---- access logs -----------------------------------------------------------------------------------------------
+# Media and websocket URLs carry `?token=` (cloud: the user's Supabase session), so no request line is logged with it.
+
+TOKEN_PARAM = re.compile(r"((?:^|[?&])[A-Za-z0-9_.-]*token=)[^&#\s\"']*", re.IGNORECASE)
+ACCESS_LOG = logging.getLogger("vedit.access")
+
+
+def redact_tokens(text: str) -> str:
+    """Every `...token=<value>` query parameter in `text` with its value replaced by REDACTED."""
+    return TOKEN_PARAM.sub(r"\1REDACTED", text)
+
+
+class RedactTokenFilter(logging.Filter):
+    """On uvicorn's loggers: its access lines and websocket lines pass the path as an argument."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = redact_tokens(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact_tokens(a) if isinstance(a, str) else a for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: redact_tokens(v) if isinstance(v, str) else v for k, v in record.args.items()}
+        return True
+
+
+def _install_log_redaction() -> None:
+    for name in ("uvicorn.access", "uvicorn.error"):
+        logger = logging.getLogger(name)
+        if not any(isinstance(f, RedactTokenFilter) for f in logger.filters):
+            logger.addFilter(RedactTokenFilter())
+
+
+def _enable_access_log() -> None:
+    """Cloud: one line per request on stderr (the Modal logs), with tokens redacted."""
+    ACCESS_LOG.setLevel(logging.INFO)
+    if not any(getattr(h, "vedit_access", False) for h in ACCESS_LOG.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.vedit_access = True  # type: ignore[attr-defined]
+        handler.setFormatter(logging.Formatter("vedit access: %(message)s"))
+        ACCESS_LOG.addHandler(handler)
+
+
+class AccessLog:
+    """ASGI middleware (cloud): logs `METHOD path?query status` for each request and `WS path?query accepted` for
+    each websocket, after redact_tokens."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        query = scope.get("query_string") or b""
+        target = scope.get("path", "") + ("?" + query.decode("latin-1") if query else "")
+        outcome: list = []
+
+        async def watch(message):
+            kind = message.get("type")
+            if not outcome and kind == "http.response.start":
+                outcome.append(message.get("status"))
+            elif not outcome and kind in ("websocket.accept", "websocket.close"):
+                outcome.append("accepted" if kind == "websocket.accept" else "closed")
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watch)
+        finally:
+            method = scope.get("method", "GET") if scope["type"] == "http" else "WS"
+            ACCESS_LOG.info("%s %s %s", method, redact_tokens(target), outcome[0] if outcome else "-")
+
+
 # ---- app ------------------------------------------------------------------------------------------------------
 
 def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> FastAPI:
@@ -1146,6 +1218,10 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     # added after guard, so it wraps it: preflights are answered here and errors still carry CORS headers
     app.add_middleware(CORSMiddleware, allow_origins=list(allowed_origins), allow_methods=["*"],
                        allow_headers=["*"])
+    _install_log_redaction()
+    if cloud is not None:  # outermost: every request is logged, refused ones too
+        _enable_access_log()
+        app.add_middleware(AccessLog)
 
     @app.exception_handler(NotFound)
     async def not_found(_request: Request, exc: NotFound):
@@ -1272,9 +1348,15 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         _atomic_write_json(brand_file(), kit)
         return {k: kit[k] if isinstance(kit.get(k), str) else "" for k in BRAND_KEYS}
 
+    def project_doc_for(p: Project) -> dict:
+        doc = _project_dict(p)
+        if cloud is not None:  # a project synced from the desktop without its video: the website says so up front
+            doc["has_video_in_cloud"] = cloud_projects.has_video(p)
+        return doc
+
     @app.get("/projects/recent")
     def recent():
-        return [_project_dict(p) for p in list_recent()]
+        return [project_doc_for(p) for p in list_recent()]
 
     if cloud is None:  # desktop only, before /projects/{pid}: every project, for the sync client to compare
         @app.get("/projects/sync-state")
@@ -1297,7 +1379,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
 
     @app.get("/projects/{pid}")
     def get_project(pid: str):
-        return _project_dict(_project(pid))
+        return project_doc_for(_project(pid))
 
     def _video_project(pid: str) -> Project:
         """A project for a route that reads its video. Cloud: one synced without its video is 409."""

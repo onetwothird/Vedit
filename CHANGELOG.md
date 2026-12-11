@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- **Website setup guide** (`cloud/README.md`): the owner's steps in order for Modal (with the spending limit),
+  Cloudflare R2, Supabase (with SQL checks: concurrent charges can't overspend, a refund counts once, the browser key
+  can't call the usage functions), the `vedit-cloud` secret, deploy, the T4 or L4 choice, and Vercel
+- `app/vercel.json`: the website on Vercel (`npm run build:web`) with a security policy that allows only the engine,
+  the R2 bucket and Supabase; a Vercel build stops while its placeholders are not filled in
+- `cloud/smoke.py`: a live check after `modal deploy` (engine, sign-in, usage, an upload round trip, and the Modal
+  behaviours the engine relies on), printing PASS or FAIL lines and never a secret
+- The cloud engine refuses to start, naming any missing setting, and builds its R2 storage and Supabase usage from the
+  `vedit-cloud` secret; Supabase `sb_secret_` keys are sent only as `apikey`
+- Cloud access logs show sign-in tokens in media and websocket addresses as `REDACTED`
+- Desktop builds with `VITE_CLOUD_URL` allow only that cloud engine in their security policy (`npm run csp:desktop`)
 - **Caption look in the editor**: font (ten bundled fonts, so preview and export match everywhere), size, text colour,
   outline and its colour, shadow, all caps, word bounce and Reset look. Default font is now Montserrat ExtraBold.
   Engine keys `scale`, `outline_scale`, `bold` (`scripts/captions.py`)
