@@ -235,6 +235,7 @@ export function BrollTool(props: LayerToolProps) {
             options={[["full", t("edit.tl.broll.full")], ["pip", t("edit.tl.broll.pip")]] as const}
             onChange={(v) => change({ ...selected, mode: v, ...(v === "pip" ? { position: selected.position ?? "top-right" } : {}) })}
           />
+          <p className="hint">{t("edit.tl.broll.hint")}</p>
           {selected.mode === "pip" && (
             <Seg
               label={t("edit.tl.broll.corner")} value={(selected.position ?? "top-right") as (typeof PIP_POS)[number]}

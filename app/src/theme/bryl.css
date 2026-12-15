@@ -76,3 +76,20 @@ html.light .cat-card:hover, html.light .card:hover { box-shadow: 0 18px 36px -20
 .set-top { display: grid; grid-template-columns: 210px minmax(0, 760px); gap: 48px; align-items: start; margin-bottom: 36px; }
 .set-top .imp-title { margin: 0; }
 @media (max-width: 900px) { .set-top { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+
+/* Settings banner: the original stacked text (kicker, title, sentence), tightened so the gap under the title stays small */
+.set-banner { gap: 3px; padding: 14px 24px 16px; }
+.set-banner strong { font-size: 22px; }
+.set-banner span:last-child { max-width: 70ch; }
+.set-top { margin-bottom: 28px; }
+
+/* Settings sidebar: a hairline rail with an ink marker on the current section; it stays in view while the page scrolls */
+.set-nav { position: sticky; top: 24px; }
+.set-nav ul { gap: 0; margin-left: -16px; border-left: 1px solid var(--line); } /* the icons line up with the title */
+.set-nav button {
+  width: 100%; margin-left: 0; height: 38px; padding: 0 12px 0 16px; border-radius: 0 var(--r-control) var(--r-control) 0;
+  color: var(--muted); font: 500 13px var(--sans);
+}
+.set-nav button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.set-nav button.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.set-nav button.on::before { left: -1px; top: 0; bottom: 0; width: 2px; border-radius: 0; background: var(--ink); }
