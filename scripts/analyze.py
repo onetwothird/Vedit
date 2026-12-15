@@ -62,7 +62,7 @@ def silences(video: str, noise_db: float, min_dur: float) -> list[dict]:
 
 
 def scenes(video: str, threshold: float) -> list[float]:
-    res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-i", video, "-an", "-vf",
+    res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-threads", "0", "-i", video, "-an", "-vf",
                f"scale=320:-2,select='gt(scene,{threshold})',showinfo", "-f", "null", "-"], capture=True)
     return [round(float(m.group(1)), 3) for m in re.finditer(r"pts_time:([\d.]+)", res.stderr)]
 
