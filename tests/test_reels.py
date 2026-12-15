@@ -7,6 +7,8 @@ import pytest
 from conftest import SCRIPTS, ff, probe, run_script
 
 TEMPLATE = SCRIPTS.parent / "templates" / "fact_reels"
+# the starter kit is kept off the public repository (the owner's own series); these tests need it
+needs_kit = pytest.mark.skipif(not TEMPLATE.is_dir(), reason="templates/fact_reels is not in this checkout")
 
 
 def test_brand_defaults_and_lookup(tmp_path):
@@ -21,6 +23,7 @@ def test_brand_defaults_and_lookup(tmp_path):
     assert brand.find_brand(tmp_path) is None
 
 
+@needs_kit
 def test_generated_background_and_cards(tmp_path):
     from PIL import Image
     kit = tmp_path / "kit"
@@ -34,6 +37,7 @@ def test_generated_background_and_cards(tmp_path):
     assert (kit / "_new_story_template" / "thumbnail.jpg").exists()
 
 
+@needs_kit
 def test_reels_new_and_story(tmp_path):
     run_script("reels.py", "new", tmp_path / "ch")
     run_script("reels.py", "story", tmp_path / "ch", "005_test")
@@ -42,6 +46,7 @@ def test_reels_new_and_story(tmp_path):
     assert (tmp_path / "ch" / "stories" / "005_test" / "clips").is_dir()
 
 
+@needs_kit
 def test_story_with_raw_video_scenes(tmp_path, ffmpeg_ok, monkeypatch):
     """image card + short silent clip with a card (loops) + talking clip with its own audio and captions."""
     import story as st
