@@ -2,11 +2,14 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+import { tourKey } from "../lib/tour";
 import { engine, isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import { jobStore, useJob, useJobs } from "../engine/events";
 import type { Aspect, ExportBody, ExportLink, ExportResult, Job, Project, ProjectClip } from "../engine/types";
 import { t } from "../i18n/t";
+import { frameSize, parseAspect, RESOLUTIONS, type Resolution } from "../lib/frame";
 import { defaultFormat, isWhole } from "../lib/projectKind";
 import { sortClips } from "../lib/clips";
 import { baseName, pickFolderNative, showInFolder } from "../lib/native";
@@ -169,6 +172,12 @@ export default function Export() {
   const [off, setOff] = useState<ReadonlySet<string>>(new Set()); // kept clips switched off for this export
   const [formats, setFormats] = useState<ReadonlySet<Aspect>>(new Set<Aspect>(["9:16"]));
   const [quality, setQuality] = useState<Quality>("normal");
+  const [resolution, setResolution] = useState<Resolution | "auto">("auto");
+  const [customOn, setCustomOn] = useState(false);
+  const [customW, setCustomW] = useState("21");
+  const [customH, setCustomH] = useState("9");
+  const customShape = `${customW}:${customH}`;
+  const customOk = parseAspect(customShape) !== null;
   const [srt, setSrt] = useState(true);
   const [thumb, setThumb] = useState(true);
   const [override, setOverride] = useState<string | null>(null); // "Change folder": this export only
@@ -224,8 +233,10 @@ export default function Export() {
   function bodyFor(row: Row): ExportBody {
     return {
       clips: [row.hid],
-      formats: FORMATS.map((f) => f.value).filter((f) => formats.has(f)),
+      formats: [...FORMATS.map((f) => f.value).filter((f) => formats.has(f)),
+        ...(customOn && customOk && !FORMATS.some((f) => f.value === customShape) ? [customShape as Aspect] : [])],
       quality,
+      ...(resolution !== "auto" ? { resolution } : {}),
       srt,
       thumbnail: thumb,
       first_number: row.number,
@@ -244,7 +255,7 @@ export default function Export() {
   }
 
   async function start() {
-    if (!id || starting || blocked || !chosen.length || !formats.size) return;
+    if (!id || starting || blocked || !chosen.length || !(formats.size || (customOn && customOk))) return;
     setStarting(true);
     if ((await seedActive(id)).length) { // jobs we had not heard of are running: wait for them instead
       if (live.current) setStarting(false);
@@ -356,9 +367,10 @@ export default function Export() {
   }
 
   const count = chosen.length;
-  const ready = count > 0 && formats.size > 0 && !starting && !blocked;
+  const ready = count > 0 && (formats.size > 0 || (customOn && customOk)) && !starting && !blocked;
   return (
     <Screen bar={bar} narrow>
+      <TourCoach screen="export" guide={project ? tourKey(project) : "clip"} />
       <h1 className="title">{t("export.title")}</h1>
       <div className="settings">
         <section className="set-sec" aria-labelledby="ex-clips">
@@ -393,6 +405,34 @@ export default function Export() {
                   {t(f.label)}
                 </Check>
               ))}
+              <Check checked={customOn} onChange={setCustomOn}>{t("export.format.custom")}</Check>
+              {customOn && (
+                <span className="ed-custom">
+                  <input className="ed-input" inputMode="numeric" maxLength={3} aria-label={t("edit.shape.custom.w")} value={customW}
+                    onChange={(e) => setCustomW(e.target.value.replace(/\D/g, ""))} />
+                  <span aria-hidden="true">:</span>
+                  <input className="ed-input" inputMode="numeric" maxLength={3} aria-label={t("edit.shape.custom.h")} value={customH}
+                    onChange={(e) => setCustomH(e.target.value.replace(/\D/g, ""))} />
+                </span>
+              )}
+              {customOn && !customOk && <p className="error" role="alert">{t("edit.shape.custom.bad")}</p>}
+            </fieldset>
+            <fieldset className="field">
+              <legend>{t("export.resolution")}</legend>
+              <div className="seg">
+                {(["auto", ...RESOLUTIONS] as const).map((r) => (
+                  <label key={r} className="seg-opt">
+                    <input type="radio" name="resolution" value={r} checked={resolution === r} onChange={() => setResolution(r)} />
+                    <span>{r === "auto" ? t("edit.resolution.auto") : r === "2160p" ? "4K" : r}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="set-note">
+                {resolution === "auto" ? t("export.resolution.auto") : t("export.resolution.size", {
+                  w: frameSize("9:16", parseInt(resolution, 10))[0], h: frameSize("9:16", parseInt(resolution, 10))[1],
+                  wide: frameSize("16:9", parseInt(resolution, 10))[0],
+                })}
+              </p>
             </fieldset>
             <fieldset className="field">
               <legend>{t("export.quality")}</legend>

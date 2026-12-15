@@ -42,6 +42,28 @@ export function setSafeZone(on: boolean): void {
   }
 }
 
+/** Guided tours: each screen plays a short tour the first time it is opened. On unless the person turned it off (and
+    off under the test runner, which has no one to watch). */
+export function getTours(): boolean {
+  const v = read("vedit.tours");
+  if (v === "on") return true;
+  if (v === "off") return false;
+  return !import.meta.env.VITEST;
+}
+
+export function setTours(on: boolean): void {
+  write("vedit.tours", on ? "on" : "off");
+}
+
+/** Make every screen's tour play again the next time it is opened. */
+export function resetTours(): void {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("vedit.tour.")) localStorage.removeItem(k);
+  } catch {
+    /* nothing stored we can reach */
+  }
+}
+
 function write(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);

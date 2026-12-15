@@ -64,6 +64,9 @@ export default function Guide() {
         <p className="gd-lead">{t(`guide.${key}.lead`)}</p>
         <div className="gd-start">
           <Link className="primary" to={go}>{t(`home.tile.${key}.cta`)}</Link>
+          {key !== "photos" && key !== "batch" && (
+            <Link className="gd-tour-link" to={`${go}${go.includes("?") ? "&" : "?"}tour=1`}>{t("guide.tour.start")}</Link>
+          )}
           <span>{t("guide.start.note")}</span>
         </div>
 

@@ -113,15 +113,23 @@ const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.m
  * covers the frame (times `zoom`); horizontally it slides so the subject at `cropX` (0..1 of the source width) is
  * centred, never past either edge; vertically it is centred.
  */
-export function cropStyle(aspect: Aspect, srcW: number, srcH: number, cropX: number, zoom: number): CSSProperties {
+export function cropStyle(
+  aspect: Aspect, srcW: number, srcH: number, cropX: number, zoom: number, cropY = 0.5, fit: "crop" | "blur" | "pad" = "crop",
+): CSSProperties {
   const A = ratio(aspect);
   const S = srcW > 0 && srcH > 0 ? srcW / srcH : A;
+  if (fit !== "crop" && Math.abs(S / A - 1) > 0.02) { // the whole picture, centred; the bars are the frame behind it
+    const fw = S >= A ? 1 : S / A;
+    const fh = S >= A ? A / S : 1;
+    return { position: "absolute", width: pct(fw), height: pct(fh), left: pct((1 - fw) / 2), top: pct((1 - fh) / 2), maxWidth: "none" };
+  }
   const z = Math.max(1, zoom || 1);
   const wide = S >= A;
   const w = wide ? (z * S) / A : z; // video size as a fraction of the frame
   const h = wide ? z : (z * A) / S;
   const left = clamp(0.5 - clamp(cropX, 0, 1) * w, 1 - w, 0);
-  return { position: "absolute", width: pct(w), height: pct(h), left: pct(left), top: pct((1 - h) / 2), maxWidth: "none" };
+  const top = clamp(0.5 - clamp(cropY, 0, 1) * h, 1 - h, 0);
+  return { position: "absolute", width: pct(w), height: pct(h), left: pct(left), top: pct(top), maxWidth: "none" };
 }
 
 /** The share of the frame height the platforms' own buttons and text usually cover, at the top and at the bottom. */
@@ -144,8 +152,9 @@ export function exportOnly(edl: Edl): { music: boolean; color: boolean; bumpers:
 }
 
 /** Where the subject is (0..1) and the zoom for the clip being played. */
-export function clipFraming(clip: EdlClip | undefined): { cropX: number; zoom: number } {
+export function clipFraming(clip: EdlClip | undefined): { cropX: number; cropY: number; zoom: number } {
   const cropX = typeof clip?.crop_x === "number" ? clip.crop_x : 0.5;
+  const cropY = typeof clip?.crop_y === "number" ? clip.crop_y : 0.5;
   const zoom = typeof clip?.zoom === "number" ? clip.zoom : 1;
-  return { cropX, zoom };
+  return { cropX, cropY, zoom };
 }

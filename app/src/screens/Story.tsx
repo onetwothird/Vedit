@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+
 import UploadList, { type UploadRow } from "../components/UploadList";
 import { engine, engineMediaUrl, isMock, isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
@@ -500,6 +502,7 @@ export default function Story() {
 
   return (
     <Screen bar={NO_STEPS}>
+      <TourCoach screen="story" />
       <div className="imp st">
         <div className="story-head">
           <h1 className="title imp-title">{t("story.title")}</h1>

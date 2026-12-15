@@ -47,3 +47,21 @@ for (const theme of ["dark", "light"]) {
     }
   }
 }
+
+test("a long file name shortens and the time left stays on one line while analyzing", async ({ page }) => {
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/#/p/new/import");
+    await page.reload();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "Valorant 2026.09.25 - 17.41.11.03.DVR with a very long extra name.mp4", mimeType: "video/mp4", buffer: Buffer.from("x"),
+    });
+    await page.getByRole("button", { name: "Start" }).click();
+    const tc = page.locator(".vf-tc");
+    await expect(tc).toBeVisible();
+    const box = await tc.boundingBox();
+    expect(box!.height, `time left on one line at ${width}px`).toBeLessThan(24);
+    const bar = await page.locator(".vf-bar").boundingBox();
+    expect(box!.x + box!.width, `time left inside the bar at ${width}px`).toBeLessThanOrEqual(bar!.x + bar!.width + 1);
+  }
+});

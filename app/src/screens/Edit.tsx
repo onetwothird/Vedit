@@ -5,12 +5,15 @@ import FilmFrame from "../components/FilmFrame";
 import Inspector, { type InspectorTab } from "../components/Inspector";
 import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+import { tourKey } from "../lib/tour";
 import Timeline from "../components/Timeline";
 import TranscriptPanel from "../components/TranscriptPanel";
 import { useClipStore } from "../edit/edlStore";
 import { keptWords } from "../edit/inverse";
 import { captionSpans, wordSlot } from "../edit/lanes";
-import { keptRanges, OUTPUT_ASPECTS } from "../edit/timeline";
+import { keptRanges } from "../edit/timeline";
+import { parseAspect } from "../lib/frame";
 import { useUndoKeys } from "../edit/useUndoKeys";
 import { engine } from "../engine/client";
 import type { Aspect, EditSection, Edl, Overlay, Project, Transcript } from "../engine/types";
@@ -272,11 +275,12 @@ export default function Edit() {
   }
 
   const outputAspect = edl?.output?.aspect as Aspect | undefined;
-  const aspect: Aspect = outputAspect && (OUTPUT_ASPECTS as readonly string[]).includes(outputAspect) ? outputAspect : "9:16";
+  const aspect: Aspect = parseAspect(outputAspect) ? (outputAspect as Aspect) : "9:16";
   const ready = !!(project && h && view && edl);
 
   return (
     <Screen bar={bar} wide>
+      {project && ready && <TourCoach screen="edit" guide={tourKey(project)} />}
       <div className={`edit${whole ? " whole" : ""}`}>
         <section className="ed-player" aria-label={t("edit.player")}>
           <div className="pv-top">

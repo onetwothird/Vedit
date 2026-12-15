@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/auth";
 import Avatar from "../components/Avatar";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+import { getTours, resetTours, setTours } from "../lib/prefs";
 import UsageMeter from "../components/UsageMeter";
 import UploadList, { type UploadRow } from "../components/UploadList";
 import { engine, isTauri } from "../engine/client";
@@ -162,6 +164,8 @@ function GeneralSection() {
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [settings, setSettings] = useState<SettingsState>(getSettings);
   const desktop = isTauri();
+  const [tours, setToursState] = useState(getTours);
+  const [replayed, setReplayed] = useState(false);
 
   useEffect(() => onThemeChange(setThemeState), []);
 
@@ -202,6 +206,20 @@ function GeneralSection() {
             setPlatform(v);
           }}
         />
+        <fieldset className="field">
+          <legend>{t("settings.tours")}</legend>
+          <div className="seg">
+            {(["on", "off"] as const).map((v) => (
+              <label key={v} className="seg-opt">
+                <input type="radio" name="tours" value={v} checked={tours === (v === "on")} onChange={() => { setTours(v === "on"); setToursState(v === "on"); }} />
+                <span>{t(`settings.tours.${v}`)}</span>
+              </label>
+            ))}
+          </div>
+          <p className="set-note">{t("settings.tours.note")}</p>
+          <button type="button" className="secondary" onClick={() => { resetTours(); setReplayed(true); }}>{t("settings.tours.replay")}</button>
+          {replayed && <p className="set-note" role="status">{t("settings.tours.replayed")}</p>}
+        </fieldset>
         <Seg<Theme>
           legend={t("settings.theme")}
           name="theme"
@@ -921,6 +939,7 @@ export default function Settings() {
   const web = isWeb();
   return (
     <Screen>
+      <TourCoach screen="settings" />
       <div className="imp set-page">
         <div className="set-top">
           <h1 className="title imp-title">{t("settings.title")}</h1>

@@ -9,7 +9,7 @@ description = "AI video editor for creators: raw footage to finished videos, sho
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "Angelito P. Decatoria III"}]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 keywords = ["video-editing", "ffmpeg", "whisper", "captions", "shorts", "tiktok", "claude-code", "ai", "tts"]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -42,7 +42,7 @@ package-dir = {vedit = "scripts"}
 
 [tool.ruff]
 line-length = 120
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]

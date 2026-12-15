@@ -3,6 +3,8 @@ import { Link, Navigate } from "react-router-dom";
 import { shouldOfferSignIn, useAuth } from "../auth/auth";
 import FilmFrame from "../components/FilmFrame";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+
 import { engine, engineMediaUrl, isMock } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import type { CloudProject, Project, Story } from "../engine/types";
@@ -122,6 +124,7 @@ export default function Home() {
   if (!web && shouldOfferSignIn(account)) return <Navigate to="/signin" replace />;
   return (
     <Screen>
+      <TourCoach screen="home" />
       <h1 className="title">{t("home.title")}</h1>
       <CategoryMenu />
 

@@ -208,9 +208,10 @@ describe("clip store", () => {
     expect(fresh.srv.edl().output).toEqual({ fps: 30 });
   });
 
-  it("the local port takes only a valid output aspect", () => {
+  it("the local port takes a preset or custom output shape, and a resolution, and nothing else", () => {
     expect(applyOp(E0, { op: "patch", section: "output", patch: { aspect: "4:5" } }).output).toEqual({ aspect: "4:5" });
-    expect(() => applyOp(E0, { op: "patch", section: "output", patch: { aspect: "2:1" } })).toThrow(/aspect/);
+    expect(applyOp(E0, { op: "patch", section: "output", patch: { aspect: "21:9", resolution: "720p" } }).output).toEqual({ aspect: "21:9", resolution: "720p" });
+    expect(() => applyOp(E0, { op: "patch", section: "output", patch: { aspect: "5:1" } })).toThrow(/aspect/);
     expect(() => applyOp(E0, { op: "patch", section: "output", patch: { fps: 60 } })).toThrow(/output keys/);
   });
 

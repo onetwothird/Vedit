@@ -231,6 +231,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
   const idx = locate(ranges, out).idx;
   const framing = clipFraming(view.edl.clips[idx]);
   const cropX = framing.cropX;
+  const fitMode = (view.edl.fit as "crop" | "blur" | "pad" | undefined) ?? "crop";
   // the export's zoom for this clip when the engine sent it (punch-ins capped to stay sharp), else the edit's own
   const zoom = view.zooms?.length === view.edl.clips.length ? view.zooms[idx] ?? framing.zoom : framing.zoom;
   const bands = safeZoneBands(aspect);
@@ -250,7 +251,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
             preload="auto"
             playsInline
             style={{
-              ...(size ? cropStyle(aspect, size.w, size.h, cropX, zoom) : { position: "absolute", inset: 0 }),
+              ...(size ? cropStyle(aspect, size.w, size.h, cropX, zoom, framing.cropY, fitMode) : { position: "absolute", inset: 0 }),
               opacity: shown ? 1 : 0,
               filter: look.filter ? `url(#${filterId})` : undefined,
             }}

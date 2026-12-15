@@ -223,7 +223,7 @@ def test_patch_section_output_aspect():
     assert patch_section({"clips": []}, "output", {"aspect": "16:9"})["output"] == {"aspect": "16:9"}
 
 
-@pytest.mark.parametrize("patch", [{"aspect": "2:1"}, {"aspect": 1}, {"aspect": "9x16"}, {"fps": 60}, {"path": "x.mp4"}])
+@pytest.mark.parametrize("patch", [{"aspect": "5:1"}, {"aspect": 1}, {"aspect": "9x16"}, {"aspect": "0:9"}, {"resolution": "999p"}, {"resolution": 1080}, {"fps": 60}, {"path": "x.mp4"}])
 def test_patch_section_output_rejects_other_values_and_keys(patch):
     with pytest.raises(ValueError):
         patch_section({"clips": [], "output": {"aspect": "9:16"}}, "output", patch)
@@ -291,3 +291,24 @@ def test_clip_edl_for_an_activity_highlight_is_one_continuous_time_clip(en_podca
     assert [(c["src"], c["in"], c["out"]) for c in e["clips"]] == [("main", 10.0, 30.0)]
     assert "words" not in e["clips"][0] and e["clips"][0]["crop_x"] == "auto"
     assert e["output"]["path"] == "" and e["captions"]["language"] == "en"
+
+
+def test_a_custom_shape_and_a_resolution_can_be_chosen():
+    e = {"clips": [], "output": {"aspect": "9:16"}}
+    out = patch_section(e, "output", {"aspect": "21:9", "resolution": "1440p"})["output"]
+    assert out == {"aspect": "21:9", "resolution": "1440p"}
+    assert patch_section(out and {"clips": [], "output": out}, "output", {"resolution": None})["output"] == {"aspect": "21:9"}
+
+
+def test_framing_can_move_the_picture_up_and_down_and_zoom_in_further():
+    e = {"clips": [{"src": "main", "words": [0, 9]}, {"src": "main", "words": [12, 20]}]}
+    out = patch_section(e, "framing", {"crop_y": 0.3, "zoom": 2.0})
+    assert [c["crop_y"] for c in out["clips"]] == [0.3, 0.3] and [c["zoom"] for c in out["clips"]] == [2.0, 2.0]
+    for bad in ({"crop_y": 1.5}, {"crop_y": "top"}, {"zoom": 0.5}, {"zoom": 9}, {"crop_x": -0.1}):
+        with pytest.raises(ValueError):
+            patch_section(e, "framing", bad)
+
+
+def test_a_restored_piece_takes_the_vertical_position_too():
+    e = {"clips": [{"src": "main", "words": [0, 4], "crop_y": 0.2}, {"src": "main", "words": [10, 20], "crop_y": 0.2}]}
+    assert restore_words(cut_words(e, 5, 9), 5, 9)["clips"][0].get("crop_y") == 0.2

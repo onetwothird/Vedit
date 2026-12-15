@@ -463,6 +463,21 @@ def test_export_steps_paths_and_result(client, auth, app, fake_queue, analyzed_p
     assert dup.status_code == 400 and dup.json()["code"] == "bad_request"
 
 
+def test_export_at_a_chosen_resolution_and_a_custom_shape(client, auth, fake_queue, analyzed_project):
+    pid, h = analyzed_project["id"], analyzed_project["highlights"][0]
+    r = client.post(f"/projects/{pid}/export", headers=auth,
+                    json={"clips": [h["id"]], "formats": ["9:16", "21:9"], "resolution": "720p"})
+    assert r.status_code == 200
+    for (_, argv, _), shape in zip(fake_queue.steps, ("9:16", "21:9")):
+        e = load_json(argv[-1])
+        assert e["output"]["aspect"] == shape and e["output"]["resolution"] == "720p"
+    for bad in ({"resolution": "999p"}, {"formats": ["5:1"]}):
+        body = {"clips": [h["id"]], "formats": ["9:16"], **bad}
+        assert client.post(f"/projects/{pid}/export", headers=auth, json=body).status_code in (400, 422)
+    keep = client.post(f"/projects/{pid}/export", headers=auth, json={"clips": [h["id"]], "formats": ["9:16"]})
+    assert keep.status_code == 200 and "resolution" not in load_json(fake_queue.steps[-1][1][-1])["output"]
+
+
 def test_export_options_folder_srt_thumbnail_and_numbering(client, auth, fake_queue, analyzed_project, tmp_path):
     pid, h = analyzed_project["id"], analyzed_project["highlights"][0]
     dest = tmp_path / "Mga Video ñ"
@@ -899,7 +914,7 @@ def test_patch_output_aspect_over_http(client, auth, analyzed_project):
     r = client.patch(url, headers=auth, json={"op": "patch", "section": "output", "patch": {"aspect": "1:1"}})
     assert r.status_code == 200 and r.json()["edl"]["output"]["aspect"] == "1:1"
     assert client.get(url, headers=auth).json()["edl"]["output"]["aspect"] == "1:1"  # persisted
-    bad = client.patch(url, headers=auth, json={"op": "patch", "section": "output", "patch": {"aspect": "2:1"}})
+    bad = client.patch(url, headers=auth, json={"op": "patch", "section": "output", "patch": {"aspect": "5:1"}})
     assert bad.status_code == 400
     bad = client.patch(url, headers=auth, json={"op": "patch", "section": "output", "patch": {"path": "C:/x.mp4"}})
     assert bad.status_code == 400

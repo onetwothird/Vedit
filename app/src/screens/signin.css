@@ -7,6 +7,8 @@
   position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
   padding: 40px 56px 48px; background: #000; color: #f2f2f0; overflow: hidden; isolation: isolate;
   background-image: radial-gradient(ellipse 70% 55% at 50% 48%, #ffffff0d, transparent 72%);
+  /* the monitor is dark in both themes: its art reads the dark theme's inks, never the light page's */
+  --accent: #f4f4f5; --accent-ink: #0c0c0f; --ink: #f4f4f5; --body: #a0a0a8; --muted: #8a8a92; --line: #2a2a30; --line-2: #3a3a42;
 }
 .signin-marks i { position: absolute; z-index: 1; width: 26px; height: 26px; border: 0 solid #ffffff4d; }
 .signin-marks i:nth-child(1) { top: 20px; left: 20px; border-top-width: 2px; border-left-width: 2px; }
