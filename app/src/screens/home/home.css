@@ -95,7 +95,6 @@ html.light .cut-frame { outline-color: #18181a; }
 
 .art-bar { fill: var(--line-2); }
 .art-bar.on { fill: var(--accent); }
-html.light .art-bar.on { fill: #22a35a; }
 .art-time { font-family: var(--mono) !important; font-size: 10px; fill: var(--muted); }
 
 /* Coming-soon art: real photos, each tile composed around what that mode does. */
