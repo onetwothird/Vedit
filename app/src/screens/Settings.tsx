@@ -916,11 +916,13 @@ export default function Settings() {
   return (
     <Screen>
       <div className="imp set-page">
-        <h1 className="title imp-title">{t("settings.title")}</h1>
-        <div className="set-banner" role="note">
-          <span className="set-banner-kicker">{t("settings.banner.kicker")}</span>
-          <strong>{t("settings.banner.title")}</strong>
-          <span>{t("settings.banner.text")}</span>
+        <div className="set-top">
+          <h1 className="title imp-title">{t("settings.title")}</h1>
+          <div className="set-banner" role="note">
+            <span className="set-banner-kicker">{t("settings.banner.kicker")}</span>
+            <strong>{t("settings.banner.title")}</strong>
+            <span>{t("settings.banner.text")}</span>
+          </div>
         </div>
         <div className="set-layout">
           <SectionNav sections={web ? WEB_SECTIONS : DESKTOP_SECTIONS} />
