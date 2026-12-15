@@ -7,6 +7,8 @@ Needs the Modal secret "vedit-cloud": the names are in scripts/cloud_config.py (
 cloud/README.md. The API refuses to start, naming what is missing, when a required one is not set.
 Nothing here is imported by the engine or its tests.
 """
+# pyright: reportMissingImports=false
+# (these modules exist only inside the Modal image, not on this PC)
 
 from __future__ import annotations
 
