@@ -312,7 +312,7 @@ never reads your files, so use it to try the screens, not to edit your videos.
 ### Building the installer
 
 Vedit Studio ships as one Windows installer (NSIS) with the engine and FFmpeg inside, so the people who install it
-need nothing else. From the repo root, on Windows with Python 3.10+, Node 20+ and Rust:
+need nothing else. From the repo root, on Windows with Python 3.10+, Node 22+ and Rust:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1

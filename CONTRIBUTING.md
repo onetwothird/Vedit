@@ -17,7 +17,7 @@ pytest -q
 
 Tests use a synthetic video and a fake transcript, so they don't need Whisper models or network access.
 
-Vedit Studio (the desktop app, in `app/`), with Node 20+ and Rust:
+Vedit Studio (the desktop app, in `app/`), with Node 22+ and Rust:
 
 ```bash
 cd app

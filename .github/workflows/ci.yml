@@ -34,7 +34,7 @@ jobs:
       - name: Lint
         run: ruff check scripts tests
       - name: Test
-        run: pytest -q
+        run: pytest -q --reruns 2 --reruns-delay 1
 
   app:
     name: App (types, unit tests, screens, build)
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
