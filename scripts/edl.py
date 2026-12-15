@@ -14,6 +14,29 @@ sys.path.insert(0, str(Path(__file__).parent))
 from common import die, even, ffprobe, load_json, parse_time  # noqa: E402
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+RESOLUTIONS = {"480p": 480, "720p": 720, "1080p": 1080, "1440p": 1440, "2160p": 2160}  # named by the short side
+MAX_SHAPE = 3.0  # the longest side may be at most this many times the shortest: 3:1 to 1:3
+
+
+def parse_aspect(a) -> tuple[int, int] | None:
+    """(w, h) of a shape "W:H" (a preset or any whole-number shape within 1:3 to 3:1), else None."""
+    if not isinstance(a, str):
+        return None
+    parts = a.split(":")
+    if len(parts) != 2 or not all(p.isdigit() and len(p) <= 3 for p in parts):
+        return None
+    w, h = int(parts[0]), int(parts[1])
+    if w < 1 or h < 1 or max(w, h) / min(w, h) > MAX_SHAPE:
+        return None
+    return w, h
+
+
+def frame_size(aspect: str, short: int) -> tuple[int, int]:
+    """Pixel size of shape `aspect` whose shorter side is `short`, both sides even."""
+    w, h = parse_aspect(aspect)  # type: ignore[misc]
+    if w >= h:
+        return even(short * w / h), even(short)
+    return even(short), even(short * h / w)
 DEFAULT_PAD = (0.10, 0.18)
 TRANSITIONS = ("none", "crossfade", "whip")  # between kept segments; "none" is a hard cut
 TRANSITION_DURATION = 0.4  # seconds, when the edl names a type but no duration
@@ -137,12 +160,14 @@ class Timeline:
         o = dict(self.edl.get("output", {}))
         first = self.sources[self.ref]["info"]
         if "width" not in o or "height" not in o:
-            if o.get("aspect") in ASPECTS:
-                w, h = ASPECTS[o["aspect"]]
-                # don't upscale small sources too much
-                short = min(first.get("width", 1920), first.get("height", 1080))
-                if short < 1080:
-                    w, h = even(w * short / 1080), even(h * short / 1080)
+            if parse_aspect(o.get("aspect")):
+                if o.get("resolution") in RESOLUTIONS:  # the user chose how sharp: exactly that
+                    w, h = frame_size(o["aspect"], RESOLUTIONS[o["resolution"]])
+                else:
+                    w, h = frame_size(o["aspect"], 1080)
+                    short = min(first.get("width", 1920), first.get("height", 1080))
+                    if short < 1080:  # don't upscale small sources too much
+                        w, h = frame_size(o["aspect"], max(2, even(short)))
             else:
                 w, h = first.get("width", 1920), first.get("height", 1080)
             o["width"], o["height"] = even(w), even(h)

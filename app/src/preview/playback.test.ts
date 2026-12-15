@@ -220,3 +220,18 @@ describe("safe zone", () => {
     expect(safeZoneBands("16:9")).toEqual({ top: 0.08, bottom: 0.08 });
   });
 });
+
+describe("framing: vertical position and fit", () => {
+  it("crop_y moves a zoomed picture up and down and stops at its edges", () => {
+    expect(cropStyle("9:16", 1920, 1080, 0.5, 2, 0.5)).toMatchObject({ top: "-50%" });
+    expect(cropStyle("9:16", 1920, 1080, 0.5, 2, 0)).toMatchObject({ top: "0%" });
+    expect(cropStyle("9:16", 1920, 1080, 0.5, 2, 1)).toMatchObject({ top: "-100%" });
+  });
+  it("fit with bars keeps the whole picture, centred, whatever the zoom", () => {
+    const s = cropStyle("9:16", 1920, 1080, 0.5, 2, 0.5, "pad");
+    expect(s).toMatchObject({ width: "100%", height: "31.6406%", left: "0%", top: "34.1797%" });
+  });
+  it("fit with bars is the plain fill when the shapes already match", () => {
+    expect(cropStyle("16:9", 1920, 1080, 0.5, 1, 0.5, "blur")).toMatchObject({ width: "100%", height: "100%", top: "0%" });
+  });
+});

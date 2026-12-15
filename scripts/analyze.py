@@ -72,12 +72,15 @@ def main():
     ap.add_argument("videos", nargs="+")
     ap.add_argument("--names", nargs="*", help="alias per video (default main, src2, src3...)")
     ap.add_argument("--out", default=None)
-    ap.add_argument("--model", default="small")
+    ap.add_argument("--model", default=None)
     ap.add_argument("--language", default=None)
     ap.add_argument("--no-transcribe", action="store_true")
     ap.add_argument("--scene-threshold", type=float, default=0.3)
     ap.add_argument("--min-silence", type=float, default=0.35)
     a = ap.parse_args()
+    from transcribe import default_model, normalize_language
+    a.language = normalize_language(a.language)
+    a.model = a.model or default_model(a.language)
     need("ffmpeg")
 
     names = a.names or []

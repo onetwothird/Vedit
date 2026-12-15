@@ -4,6 +4,7 @@
 // Python tests) pins this port to the Python output.
 
 import type { ClipView, Edl, EdlClip, EditSection, Transcript } from "../engine/types";
+import { parseAspect, RESOLUTIONS } from "../lib/frame";
 
 export type Op =
   | { op: "cut" | "restore"; w0: number; w1: number }
@@ -11,7 +12,7 @@ export type Op =
   | { op: "fix_word"; wrong: string; right: string; prev?: string }
   | { op: "patch"; section: EditSection; patch: Record<string, unknown>; prev?: Record<string, unknown> };
 
-/** edl_ops.OUTPUT_ASPECTS: the shapes an "output" patch may set. */
+/** The shapes offered as buttons; an "output" patch may set any shape within 1:3 to 3:1 (lib/frame.ts parseAspect). */
 export const OUTPUT_ASPECTS = ["9:16", "4:5", "1:1", "16:9"] as const;
 /** The effect between kept segments on export (edl.py TRANSITIONS); "none" is a hard cut. */
 export const TRANSITIONS = ["none", "crossfade", "whip"] as const;
@@ -101,7 +102,7 @@ export function cutWords(edl: Edl, w0: number, w1: number): Edl {
   return e;
 }
 
-const CLIP_WIDE = ["crop_x", "speed"] as const; // set on every clip by the framing patch, so a restored piece takes them too
+const CLIP_WIDE = ["crop_x", "crop_y", "speed"] as const; // set on every clip by the framing patch, so a restored piece takes them too
 
 export function restoreWords(edl: Edl, w0: number, w1: number): Edl {
   checkRange(w0, w1);
@@ -164,8 +165,15 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
       else sec[k] = copy(v);
     }
   } else if (section === "framing") {
-    const bad = Object.keys(patch).filter((k) => !["crop_x", "zoom", "fit", "speed"].includes(k));
+    const bad = Object.keys(patch).filter((k) => !["crop_x", "crop_y", "zoom", "fit", "speed"].includes(k));
     if (bad.length) throw new Error(`unknown framing keys: ${bad.sort().join(", ")}`);
+    for (const k of ["crop_x", "crop_y"] as const) {
+      const v = patch[k];
+      if (v !== undefined && v !== null && !(v === "auto" && k === "crop_x") && !(typeof v === "number" && v >= 0 && v <= 1)) {
+        throw new Error(`${k} must be a number from 0 to 1`);
+      }
+    }
+    if (typeof patch.zoom === "number" && (patch.zoom < 1 || patch.zoom > 3)) throw new Error("zoom must be from 1 to 3");
     if ("fit" in patch) {
       if (patch.fit === null) delete e.fit;
       else e.fit = patch.fit;
@@ -186,14 +194,20 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
     else if (Array.isArray(items)) e.overlays = copy(items);
     else throw new Error("overlays items must be a list");
   } else if (section === "output") {
-    const bad = Object.keys(patch).filter((k) => k !== "aspect");
+    const bad = Object.keys(patch).filter((k) => k !== "aspect" && k !== "resolution");
     if (bad.length) throw new Error(`unknown output keys: ${bad.sort().join(", ")}`);
     const out = (e.output ??= {}) as Record<string, unknown>;
+    if ("resolution" in patch) {
+      const r = patch.resolution;
+      if (r === null) delete out.resolution;
+      else if (typeof r === "string" && (RESOLUTIONS as readonly string[]).includes(r)) out.resolution = r;
+      else throw new Error(`resolution must be one of ${RESOLUTIONS.join(", ")}`);
+    }
     if ("aspect" in patch) {
       const a = patch.aspect;
       if (a === null) delete out.aspect;
-      else if (typeof a === "string" && (OUTPUT_ASPECTS as readonly string[]).includes(a)) out.aspect = a;
-      else throw new Error(`aspect must be one of ${OUTPUT_ASPECTS.join(", ")}`);
+      else if (parseAspect(a)) out.aspect = a;
+      else throw new Error("aspect must be W:H, a shape from 1:3 to 3:1");
     }
   } else if (section === "transition") {
     const bad = Object.keys(patch).filter((k) => k !== "type" && k !== "duration");

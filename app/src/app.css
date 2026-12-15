@@ -728,3 +728,7 @@ html.theme-fade, html.theme-fade * { transition: background-color .3s ease, bord
 .pv-insert { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: #000; }
 .pv-insert img, .pv-insert video { width: 100%; height: 100%; object-fit: contain; }
 .pv-insert-missing { color: #fff; font-size: 12px; opacity: .7; }
+
+/* custom frame shape: width : height */
+.ed-custom { display: flex; align-items: center; gap: 8px; }
+.ed-custom .ed-input { width: 72px; text-align: center; }

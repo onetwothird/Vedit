@@ -13,7 +13,7 @@ from typing import Literal
 sys.path.insert(0, str(Path(__file__).parent))
 from autocut import make_edl  # noqa: E402
 from common import load_json, parse_time  # noqa: E402
-from edl import DEFAULT_PAD, TRANSITIONS, clip_span, transition_of, word_range  # noqa: E402
+from edl import DEFAULT_PAD, RESOLUTIONS, TRANSITIONS, clip_span, parse_aspect, transition_of, word_range  # noqa: E402
 from highlights import Highlight  # noqa: E402
 from presets import make_edl_kwargs  # noqa: E402
 
@@ -166,7 +166,7 @@ def cut_words(edl: dict, w0: int, w1: int) -> dict:
     return e
 
 
-CLIP_WIDE = ("crop_x", "speed")  # set on every clip by the framing patch, so a restored piece takes them too
+CLIP_WIDE = ("crop_x", "crop_y", "speed")  # set on every clip by the framing patch, so a restored piece takes them too
 
 
 def restore_words(edl: dict, w0: int, w1: int) -> dict:
@@ -234,9 +234,17 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
             else:
                 sec[k] = deepcopy(v)
     elif section == "framing":
-        bad = set(patch) - {"crop_x", "zoom", "fit", "speed"}
+        bad = set(patch) - {"crop_x", "crop_y", "zoom", "fit", "speed"}
         if bad:
             raise ValueError(f"unknown framing keys: {sorted(bad)}")
+        for k in ("crop_x", "crop_y"):
+            v = patch.get(k)
+            if v is not None and not (v == "auto" and k == "crop_x") and (
+                    isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1):
+                raise ValueError(f"{k} must be a number from 0 to 1")
+        zm = patch.get("zoom")
+        if isinstance(zm, (int, float)) and not isinstance(zm, bool) and not 1 <= zm <= 3:
+            raise ValueError("zoom must be from 1 to 3")
         sp = patch.get("speed")
         if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float)) or not 0.5 <= sp <= 4):
             raise ValueError("speed must be a number from 0.5 to 4")
@@ -268,18 +276,26 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
             e["overlays"] = [_overlay(o) for o in items]
             _check_inserts(e["overlays"])
     elif section == "output":
-        bad = set(patch) - {"aspect"}
+        bad = set(patch) - {"aspect", "resolution"}
         if bad:
             raise ValueError(f"unknown output keys: {sorted(bad)}")
         out = e.setdefault("output", {})
+        if "resolution" in patch:
+            r = patch["resolution"]
+            if r is None:
+                out.pop("resolution", None)
+            elif r in RESOLUTIONS:
+                out["resolution"] = r
+            else:
+                raise ValueError(f"resolution must be one of {', '.join(RESOLUTIONS)}")
         if "aspect" in patch:
             a = patch["aspect"]
             if a is None:
                 out.pop("aspect", None)
-            elif a in OUTPUT_ASPECTS:
+            elif parse_aspect(a):
                 out["aspect"] = a
             else:
-                raise ValueError(f"aspect must be one of {', '.join(OUTPUT_ASPECTS)}")
+                raise ValueError("aspect must be W:H, a shape from 1:3 to 3:1 (for example 9:16 or 21:9)")
     elif section == "transition":
         bad = set(patch) - {"type", "duration"}
         if bad:

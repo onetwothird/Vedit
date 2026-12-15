@@ -6,7 +6,8 @@ export type Platform = "reels" | "shorts" | "tiktok" | "youtube";
 export type ProjectType = "clip" | "vlog" | "reel";
 /** What the person is making (the home menu): decides how highlights are found and how the video is cut. */
 export type Category = "talk" | "game" | "tutorial" | "webinar" | "event";
-export type Aspect = "9:16" | "1:1" | "4:5" | "16:9";
+/** A preset shape or any custom "W:H" from 1:3 to 3:1 (lib/frame.ts). */
+export type Aspect = "9:16" | "1:1" | "4:5" | "16:9" | `${number}:${number}`;
 
 /** Thrown by every engine method. status 0 means the request never got an answer (code "network"). */
 export class EngineError extends Error {
@@ -149,6 +150,7 @@ export interface EdlClip {
   out?: number | string;
   speed?: number;
   crop_x?: number;
+  crop_y?: number;
   [key: string]: unknown;
 }
 
@@ -266,6 +268,8 @@ export interface ExportBody {
   clips: string[];
   formats?: Aspect[];
   quality?: "normal" | "high";
+  /** The short side of the picture, for every file of this export; the edit's own setting (or Auto) when absent. */
+  resolution?: "480p" | "720p" | "1080p" | "1440p" | "2160p";
   /** Absolute folder for the files; the engine's default is "<name> - Vedit" beside the video. */
   out_dir?: string;
   /** Also write the .srt subtitle file (default true). */

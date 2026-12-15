@@ -33,6 +33,19 @@ TAGLISH_PROMPT = ("Ito ay isang usapan sa Taglish. Okay, so ngayon, pag-usapan n
                   "Hindi ba mas maganda kung araw-araw na itong nararanasan ng mga Pilipino, at hindi lang kapag may kondisyon?")
 
 
+LANG_ALIASES = {"taglish": "tl", "tagalog": "tl", "filipino": "tl", "fil": "tl"}  # Whisper knows Tagalog as "tl"
+
+
+def normalize_language(language: str | None) -> str | None:
+    """The language code Whisper takes: the names people use (taglish, tagalog, filipino) become "tl"."""
+    return LANG_ALIASES.get(language.strip().lower(), language) if language else language
+
+
+def default_model(language: str | None) -> str:
+    """The model to use when none was asked for: Tagalog and Taglish need the big one, "small" is fine for English."""
+    return "large-v3" if normalize_language(language) == "tl" else "small"
+
+
 def _norm(text: str) -> str:
     return " ".join("".join(c for c in text.lower() if c.isalnum() or c.isspace()).split())
 
@@ -55,7 +68,7 @@ def echoes_prompt(words: list[tuple[str, float]], prompt: str | None) -> bool:
 
 
 def pick_prompt(language: str | None, keep_fillers: bool):
-    if language in ("tl", "fil"):
+    if normalize_language(language) == "tl":
         return TAGLISH_PROMPT
     return FILLER_PROMPT if keep_fillers else None
 
@@ -220,12 +233,14 @@ def build(video: str, words: list[dict], language: str | None, name: str, durati
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
-    ap.add_argument("--model", default="small", help="tiny|base|small|medium|large-v3|distil-large-v3 (default small)")
-    ap.add_argument("--language", default=None, help="force language code, e.g. en, tl, es")
+    ap.add_argument("--model", default=None, help="tiny|base|small|medium|large-v3|distil-large-v3 (default: large-v3 for Tagalog, else small)")
+    ap.add_argument("--language", default=None, help="force language code, e.g. en, tl, es (taglish and tagalog mean tl)")
     ap.add_argument("--name", default="main", help="source alias used in edl.json")
     ap.add_argument("--out", default=None, help="work dir (default: <video>.edit/)")
     ap.add_argument("--no-fillers", action="store_true", help="don't bias Whisper toward transcribing um/uh")
     a = ap.parse_args()
+    a.language = normalize_language(a.language)
+    a.model = a.model or default_model(a.language)
 
     from common import ffprobe
     info = ffprobe(a.video)

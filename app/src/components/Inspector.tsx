@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import type { Aspect, Edl, EditSection } from "../engine/types";
+import { frameSize, parseAspect, RESOLUTIONS } from "../lib/frame";
 import { OUTPUT_ASPECTS, TRANSITION_DURATION, TRANSITIONS, type Transition } from "../edit/timeline";
 import { BrollTool, TextTool, type LayerToolProps } from "./LayerTools";
 import { CAPTION_FONTS, DEFAULT_CAPTION_FONT, LOOK_KEYS, cssFont } from "../edit/captionFonts";
@@ -252,40 +253,113 @@ function Captions({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
   );
 }
 
+const SHAPE_PLATFORMS: Record<string, string> = {
+  "9:16": "edit.shape.916", "4:5": "edit.shape.45", "1:1": "edit.shape.11", "16:9": "edit.shape.169",
+};
+
+/** A custom shape: two whole numbers, saved when a valid pair is entered. */
+function CustomShape({ aspect, onPatch }: { aspect: string; onPatch: InspectorProps["onPatch"] }) {
+  const cur = parseAspect(aspect) ?? [9, 16];
+  const [w, setW] = useState(String(cur[0]));
+  const [h, setH] = useState(String(cur[1]));
+  useEffect(() => {
+    const p = parseAspect(aspect);
+    if (p) { setW(String(p[0])); setH(String(p[1])); }
+  }, [aspect]);
+  const next = `${w}:${h}`;
+  const ok = parseAspect(next) !== null;
+  const commit = () => { if (ok && next !== aspect) onPatch("output", { aspect: next }); };
+  return (
+    <div className="ed-row ed-row-stack">
+      <span className="ed-label">{t("edit.shape.custom.label")}</span>
+      <span className="ed-custom">
+        <input className="ed-input" inputMode="numeric" aria-label={t("edit.shape.custom.w")} value={w} maxLength={3}
+          onChange={(e) => setW(e.target.value.replace(/\D/g, ""))} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+        <span aria-hidden="true">:</span>
+        <input className="ed-input" inputMode="numeric" aria-label={t("edit.shape.custom.h")} value={h} maxLength={3}
+          onChange={(e) => setH(e.target.value.replace(/\D/g, ""))} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+      </span>
+      <p className={ok ? "ed-hint" : "ed-hint error"} role={ok ? undefined : "alert"}>
+        {ok ? t("edit.shape.custom.hint") : t("edit.shape.custom.bad")}
+      </p>
+    </div>
+  );
+}
+
 function Framing({ edl, onPatch, aspect, sharpZoom = Infinity }: Pick<InspectorProps, "edl" | "onPatch" | "aspect" | "sharpZoom">) {
   const clip = rec(edl.clips[0]);
   const cx = clip.crop_x;
-  const face = cx === "auto" || (typeof cx === "number" && Math.abs(cx - 0.5) > 1e-3);
+  const face = cx === "auto";
+  const posX = typeof cx === "number" ? cx : 0.5;
+  const posY = typeof clip.crop_y === "number" ? clip.crop_y : 0.5;
   const z = clip.zoom;
   const zoom = typeof z === "number" ? z : typeof rec(z).to === "number" ? (rec(z).to as number) : 1;
   const fit = (edl.fit as string | undefined) ?? "crop";
+  const resolution = (rec(edl.output).resolution as string | undefined) ?? "auto";
+  const preset = (OUTPUT_ASPECTS as readonly string[]).includes(aspect);
+  const [custom, setCustom] = useState(!preset);
+  const short = (RESOLUTIONS as readonly string[]).includes(resolution) ? parseInt(resolution, 10) : 1080;
+  const [pw, ph] = frameSize(aspect, short);
+  const moved = Math.abs(posX - 0.5) > 1e-3 || Math.abs(posY - 0.5) > 1e-3 || zoom !== 1;
   return (
     <>
       <Choice
-        label={t("edit.shape")} name="shape" value={aspect}
-        options={OUTPUT_ASPECTS.map((a) => ({ value: a as Aspect, label: a }))}
-        onChange={(v) => onPatch("output", { aspect: v })}
+        label={t("edit.shape")} name="shape" value={custom ? "custom" : aspect} stack
+        options={[...OUTPUT_ASPECTS.map((a) => ({ value: a as string, label: a })), { value: "custom", label: t("edit.shape.custom") }]}
+        hint={custom ? undefined : t(SHAPE_PLATFORMS[aspect] ?? "edit.shape.916")}
+        onChange={(v) => {
+          if (v === "custom") setCustom(true);
+          else { setCustom(false); onPatch("output", { aspect: v }); }
+        }}
+      />
+      {custom && <CustomShape aspect={aspect} onPatch={onPatch} />}
+      <Choice
+        label={t("edit.resolution")} name="resolution" value={resolution} stack
+        options={[{ value: "auto", label: t("edit.resolution.auto") },
+          ...RESOLUTIONS.map((r) => ({ value: r as string, label: r === "2160p" ? "4K" : r }))]}
+        hint={t("edit.resolution.size", { w: pw, h: ph })}
+        onChange={(v) => onPatch("output", { resolution: v === "auto" ? null : v })}
       />
       <Choice
-        label={t("edit.frame.face")} name="face" value={face} options={onOff(t("edit.frame.face"))}
-        onChange={(v) => onPatch("framing", { crop_x: v ? "auto" : 0.5 })}
-      />
-      <Slider
-        label={t("edit.frame.zoom")} value={Math.min(1.3, Math.max(1, zoom))} min={1} max={1.3} step={0.01}
-        format={(v) => `${v.toFixed(2)}×`} onCommit={(v) => onPatch("framing", { zoom: Math.round(v * 100) / 100 })}
-      />
-      <p className="hint">
-        {sharpZoom < 1.02
-          ? t("edit.frame.zoom.soft")
-          : zoom > sharpZoom + 0.005
-            ? t("edit.frame.zoom.over", { n: sharpZoom.toFixed(2) })
-            : t("edit.frame.zoom.sharp", { n: sharpZoom.toFixed(2) })}
-      </p>
-      <Choice
-        label={t("edit.frame.fit")} name="fit" value={fit}
+        label={t("edit.frame.fit")} name="fit" value={fit} stack
         options={["crop", "blur", "pad"].map((f) => ({ value: f, label: t(`edit.frame.fit.${f}`) }))}
+        hint={t(`edit.frame.fit.${fit}.hint`)}
         onChange={(v) => onPatch("framing", { fit: v })}
       />
+      {fit === "crop" && (
+        <>
+          <Choice
+            label={t("edit.frame.face")} name="face" value={face} options={onOff(t("edit.frame.face"))}
+            onChange={(v) => onPatch("framing", { crop_x: v ? "auto" : 0.5 })}
+          />
+          {!face && (
+            <Slider
+              label={t("edit.frame.x")} value={posX} min={0} max={1} step={0.01}
+              format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => onPatch("framing", { crop_x: Math.round(v * 100) / 100 })}
+            />
+          )}
+          <Slider
+            label={t("edit.frame.y")} value={posY} min={0} max={1} step={0.01}
+            format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => onPatch("framing", { crop_y: Math.round(v * 100) / 100 })}
+          />
+          <Slider
+            label={t("edit.frame.zoom")} value={Math.min(2, Math.max(1, zoom))} min={1} max={2} step={0.01}
+            format={(v) => `${v.toFixed(2)}×`} onCommit={(v) => onPatch("framing", { zoom: Math.round(v * 100) / 100 })}
+          />
+          <p className="hint">
+            {sharpZoom < 1.02
+              ? t("edit.frame.zoom.soft")
+              : zoom > sharpZoom + 0.005
+                ? t("edit.frame.zoom.over", { n: sharpZoom.toFixed(2) })
+                : t("edit.frame.zoom.sharp", { n: sharpZoom.toFixed(2) })}
+          </p>
+          {(moved || face) && (
+            <button type="button" className="secondary" onClick={() => onPatch("framing", { crop_x: 0.5, crop_y: 0.5, zoom: 1 })}>
+              {t("edit.frame.reset")}
+            </button>
+          )}
+        </>
+      )}
     </>
   );
 }

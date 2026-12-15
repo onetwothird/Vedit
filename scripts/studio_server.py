@@ -46,7 +46,7 @@ import vedit  # noqa: E402
 from captions import caption_events  # noqa: E402
 from categories import resolve  # noqa: E402
 from common import ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
-from edl import Timeline  # noqa: E402
+from edl import Timeline, parse_aspect  # noqa: E402
 from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, restore_words, trim  # noqa: E402
 from highlights_llm import HID_RE  # noqa: E402
 from suggest import suggestion_for  # noqa: E402
@@ -140,6 +140,7 @@ class ExportBody(BaseModel):
     clips: list[str]
     formats: list[str] = ["9:16"]
     quality: Literal["normal", "high"] = "normal"
+    resolution: Optional[Literal["480p", "720p", "1080p", "1440p", "2160p"]] = None  # the short side; None: as the edit says
     out_dir: Optional[str] = None  # absolute folder for the files; default: "<name> - Vedit" next to the video
     srt: bool = True  # also write the .srt subtitle file
     thumbnail: bool = False  # also save a .jpg frame beside each video
@@ -861,7 +862,7 @@ def export_seconds(edl_path: Path) -> float:
 def _check_export_body(body: ExportBody) -> None:
     if not body.clips or not body.formats:
         raise ValueError("export needs at least one clip and one format")
-    bad = [f for f in body.formats if f not in FORMATS]
+    bad = [f for f in body.formats if f not in FORMATS and not parse_aspect(f)]
     if bad:
         raise ValueError(f"unsupported formats: {bad}")
     if len(set(body.clips)) != len(body.clips) or len(set(body.formats)) != len(body.formats):
@@ -896,6 +897,8 @@ def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=No
             file = output_name(i, clip.highlight.get("title", ""), aspect)
             path = out_dir / (name(file) if name is not None else file)
             out.update(aspect=aspect, path=str(path))
+            if body.resolution:
+                out["resolution"] = body.resolution
             e["output"] = out
             if not body.srt:
                 e["captions"] = {**(e.get("captions") or {}), "srt": False}

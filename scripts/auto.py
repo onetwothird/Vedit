@@ -33,6 +33,14 @@ def step(cmd: list[str]) -> None:
         sys.exit(r)
 
 
+def resolve_args(a):
+    """Fill in what was left out: Whisper's name for the language (taglish means tl) and the model that language needs."""
+    from transcribe import default_model, normalize_language
+    a.language = normalize_language(a.language)
+    a.model = a.model or default_model(a.language)
+    return a
+
+
 def transcript_is_stale(wd: Path, a) -> bool:
     """True when the cached transcript was made with a different model/language/prompt version."""
     if a.no_transcribe:
@@ -99,12 +107,12 @@ def main():
     ap.add_argument("--formats", help="extra aspect ratios from the same edit, e.g. 9:16,1:1")
     ap.add_argument("--thumbs", action="store_true", help="also export thumbnail candidates")
     ap.add_argument("--preview", action="store_true", help="fast half-res render")
-    ap.add_argument("--model", default="small", help="whisper model: tiny|base|small|medium|large-v3")
-    ap.add_argument("--language", help="force language, e.g. en, tl, es")
+    ap.add_argument("--model", default=None, help="whisper model: tiny|base|small|medium|large-v3 (default: large-v3 for Tagalog, else small)")
+    ap.add_argument("--language", help="force language, e.g. en, tl, es (taglish and tagalog mean tl)")
     ap.add_argument("--no-transcribe", action="store_true", help="silence-based cutting only (no captions)")
     ap.add_argument("--reanalyze", action="store_true")
     ap.add_argument("--list-presets", action="store_true")
-    a = ap.parse_args()
+    a = resolve_args(ap.parse_args())
     if a.list_presets or not a.videos:
         print("presets:")
         for k, v in PRESETS.items():
