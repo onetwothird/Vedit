@@ -108,3 +108,14 @@ test("the whole flow works with the keyboard alone", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/p\/[^/]+\/pick/);
 });
+
+test("every category card has a tour with sample works, and Start leads on", async ({ page }) => {
+  await page.goto("/#/");
+  await page.getByRole("link", { name: "Tour and samples" }).nth(1).click(); // Game highlights
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Game highlights");
+  await expect(page.getByRole("tab")).toHaveCount(3);
+  await expect(page.locator("[data-sample]")).toHaveCount(3);
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("link", { name: /Choose a recording/ }).first().click();
+  await expect(page).toHaveURL(/#\/p\/new\/import\?category=game/);
+});

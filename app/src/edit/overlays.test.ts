@@ -11,14 +11,14 @@ describe("layer helpers", () => {
   });
 
   it("places accepted b-roll at its moment, held inside the clip", () => {
-    expect(brollAt("C:/a/b.jpg", "image", 4.123, 3, 2, 10)).toMatchObject({ type: "image", at: { src: "main", t: 4.12 }, duration: 3, mode: "full" });
+    expect(brollAt("C:/a/b.jpg", "image", 4.123, 3, 2, 10)).toMatchObject({ type: "image", at: { src: "main", t: 4.12 }, duration: 3, mode: "pip", position: "top-right" });
     expect(brollAt("C:/a/b.mp4", "video", 9, 3, 2, 10)).toMatchObject({ at: { t: 9 }, duration: 1 });
     expect(brollAt("C:/a/b.jpg", "image", 1, 3, 2, 10).at.t).toBe(2);
     expect(brollAt("C:/a/b.jpg", "image", 9.9, 3, 2, 10)).toMatchObject({ at: { t: 9.5 }, duration: 0.5 });
   });
 
   it("knows a video from a photo", () => {
-    expect(newBroll("C:/a/shot.MP4", 1, 0, 9)).toMatchObject({ type: "video", mode: "full", path: "C:/a/shot.MP4" });
+    expect(newBroll("C:/a/shot.MP4", 1, 0, 9)).toMatchObject({ type: "video", mode: "pip", position: "top-right", path: "C:/a/shot.MP4" });
     expect(newBroll("C:/a/shot.png", 1, 0, 9).type).toBe("image");
   });
 

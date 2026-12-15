@@ -71,11 +71,38 @@ describe("Text tool", () => {
 });
 
 describe("B-roll tool", () => {
+  it("names the three ways a layer shows and says what Cover does", () => {
+    const p = props({ layer: "b1" });
+    act(() => root.render(<BrollTool {...p} />));
+    const labels = [...host.querySelectorAll(".seg-opt span")].map((e) => e.textContent);
+    expect(labels).toContain("Cover");
+    expect(labels).toContain("Small window");
+    expect(labels).not.toContain("Full screen");
+    expect(host.textContent).toContain("Cover hides the main video while it plays. Small window keeps both visible.");
+    expect(radio("Cover").checked).toBe(true); // b1 is stored as a full-screen layer: its choice is kept
+  });
+
+  it("offers Insert, which pauses the main video, and drops the corner choice", () => {
+    const p = props({ layer: "b1" });
+    act(() => root.render(<BrollTool {...p} />));
+    expect([...host.querySelectorAll(".seg-opt span")].map((e) => e.textContent)).toContain("Insert");
+    act(() => radio("Insert").click());
+    expect((p.onOverlays as ReturnType<typeof vi.fn>).mock.calls[0][0][1]).toMatchObject({ id: "b1", mode: "insert" });
+  });
+
+  it("switching to Cover keeps the layer's time and file", () => {
+    const o = { id: "b1", type: "image", at: { src: "main", t: 3 }, duration: 1, path: "C:/clips/shot.png", mode: "pip", position: "top-right" } as Overlay;
+    const p = props({ layer: "b1", overlays: [o] });
+    act(() => root.render(<BrollTool {...p} />));
+    act(() => radio("Cover").click());
+    expect((p.onOverlays as ReturnType<typeof vi.fn>).mock.calls[0][0][0]).toMatchObject({ id: "b1", mode: "full", at: { t: 3 }, duration: 1, path: "C:/clips/shot.png" });
+  });
+
   it("switches the selected b-roll into a corner", () => {
     const p = props({ layer: "b1" });
     act(() => root.render(<BrollTool {...p} />));
     expect(host.querySelectorAll(".ly-item")).toHaveLength(1);
-    act(() => radio("In a corner").click());
+    act(() => radio("Small window").click());
     expect((p.onOverlays as ReturnType<typeof vi.fn>).mock.calls[0][0][1]).toMatchObject({ id: "b1", mode: "pip", position: "top-right" });
   });
 

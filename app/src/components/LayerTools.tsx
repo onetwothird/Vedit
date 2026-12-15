@@ -232,9 +232,10 @@ export function BrollTool(props: LayerToolProps) {
         <div className="ly-edit" role="group" aria-label={t("edit.ly.selected")}>
           <Seg
             label={t("edit.tl.broll.mode")} value={selected.mode}
-            options={[["full", t("edit.tl.broll.full")], ["pip", t("edit.tl.broll.pip")]] as const}
+            options={[["full", t("edit.tl.broll.full")], ["pip", t("edit.tl.broll.pip")], ["insert", t("edit.tl.broll.insert")]] as const}
             onChange={(v) => change({ ...selected, mode: v, ...(v === "pip" ? { position: selected.position ?? "top-right" } : {}) })}
           />
+          <p className="hint">{t("edit.tl.broll.hint")}</p>
           {selected.mode === "pip" && (
             <Seg
               label={t("edit.tl.broll.corner")} value={(selected.position ?? "top-right") as (typeof PIP_POS)[number]}

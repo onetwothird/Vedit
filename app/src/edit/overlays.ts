@@ -24,7 +24,7 @@ export function newText(text: string, playhead: number, t0: number, t1: number):
 
 export function newBroll(path: string, playhead: number, t0: number, t1: number): Overlay {
   const at = startAt(playhead, t0, t1);
-  return { id: newLayerId(), type: brollType(path), at: { src: "main", t: r2(at) }, duration: r2(lengthAt(at, t1)), path, mode: "full" };
+  return { id: newLayerId(), type: brollType(path), at: { src: "main", t: r2(at) }, duration: r2(lengthAt(at, t1)), path, mode: "pip", position: "top-right" };
 }
 
 /** B-roll at a set moment (a suggestion the user accepted), held inside the clip t0..t1. */
@@ -32,7 +32,7 @@ export function brollAt(path: string, type: "image" | "video", at: number, durat
   const start = startAt(at, t0, t1);
   return {
     id: newLayerId(), type, at: { src: "main", t: r2(start) },
-    duration: r2(Math.max(MIN_LAYER, Math.min(duration, t1 - start))), path, mode: "full",
+    duration: r2(Math.max(MIN_LAYER, Math.min(duration, t1 - start))), path, mode: "pip", position: "top-right",
   };
 }
 

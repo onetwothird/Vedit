@@ -3,7 +3,8 @@ import type { Aspect, ClipView, Overlay } from "../engine/types";
 import { t } from "../i18n/t";
 import { getSafeZone, setSafeZone } from "../lib/prefs";
 import CaptionOverlay from "./CaptionOverlay";
-import OverlayLayer from "./OverlayLayer";
+import InsertStage from "./InsertStage";
+import OverlayLayer, { dueInsert, insertsOf, type Insert } from "./OverlayLayer";
 import {
   advance, captionClock, clipFraming, cropStyle, exportOnly, locate, outputLength, outputStart, safeZoneBands, speedOf,
   viewRanges, type Range,
@@ -81,6 +82,12 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(!src);
   const [safe, setSafe] = useState(getSafeZone);
+  // inserts pause the main video, play full screen with their own sound, then let it continue (the export does the same)
+  const inserts = useMemo(() => insertsOf((view.edl.overlays as Overlay[] | undefined) ?? [], ovRanges), [view.edl.overlays, ovRanges]);
+  const played = useRef(new Set<string>());
+  const [insertNow, setInsertNow] = useState<Insert | null>(null);
+  const insertRef = useRef<Insert | null>(null);
+  insertRef.current = insertNow;
 
   const publish = useCallback((o: number) => {
     const moved = Math.abs(o - outRef.current) >= 0.01;
@@ -96,6 +103,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
     const { idx, srcT } = locate(R, to);
     idxRef.current = idx;
     atEnd.current = false;
+    played.current.clear(); // after a jump, the inserts ahead play again
     v.playbackRate = speedOf(R[idx]);
     v.currentTime = srcT;
     outRef.current = to;
@@ -103,16 +111,35 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
     onTimeRef.current?.(to);
   }, []);
 
+  const finishInsert = useCallback(() => {
+    if (!insertRef.current) return;
+    insertRef.current = null;
+    setInsertNow(null);
+    video.current?.play()?.catch(() => undefined);
+  }, []);
+
   const play = useCallback(() => {
     const v = video.current;
     if (!v || !rangesRef.current.length) return;
+    if (insertRef.current) return finishInsert(); // Play during an insert skips ahead to the main video
     if (outRef.current >= outputLength(rangesRef.current) - 0.02) seekOutput(0);
     v.play()?.catch(() => undefined); // refused when the file will not play; the error handler shows why
-  }, [seekOutput]);
+  }, [seekOutput, finishInsert]);
   const pause = useCallback(() => video.current?.pause(), []);
   const toggle = useCallback(() => (video.current?.paused ?? true ? play() : pause()), [play, pause]);
   const skip = useCallback((d: number) => seekOutput(outRef.current + d), [seekOutput]);
   useImperativeHandle(ref, () => ({ play, pause, seekOutput, skip, toggle }), [play, pause, seekOutput, skip, toggle]);
+
+  // the playhead reached an insert: pause the main video and show it
+  useEffect(() => {
+    if (!playing || insertRef.current) return;
+    const due = dueInsert(inserts, played.current, out);
+    if (!due) return;
+    played.current.add(due.o.id ?? "");
+    video.current?.pause();
+    insertRef.current = due;
+    setInsertNow(due);
+  }, [out, playing, inserts]);
 
   // a new file starts over
   useEffect(() => {
@@ -254,10 +281,11 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
           </svg>
         )}
         {shown && look.vignette && <div className="pv-vignette" aria-hidden="true" />}
-        {shown && (
+        {shown && insertNow && <InsertStage key={insertNow.o.id} insert={insertNow} onDone={finishInsert} />}
+        {shown && !insertNow && (
           <OverlayLayer overlays={(view.edl.overlays as Overlay[] | undefined) ?? []} ranges={ovRanges} out={out} frameWidth={fw} frameHeight={fh} playing={playing} />
         )}
-        {shown && <CaptionOverlay track={view.captions} outT={captionClock(view.captions, out)} frameHeight={fh} />}
+        {shown && !insertNow && <CaptionOverlay track={view.captions} outT={captionClock(view.captions, out)} frameHeight={fh} />}
         {shown && safe && (
           <div className="pv-safe" aria-hidden="true">
             <i style={{ height: `${bands.top * 100}%` }} />

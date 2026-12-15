@@ -188,3 +188,15 @@ test("the section list lines up with the title and the first heading", async ({ 
   expect(Math.abs(icon!.x - title!.x)).toBeLessThanOrEqual(2);
   expect(Math.abs((first!.y + first!.height / 2) - (heading!.y + heading!.height / 2))).toBeLessThanOrEqual(2);
 });
+
+test("Save, Test and Remove key always answer, even with nothing typed", async ({ page }) => {
+  await page.goto("/#/settings");
+  const status = page.getByRole("status").filter({ hasText: /key/i }).first();
+  await page.getByRole("button", { name: "Save key" }).click();
+  await expect(page.getByText("Enter a key first.")).toBeVisible();
+  await page.getByRole("button", { name: "Test key" }).click();
+  await expect(page.getByText("Enter a key first.")).toBeVisible();
+  await page.getByRole("button", { name: "Remove key" }).click();
+  await expect(page.getByText("There is no saved key to remove.")).toBeVisible();
+  void status;
+});

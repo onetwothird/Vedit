@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -23,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import captions as cap  # noqa: E402
-from common import even, ffmpeg_bin, filter_path, need, progress, ts  # noqa: E402
+from common import even, ffmpeg_bin, ffprobe, filter_path, need, progress, ts  # noqa: E402
 from edl import Timeline  # noqa: E402
 
 
@@ -368,7 +369,8 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         inputs = ["-f", "concat", "-safe", "0", "-i", str(lst)]
         fc, vlab, alab0, n_in = [], "0:v", "0:a", 1
 
-    for k, ov in enumerate(o for o in (tl.edl.get("overlays") or []) if o.get("type") in ("image", "video")):
+    for k, ov in enumerate(o for o in (tl.edl.get("overlays") or [])
+                           if o.get("type") in ("image", "video") and o.get("mode") != "insert"):  # inserts are spliced in after
         at = tl.anchor(ov.get("at", 0))
         if at is None:
             print(f"[render] overlay {ov.get('path')} anchored to a cut word — skipped", file=sys.stderr)
@@ -471,13 +473,123 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         sys.exit("error: final render failed (full command in .render_cache/last_final_cmd.txt)")
 
 
-def write_chapters(tl: Timeline, out: Path) -> Path | None:
+def insert_plan(tl: Timeline) -> list[dict]:
+    """The inserts, in output order: {"t": output second the main video pauses at, "dur", "path", "image"}.
+    An insert anchored in a cut stretch goes to the next kept moment; after the last kept moment, to the end."""
+    plan = []
+    for ov in tl.edl.get("overlays") or []:
+        if ov.get("type") not in ("image", "video") or ov.get("mode") != "insert":
+            continue
+        spec = ov.get("at", 0)
+        t = tl.anchor(spec)
+        if t is None and isinstance(spec, dict) and "t" in spec:
+            later = [c for c in tl.clips if c["tin"] >= float(spec["t"]) - 1e-3]
+            t = min(later, key=lambda c: c["t0"])["t0"] if later else tl.duration
+        if t is None:
+            print(f"[render] insert {ov.get('path')} anchored to a cut word — skipped", file=sys.stderr)
+            continue
+        p = Path(ov["path"]) if Path(ov["path"]).is_absolute() else tl.dir / ov["path"]
+        dur = float(ov["duration"])
+        if ov["type"] == "video":
+            try:
+                dur = min(dur, float(ffprobe(p)["duration"]) - float(ov.get("src_in", 0)))
+            except (Exception, SystemExit):
+                print(f"[render] insert {p} unreadable — skipped", file=sys.stderr)
+                continue
+        if dur < 0.1:
+            continue
+        plan.append({"t": min(max(t, 0.0), tl.duration), "dur": dur, "path": p, "image": ov["type"] == "image",
+                     "src_in": float(ov.get("src_in", 0))})
+    plan.sort(key=lambda x: x["t"])
+    return plan
+
+
+def shift_by_inserts(plan: list[dict], t: float) -> float:
+    """An output time before inserts -> the same moment after them."""
+    return t + sum(p["dur"] for p in plan if t >= p["t"] - 1e-6)
+
+
+def splice_inserts(tl: Timeline, out: Path, plan: list[dict], preview: bool) -> None:
+    """Cut the finished video at each insert point and play the insert there (full screen, its own sound, its own
+    loudness). The picture and sound of everything after it, captions and overlays included, move later as one."""
+    W, H, F = tl.out["width"], tl.out["height"], tl.out["fps"]
+    total = tl.duration
+    inputs, fc, parts = ["-i", str(out)], [], []
+    cursor, k = 0.0, 0
+    for i, p in enumerate(plan):
+        if p["t"] - cursor > 0.02:
+            a, b = cursor, p["t"]
+            fc.append(f"[0:v]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[mv{k}]")
+            fc.append(f"[0:a]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[ma{k}]")
+            parts.append(f"[mv{k}][ma{k}]")
+            k += 1
+        cursor = max(cursor, p["t"])
+        n = i + 1
+        d = p["dur"]
+        if p["image"]:
+            inputs += ["-loop", "1", "-t", f"{d:.3f}", "-i", str(p["path"])]
+        else:
+            inputs += ["-ss", f"{p['src_in']:.3f}", "-t", f"{d:.3f}", "-i", str(p["path"])]
+        src = n  # this insert's input index: the main video is input 0, the inserts follow in order
+        fc.append(f"[{src}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,"
+                  f"setsar=1,fps={F},format=yuv420p,trim=duration={d:.4f},setpts=PTS-STARTPTS[iv{i}]")
+        has_audio = False
+        if not p["image"]:
+            try:
+                has_audio = bool(ffprobe(p["path"]).get("has_audio"))
+            except (Exception, SystemExit):
+                has_audio = False
+        if has_audio:
+            fc.append(f"[{src}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                      f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,atrim=duration={d:.4f},apad=whole_dur={d:.4f},"
+                      f"asetpts=PTS-STARTPTS[ia{i}]")
+        else:
+            fc.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={d:.4f},asetpts=PTS-STARTPTS[ia{i}]")
+        parts.append(f"[iv{i}][ia{i}]")
+    if total - cursor > 0.02:
+        fc.append(f"[0:v]trim=start={cursor:.4f},setpts=PTS-STARTPTS[mv{k}]")
+        fc.append(f"[0:a]atrim=start={cursor:.4f},asetpts=PTS-STARTPTS[ma{k}]")
+        parts.append(f"[mv{k}][ma{k}]")
+    fc.append("".join(parts) + f"concat=n={len(parts)}:v=1:a=1[vout][aout]")
+    tmp = out.with_name(out.stem + ".spliced" + out.suffix)
+    q = ["-preset", "veryfast", "-crf", "26"] if preview else ["-preset", tl.out["preset"], "-crf", str(tl.out["crf"])]
+    cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[vout]",
+           "-map", "[aout]", "-c:v", "libx264", *q, "-pix_fmt", "yuv420p", "-r", str(F), "-c:a", "aac", "-b:a", "192k",
+           "-movflags", "+faststart", str(tmp)]
+    r = subprocess.run(cmd, cwd=tl.dir, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        print("\n".join(r.stderr.splitlines()[-20:]), file=sys.stderr)
+        tmp.unlink(missing_ok=True)
+        sys.exit("error: placing the inserts failed")
+    tmp.replace(out)
+
+
+def shift_srt(srt: Path, plan: list[dict]) -> None:
+    """Move subtitle times after each insert later by its length (a cue that spans an insert is stretched across it)."""
+    if not srt.is_file():
+        return
+
+    def to_s(m):
+        return int(m[0]) * 3600 + int(m[1]) * 60 + int(m[2]) + int(m[3]) / 1000
+
+    def to_t(x):
+        ms = int(round(x * 1000))
+        return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+    pat = re.compile(r"(\d+):(\d+):(\d+),(\d+) --> (\d+):(\d+):(\d+),(\d+)")
+
+    def fix(m):
+        s, e = to_s(m.groups()[:4]), to_s(m.groups()[4:])
+        return f"{to_t(shift_by_inserts(plan, s))} --> {to_t(shift_by_inserts(plan, e - 1e-4) + 1e-4)}"
+    srt.write_text(pat.sub(fix, srt.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def write_chapters(tl: Timeline, out: Path, shift=lambda t: t) -> Path | None:
     """YouTube chapters from edl "chapters": [{"at": anchor, "title": "..."}]. First chapter forced to 0:00."""
     rows = []
     for ch in tl.edl.get("chapters") or []:
         t = tl.anchor(ch.get("at", 0))
         if t is not None:
-            rows.append((t, ch["title"]))
+            rows.append((shift(t), ch["title"]))
     if not rows:
         return None
     rows.sort()
@@ -523,9 +635,16 @@ def render_one(edl: str, aspect: str | None, a) -> Path:
     if ass:
         print(f"[render] {n} caption/text events", file=sys.stderr)
     final_pass(tl, segs, ass, out, a.preview)
-    chap = write_chapters(tl, out)
+    plan = insert_plan(tl)
+    if plan:
+        progress("render", 95, "Placing inserts")
+        splice_inserts(tl, out, plan, a.preview)
+        shift_srt(Path(out).with_suffix(".srt"), plan)
+        print(f"[render] {len(plan)} insert(s), +{sum(p['dur'] for p in plan):.1f} s", file=sys.stderr)
+    chap = write_chapters(tl, out, lambda t: shift_by_inserts(plan, t))
     progress("render", 100, "Done")
-    print(f"\n[render] done -> {out}  ({ts(tl.duration)}, {tl.out['width']}x{tl.out['height']})")
+    shown = tl.duration + sum(p["dur"] for p in plan)
+    print(f"\n[render] done -> {out}  ({ts(shown)}, {tl.out['width']}x{tl.out['height']})")
     if Path(out).with_suffix(".srt").exists():
         print(f"[render] subtitles -> {Path(out).with_suffix('.srt')}")
     if chap:

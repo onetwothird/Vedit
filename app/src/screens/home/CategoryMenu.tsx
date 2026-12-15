@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { t } from "../../i18n/t";
+import { guidePath, isGuideKey } from "../../lib/guides";
 import { importFor, newImport } from "../../lib/projectKind";
 import "./category.css";
 
@@ -48,6 +49,9 @@ export default function CategoryMenu() {
               <span id={`cat-${key}-d`} className="cat-desc">{t(`home.tile.${key}.desc`)}</span>
               <span className="cat-cta">{t(`home.tile.${key}.cta`)}</span>
             </Link>
+            {isGuideKey(key) && (
+              <Link className="cat-tour" to={guidePath(key)} aria-describedby={`cat-${key}-t`}>{t("home.menu.tour")}</Link>
+            )}
           </li>
         ))}
       </ul>

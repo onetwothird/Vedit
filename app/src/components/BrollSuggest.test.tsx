@@ -72,7 +72,7 @@ describe("Suggest b-roll", () => {
     act(() => byLabel("Add jeep.mp4").click());
     const [items] = onAdd.mock.calls[0] as [Overlay[]];
     // 17 s + 3 s would run past the clip's end at 18.5
-    expect(items).toEqual([expect.objectContaining({ type: "video", path: "C:/pics/jeep.mp4", at: { src: "main", t: 17 }, duration: 1.5, mode: "full" })]);
+    expect(items).toEqual([expect.objectContaining({ type: "video", path: "C:/pics/jeep.mp4", at: { src: "main", t: 17 }, duration: 1.5, mode: "pip", position: "top-right" })]);
     expect(items[0].id).toBeTruthy();
     expect(host.querySelectorAll(".bs-item")).toHaveLength(1);
   });

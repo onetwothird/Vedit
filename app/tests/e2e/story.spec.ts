@@ -27,6 +27,8 @@ test("make a story: add scenes, write lines, reorder, and make the video", async
   await expect(page.getByText("This clip keeps its own sound.")).toBeVisible();
   await page.getByRole("radio", { name: "Wide 16:9" }).check();
   await page.getByLabel("Narrator's voice").selectOption("fil-PH-BlessicaNeural");
+  // the edits above save after a short pause; "Saved" may still be showing from an earlier save, so let the last one land
+  await page.waitForTimeout(1500);
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
 
   // everything was saved: a reload shows the same story

@@ -2,18 +2,44 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import type { Overlay } from "../engine/types";
 import { overlayUrl } from "../lib/overlayMedia";
 import { useMediaUrl } from "../lib/useMediaUrl";
-import { toOutputTime, type Range } from "./playback";
+import { outputLength, outputStart, toOutputTime, type Range } from "./playback";
 
 /** Where an overlay starts in output time, or null when its moment was cut (the export skips it too). */
 export function overlayStart(ranges: Range[], o: Overlay): number | null {
   return toOutputTime(ranges, o.at.t);
 }
 
+export type Insert = { o: Extract<Overlay, { type: "image" | "video" }>; at: number };
+
+const isInsert = (o: Overlay): o is Insert["o"] => o.type !== "text" && o.mode === "insert";
+
+/** The inserts in output order, each with the output second where the main video pauses for it. One anchored in a
+    cut stretch waits for the next kept moment (after the last, the end), as the export does. */
+export function insertsOf(overlays: readonly Overlay[], ranges: Range[]): Insert[] {
+  const list: Insert[] = [];
+  for (const o of overlays) {
+    if (!isInsert(o)) continue;
+    let at = overlayStart(ranges, o);
+    if (at === null) {
+      const next = ranges.findIndex((r) => r[0] >= o.at.t);
+      at = next >= 0 ? outputStart(ranges, next) : outputLength(ranges);
+    }
+    list.push({ o, at });
+  }
+  return list.sort((a, b) => a.at - b.at);
+}
+
+/** The insert the playhead has just reached and that has not played in this run, if any. Landing well past one
+    (a seek) does not fire it late. */
+export function dueInsert(list: Insert[], played: ReadonlySet<string>, out: number): Insert | null {
+  return list.find((x) => !played.has(x.o.id ?? "") && out >= x.at - 0.02 && out < x.at + 0.4) ?? null;
+}
+
 /** The overlays showing at output time `out`, in the order the export stacks them: b-roll first, text on top. */
 export function activeOverlays(overlays: readonly Overlay[], ranges: Range[], out: number): { o: Overlay; since: number }[] {
   const on = overlays
     .map((o) => ({ o, at: overlayStart(ranges, o) }))
-    .filter((x): x is { o: Overlay; at: number } => x.at !== null && out >= x.at && out < x.at + x.o.duration)
+    .filter((x): x is { o: Overlay; at: number } => x.at !== null && out >= x.at && out < x.at + x.o.duration && !isInsert(x.o))
     .map(({ o, at }) => ({ o, since: out - at }));
   return [...on.filter((x) => x.o.type !== "text"), ...on.filter((x) => x.o.type === "text")];
 }
