@@ -1,6 +1,6 @@
 /* Bryl minimal, applied to every screen. Loaded last so it sets the shared rules (see tokens.css for the colours):
    pixel page titles in lowercase, mono uppercase micro-labels, hairline scrollbars, one calm entrance. */
-.title { font: 400 44px/1.1 var(--pixel); font-synthesis: none; letter-spacing: 0; text-transform: lowercase; margin-bottom: 24px; }
+.title { font: 400 clamp(30px, 8vw, 44px)/1.1 var(--pixel); font-synthesis: none; letter-spacing: 0; text-transform: lowercase; margin-bottom: 24px; }
 
 /* micro-labels: field names, group names, table heads */
 .field-label, .set-group-label, legend.field-label {
@@ -78,10 +78,10 @@ html.light .cat-card:hover, html.light .card:hover { box-shadow: 0 18px 36px -20
 @media (max-width: 900px) { .set-top { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
 
 /* Settings banner: the original stacked text (kicker, title, sentence), tightened so the gap under the title stays small */
-.set-banner { gap: 3px; padding: 14px 24px 16px; }
+.set-banner { gap: 2px; padding: 12px 24px 14px; }
 .set-banner strong { font-size: 22px; }
 .set-banner span:last-child { max-width: 70ch; }
-.set-top { margin-bottom: 28px; }
+.set-top { margin-bottom: 20px; }
 
 /* Settings sidebar: a hairline rail with an ink marker on the current section; it stays in view while the page scrolls */
 .set-nav { position: sticky; top: 24px; }
@@ -93,3 +93,28 @@ html.light .cat-card:hover, html.light .card:hover { box-shadow: 0 18px 36px -20
 .set-nav button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .set-nav button.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .set-nav button.on::before { left: -1px; top: 0; bottom: 0; width: 2px; border-radius: 0; background: var(--ink); }
+
+/* narrow screens: the section list becomes a row of tabs that stays at the top; the marker is an underline */
+@media (max-width: 960px) {
+  .set-nav { position: sticky; top: 0; }
+  .set-nav ul { margin-left: 0; border-left: 0; }
+  .set-nav button { width: auto; border-radius: var(--r-control); white-space: nowrap; height: 34px; padding: 0 12px; }
+  .set-nav button.on::before { left: 12px; right: 12px; top: auto; bottom: 0; width: auto; height: 2px; }
+}
+
+/* Top bar on narrow windows: the steps shrink to numbered dots (the current one keeps its name) and never overlap the logo */
+@media (max-width: 1100px) {
+  .top { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
+  /* hidden to the eye, still the link's name for screen readers */
+  .step:not(.on) .step-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .step:not(.on) { padding: 6px 4px; }
+  .steps { min-width: 0; }
+}
+@media (max-width: 640px) {
+  .sep { width: 8px; }
+  .brand .proj, .brand .badge { display: none; }
+}
+@media (max-width: 900px) {
+  .brand .proj, .brand .saved { display: none; }
+  .steps { overflow: hidden; }
+}
