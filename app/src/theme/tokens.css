@@ -89,9 +89,9 @@
 :root {
   /* One corner scale for every screen: surfaces (cards, drop zone, stage), media (video, thumbnails, tile art),
      controls (buttons, segmented pickers, icon buttons), chips (small labels, segmented options). */
-  --r-surface: 14px;
+  --r-surface: 16px;
   --r-media: 10px;
-  --r-control: 9px;
+  --r-control: 8px;
   --r-chip: 6px;
   --page: #0c0c0f;
   --panel: #18181b;
