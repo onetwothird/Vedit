@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Game and event scoring decodes with all CPU threads and runs its motion and scene passes side by side: a 40 s 1080p120
+  clip went from 23 s to 13 s. A 1 hour 720p30 recording is scored in about 3.5 minutes
 - **Automatic chapters** for a whole video of 6 minutes or more (a vlog, tutorial or long talk): split at the longest pauses,
   titled by the keywords of each part, written as `<output>.chapters.txt` in YouTube format (`scripts/chapters.py`)
 
