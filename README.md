@@ -559,7 +559,7 @@ cd app && npm ci && npx tsc --noEmit && npx vitest run && npx playwright test --
 ```
 
 GitHub Actions runs the same checks on every push and pull request (the engine on Python 3.10 and 3.12, and the app's
-types, unit tests, screen tests and build). Dependabot opens weekly pull requests for Python, npm, Cargo and Actions updates.
+types, unit tests, screen tests and build). Dependabot opens monthly pull requests (one per ecosystem, minor and patch only) for Python, npm, Cargo and Actions updates.
 
 ## Acknowledgements
 

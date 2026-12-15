@@ -27,7 +27,7 @@ Only the latest release and the `main` branch get security fixes.
 
 ## Dependencies
 
-Dependabot checks Python, npm, Cargo and GitHub Actions dependencies weekly, and CI runs on every update.
+Dependabot checks Python, npm, Cargo and GitHub Actions dependencies monthly, and CI runs on every update.
 
 ## In scope
 

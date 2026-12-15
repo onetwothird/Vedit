@@ -68,7 +68,7 @@ Fill in the template: what changed and why, and how you tested it (`ruff`, `pyte
 render checked with `vedit frames`).
 
 CI must be green before a merge. It runs `ruff` and `pytest` on Python 3.10 and 3.12, and in `app/` the type check,
-`vitest`, the Playwright screens (Chromium) and the build, so run those locally first. Dependabot sends weekly update
+`vitest`, the Playwright screens (Chromium) and the build, so run those locally first. Dependabot sends monthly update
 pull requests for Python, npm, Cargo and GitHub Actions; they go through the same checks.
 
 New screens get a guided tour: add the steps to `app/src/lib/tour.ts` and their words to `app/src/i18n/en.json`
