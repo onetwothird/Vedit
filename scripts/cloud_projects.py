@@ -108,7 +108,7 @@ def touch(pid: str, edited: bool = False) -> None:
 
 
 def create_from_upload(cloud, upload_key: str, language: str, platform: str, kind: str,
-                       probe: Callable[[Path], dict]) -> Project:
+                       probe: Callable[[Path], dict], category: str | None = None) -> Project:
     """A project from a video the visitor already uploaded to R2. Nothing is charged here."""
     if language not in LANG_MODEL or kind not in TYPES or platform not in PLATFORM_FOR[kind]:
         raise ValueError(f"unsupported language, type or platform: {language!r}, {kind!r}, {platform!r}")
@@ -141,7 +141,7 @@ def create_from_upload(cloud, upload_key: str, language: str, platform: str, kin
             except ValueError:
                 reject_all()
                 raise
-            project = create_project(source, language, platform, kind)
+            project = create_project(source, language, platform, kind, category)
             title = Path(str(pending["name"]).replace("\\", "/").split("/")[-1]).stem.strip()
             if title:  # the source is always "source.<ext>": lists show the uploaded file's name instead
                 project.settings["title"] = title

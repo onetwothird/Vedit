@@ -147,3 +147,15 @@ def test_a_video_without_speech_fails_with_a_clear_message(client, app, fq, vide
     pid = new(client, video, "vlog", "youtube")["id"]
     job = analyse(client, app, fq, pid)
     assert job["state"] == "failed" and "no speech" in job["error"]
+
+
+def test_a_tutorial_project_is_a_vlog_cut_with_the_tutorial_preset(client, app, fq, video, monkeypatch):
+    import studio_server
+    seen = []
+    real = studio_server.clip_edl
+    monkeypatch.setattr(studio_server, "clip_edl", lambda wd, h, preset, *a, **k: (seen.append(preset), real(wd, h, preset, *a, **k))[1])
+    r = client.post("/projects", headers=AUTH, json={"source": str(video), "language": "en", "platform": "youtube",
+                                                     "type": "vlog", "category": "tutorial"})
+    assert r.json()["type"] == "vlog" and r.json()["category"] == "tutorial"
+    assert analyse(client, app, fq, r.json()["id"])["state"] == "done"
+    assert seen == ["tutorial"]

@@ -1078,3 +1078,65 @@ def test_broll_ai_key_reaches_only_the_ai_call(client, auth, analyzed_project, t
     assert r.status_code == 200 and r.json()["ai"] == "ai_failed"
     assert seen == {"provider": "openai", "key": "sk-secret", "n": 1}
     assert "sk-secret" not in r.text
+
+
+# ---- categories -----------------------------------------------------------------------------------------------
+
+def test_new_project_stores_category(client, auth, tiny_video):
+    r = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en", "platform": "reels",
+                                                     "category": "game"})
+    assert r.status_code == 200
+    p = r.json()
+    assert p["category"] == "game" and p["type"] == "clip"
+    assert client.get(f"/projects/{p['id']}", headers=auth).json()["category"] == "game"
+
+
+def test_a_project_without_a_category_is_talk(client, auth, tiny_video):
+    p = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en",
+                                                     "platform": "reels"}).json()
+    assert p["category"] == "talk"
+
+
+def test_choosing_another_category_for_the_same_video_updates_the_project(client, auth, tiny_video):
+    a = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en", "platform": "reels"}).json()
+    b = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en", "platform": "reels",
+                                                     "category": "event"}).json()
+    assert a["id"] == b["id"] and b["category"] == "event"
+
+
+def test_a_category_must_match_its_type(client, auth, tiny_video):
+    r = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en", "platform": "reels",
+                                                     "type": "reel", "category": "game"})
+    assert r.status_code == 400
+
+
+def test_a_project_file_written_before_categories_loads_as_talk(client, auth, tiny_video):
+    from studio_projects import project_file
+    from common import workdir_for
+    p = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en",
+                                                     "platform": "reels"}).json()
+    f = workdir_for(tiny_video) / project_file("clip")
+    doc = json.loads(f.read_text(encoding="utf-8"))
+    doc.pop("category")
+    f.write_text(json.dumps(doc), encoding="utf-8")
+    assert client.get(f"/projects/{p['id']}", headers=auth).json()["category"] == "talk"
+
+
+@pytest.mark.parametrize("category,flag", [("game", "game"), ("event", "event")])
+def test_activity_categories_pass_their_mode_to_the_highlight_step(client, auth, fake_queue, tiny_video, monkeypatch,
+                                                                    category, flag):
+    monkeypatch.setattr(accel, "gpu_ready", lambda: True)
+    pid = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en",
+                                                       "platform": "reels", "category": category}).json()["id"]
+    client.post(f"/projects/{pid}/analyze", headers=auth, json={})
+    hl = dict((s[0], s[1]) for s in fake_queue.steps)["highlights"]
+    assert hl[hl.index("--mode") + 1] == flag
+
+
+@pytest.mark.parametrize("category", ["talk", "webinar"])
+def test_speech_categories_leave_the_highlight_step_alone(client, auth, fake_queue, tiny_video, monkeypatch, category):
+    monkeypatch.setattr(accel, "gpu_ready", lambda: True)
+    pid = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en",
+                                                       "platform": "reels", "category": category}).json()["id"]
+    client.post(f"/projects/{pid}/analyze", headers=auth, json={})
+    assert "--mode" not in dict((s[0], s[1]) for s in fake_queue.steps)["highlights"]

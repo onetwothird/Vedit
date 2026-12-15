@@ -44,6 +44,7 @@ import broll  # noqa: E402
 import models  # noqa: E402
 import vedit  # noqa: E402
 from captions import caption_events  # noqa: E402
+from categories import resolve  # noqa: E402
 from common import ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
 from edl import Timeline  # noqa: E402
 from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, restore_words, trim  # noqa: E402
@@ -104,6 +105,7 @@ class NewProject(BaseModel):
     language: Literal["en", "tl", "taglish"]
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     type: Literal["clip", "vlog", "reel"] = "clip"
+    category: Optional[Literal["talk", "game", "tutorial", "webinar", "event"]] = None  # None: keep or start as talk
 
 
 class AIOptions(BaseModel):
@@ -757,7 +759,8 @@ class Engine:
         h = whole_highlight(wd, p.source)
         language = LANG_MODEL[p.language][0]
         try:
-            edl = clip_edl(wd, h, PRESET_FOR.get(p.type, p.platform), language, self._brand_file())
+            preset = resolve(p.category)["preset"] or PRESET_FOR.get(p.type, p.platform)
+            edl = clip_edl(wd, h, preset, language, self._brand_file())
         except ValueError:
             raise ValueError("no speech was found in this video, so there is nothing to edit") from None
         if not edl["output"].get("aspect"):
@@ -920,6 +923,9 @@ def analyze_steps(p: Project, body: Optional[AnalyzeBody]) -> list:
     lang, model = LANG_MODEL[p.language]
     src = str(Path(p.source))
     hl_args: list[str] = []
+    mode = resolve(p.category)["mode"]
+    if mode != "speech":  # game and event find moments by loudness and motion, not by speech
+        hl_args += ["--mode", mode]
     if body is not None and body.max_clips is not None:
         hl_args += ["--max", str(body.max_clips)]
     step_env: dict[str, dict] = {}
@@ -1369,13 +1375,14 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             if body.source is not None or not body.upload_key:
                 raise ValueError("Upload a video to start a project")
             return _project_dict(cloud_projects.create_from_upload(
-                cloud, body.upload_key, body.language, body.platform, body.type, lambda f: cached_probe(f)))
+                cloud, body.upload_key, body.language, body.platform, body.type, lambda f: cached_probe(f),
+                body.category))
         if not body.source:
             raise ValueError("source is required")
         src = Path(body.source)
         if not src.is_file():
             raise ValueError(f"source video not found: {body.source}")
-        return _project_dict(create_project(src, body.language, body.platform, body.type))
+        return _project_dict(create_project(src, body.language, body.platform, body.type, body.category))
 
     @app.get("/projects/{pid}")
     def get_project(pid: str):
