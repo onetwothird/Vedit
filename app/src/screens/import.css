@@ -24,7 +24,7 @@
 .vf-marks i:nth-child(2) { top: 18px; right: 18px; border-top-width: 2px; border-right-width: 2px; }
 .vf-marks i:nth-child(3) { bottom: 58px; left: 18px; border-bottom-width: 2px; border-left-width: 2px; }
 .vf-marks i:nth-child(4) { bottom: 58px; right: 18px; border-bottom-width: 2px; border-right-width: 2px; }
-.viewer.over .vf-marks i { border-color: #4ade80; }
+.viewer.over .vf-marks i { border-color: var(--accent); }
 .viewer.over .vf-marks i:nth-child(1) { top: 34px; left: 34px; }
 .viewer.over .vf-marks i:nth-child(2) { top: 34px; right: 34px; }
 .viewer.over .vf-marks i:nth-child(3) { bottom: 74px; left: 34px; }
@@ -51,12 +51,12 @@
 /* the vertical frame Vedit will cut from a landscape video; outside it is dimmed */
 .vf-guide {
   position: absolute; z-index: 2; top: 0; bottom: 44px; left: 50%; aspect-ratio: 9 / 16; transform: translateX(-50%);
-  outline: 2px solid #4ade80; box-shadow: 0 0 0 100vmax #000000b8; pointer-events: none;
+  outline: 2px solid var(--accent); box-shadow: 0 0 0 100vmax #000000b8; pointer-events: none;
   animation: vf-guide-in .5s cubic-bezier(.2, .8, .2, 1) both;
 }
 .vf-guide-label {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap;
-  padding: 3px 9px; border-radius: 999px; background: #4ade80; color: #06210f; font: 600 11.5px var(--sans);
+  padding: 3px 9px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font: 600 11.5px var(--sans);
 }
 @keyframes vf-guide-in { from { opacity: 0; transform: translateX(-50%) scale(1.06); } }
 
@@ -72,14 +72,14 @@
   position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center;
   justify-content: space-between; gap: 16px; padding: 0 16px; background: #0d0d0e; border-top: 1px solid #ffffff14;
 }
-.vf-tc { font: 400 17px var(--pixel); font-synthesis: none; color: #4ade80; letter-spacing: .02em; }
+.vf-tc { font: 400 17px var(--pixel); font-synthesis: none; color: var(--accent); letter-spacing: .02em; }
 .viewer:not(.has-file) .vf-tc { color: #ffffff4d; }
 .vf-file { display: flex; align-items: baseline; gap: 12px; min-width: 0; font-size: 12.5px; color: #f2f2f0; }
 .vf-file .file-name { color: #f2f2f0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vf-res { flex: none; color: #ffffff80; font-size: 11.5px; }
 .vf-file-empty { color: #ffffff59; }
 
-.viewer :is(.vf-choose, .vf-swap):focus-visible { outline: 2px solid #4ade80; outline-offset: 2px; }
+.viewer :is(.vf-choose, .vf-swap):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* the waveform under the viewer is its timeline; the playhead sweeps it while a file is dragged over */
 .imp-monitor > .drop-wave { position: relative; display: block; height: 34px; margin: 0 6px; color: var(--line-2); pointer-events: none; }
@@ -143,7 +143,7 @@
 .viewer.working .vf-video { filter: saturate(.35) brightness(.55); }
 .vf-scan {
   position: absolute; z-index: 2; top: 0; bottom: 44px; left: 0; width: 34%; pointer-events: none;
-  background: linear-gradient(90deg, transparent, #4ade8026 70%, #4ade8073 99%, #4ade80 100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 15%, transparent) 70%, color-mix(in srgb, var(--accent) 45%, transparent) 99%, var(--accent) 100%);
   animation: vf-scan 2.6s cubic-bezier(.45, 0, .55, 1) infinite;
 }
 @keyframes vf-scan { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
@@ -153,7 +153,7 @@
 }
 .vf-work-pct { font: 400 64px/1 var(--pixel); font-synthesis: none; color: #f2f2f0; font-variant-numeric: tabular-nums; }
 .vf-work-stage::after { content: attr(data-stage); font-size: 13.5px; color: #ffffffb3; }
-.viewer.working .vf-tc { color: #4ade80; font: 500 12.5px var(--sans); letter-spacing: 0; }
+.viewer.working .vf-tc { color: var(--accent); font: 500 12.5px var(--sans); letter-spacing: 0; }
 
 .drop-wave rect.heard { fill: var(--accent); }
 .imp-monitor.working > .drop-wave .drop-head { transform: translateX(calc(var(--p, 0) * 100%)); transition: transform .4s linear; }

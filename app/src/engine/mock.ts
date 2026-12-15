@@ -4,7 +4,7 @@
 import {
   EngineError,
   type AnalyzeBody, type CaptionTrack, type ClipOp, type ClipView, type Doctor, type Edl, type EdlClip, type Engine,
-  type AiTestResult, type Asset, type Batch, type BatchBody, type Brand, type BrollBody, type BrollSuggestion, type BrollSuggestions, type ExportBody, type ExportLink, type Story, type StoryBody, type StoryScene, type FilmstripInfo, type Health, type Highlight, type Job, type ModelStatus, type NewProjectBody, type Project, type ProjectType,
+  type AiTestResult, type Category, type Asset, type Batch, type BatchBody, type Brand, type BrollBody, type BrollSuggestion, type BrollSuggestions, type ExportBody, type ExportLink, type Story, type StoryBody, type StoryScene, type FilmstripInfo, type Health, type Highlight, type Job, type ModelStatus, type NewProjectBody, type Project, type ProjectType,
   type ProjectClip, type RenderPlanEntry, type Transcript, type TranscriptWord,
   type ProjectBundle, type SyncSettingsPatch, type SyncState,
 } from "./types";
@@ -424,10 +424,11 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
   }
 
   function newProject(source: string, language: Project["language"], platform: Project["platform"], withClips: boolean,
-                      type: ProjectType = "clip"): Project {
+                      type: ProjectType = "clip", category?: Category): Project {
     const id = `mock-${++seq}`;
     const p: Project = {
       id, type, source, language, platform, created: new Date().toISOString(), clips: [], settings: {}, last_job: null,
+      ...(category ? { category } : {}),
     };
     projects.set(id, p);
     if (withClips) {
@@ -740,7 +741,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
       if (!allowed[type].includes(body.platform)) {
         throw new EngineError(400, "bad_request", `unsupported platform for a ${type} project: ${body.platform}`);
       }
-      return snapshot(newProject(source, body.language, body.platform, false, type));
+      return snapshot(newProject(source, body.language, body.platform, false, type, body.category));
     },
     async getProject(pid) { return view(project(pid)); },
     async filmstrip(pid) {

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
+from categories import CATEGORIES
 from common import workdir_for
 from highlights import Highlight
 
@@ -48,6 +49,7 @@ class Project:
     settings: dict = field(default_factory=dict)
     last_job: dict | None = None
     last_activity: str | None = None  # cloud only: ISO UTC time of the last write, for retention; desktop leaves it unset
+    category: str = "talk"  # the home-menu choice (categories.py); a file written before categories reads as talk
 
 
 def _now() -> str:
@@ -168,7 +170,7 @@ def _from_dict(d: dict) -> Project:
     clips = [ProjectClip(highlight=c["highlight"], kept=c["kept"], edl_file=c["edl_file"]) for c in d["clips"]]
     return Project(id=d["id"], type=d["type"], source=d["source"], language=d["language"], platform=d["platform"],
                    created=d["created"], clips=clips, settings=d["settings"], last_job=d["last_job"],
-                   last_activity=d.get("last_activity"))
+                   last_activity=d.get("last_activity"), category=d.get("category") or "talk")
 
 
 def _read_project(wd: Path, file: str = PROJECT_FILE) -> Project:
@@ -191,7 +193,8 @@ def save_project(p: Project) -> None:
     _atomic_write_json(workdir_for(p.source) / project_file(p.type), project_doc(p))
 
 
-def create_project(source: Path, language: str, platform: str, kind: str = "clip") -> Project:
+def create_project(source: Path, language: str, platform: str, kind: str = "clip",
+                   category: str | None = None) -> Project:
     """New project for `source`. The id is derived from the path, so an existing project keeps its work.
 
     A missing project.json starts fresh; a corrupt one is moved to project.json.bak-<stamp> first; any other
@@ -203,16 +206,24 @@ def create_project(source: Path, language: str, platform: str, kind: str = "clip
         raise ValueError(f"unsupported project type: {kind!r}")
     if platform not in PLATFORM_FOR[kind]:
         raise ValueError(f"unsupported platform for a {kind} project: {platform!r}")
+    if category is not None:
+        if category not in CATEGORIES:
+            raise ValueError(f"unsupported category: {category!r}")
+        if category != "talk" and CATEGORIES[category]["type"] != kind:
+            raise ValueError(f"a {category} project is a {CATEGORIES[category]['type']} project, not {kind}")
     source = Path(source).resolve()
     wd = workdir_for(source)
     file = project_file(kind)
     try:
         p = _read_project(wd, file)
+        if category is not None and p.category != category:  # the same video, another menu choice: keep the work
+            p.category = category
+            save_project(p)
     except (FileNotFoundError, ValueError) as e:
         if isinstance(e, ValueError):
             _backup(wd / file)
         p = Project(id=project_id(source, kind), type=kind, source=str(source), language=language,
-                    platform=platform, created=_now())
+                    platform=platform, created=_now(), category=category or "talk")
         save_project(p)
     _touch_registry(p.id, wd, file)
     return p

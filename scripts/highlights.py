@@ -370,8 +370,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video", help="source video (or its .edit work dir)")
     ap.add_argument("--max", type=int, default=12, help="most clips to return (default 12)")
-    ap.add_argument("--min-len", type=float, default=20, help="shortest clip in seconds (default 20)")
-    ap.add_argument("--max-len", type=float, default=90, help="longest clip in seconds (default 90)")
+    ap.add_argument("--min-len", type=float, default=None, help="shortest clip in seconds (default 20; 15 for game and event)")
+    ap.add_argument("--max-len", type=float, default=None, help="longest clip in seconds (default 90; 60 for game and event)")
+    ap.add_argument("--mode", choices=["speech", "game", "event"], default="speech",
+                    help="speech: whole spoken sentences (default). game, event: loud, fast, cut-rich moments, no speech needed")
     ap.add_argument("--out", default=None, help="work dir (default: <video>.edit/)")
     ap.add_argument("--ai", choices=["anthropic", "openai"], default=None,
                     help="re-rank with your own key (env VEDIT_AI_KEY); only transcript text is sent")
@@ -386,9 +388,14 @@ def main():
         fr = write_framing(Path(a.video), wd)
         print(f"[highlights] framed {len(fr)} clips -> {wd / 'framing.json'}")
         return
-    hs, why = find_highlights(wd, a.max, a.min_len, a.max_len)
-    if a.ai and hs:
-        hs, why = _apply_ai(wd, hs, a.ai, a.ai_model, a.max, a.min_len, a.max_len)
+    if a.mode == "speech":
+        min_len, max_len = a.min_len or 20, a.max_len or 90
+        hs, why = find_highlights(wd, a.max, min_len, max_len)
+        if a.ai and hs:
+            hs, why = _apply_ai(wd, hs, a.ai, a.ai_model, a.max, min_len, max_len)
+    else:  # activity modes never send anything to an AI service
+        from activity import find_activity_highlights
+        hs, why = find_activity_highlights(wd, a.mode, a.max, a.min_len or 15, a.max_len or 60)
     save_json({"source": str(Path(a.video).resolve()), "highlights": hs, "reason": why}, wd / "highlights.json")
     if a.json:
         print(json.dumps({"highlights": hs, "reason": why}, ensure_ascii=False, indent=2))

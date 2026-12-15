@@ -13,7 +13,7 @@ import {
   VIDEO_ACCEPT, VIDEO_EXTENSIONS, acceptFor, analyzeBody, baseName, isVideoName, listenNativeDrop, pickVideoNative, toPicked, type PickedFile,
 } from "../lib/native";
 import { getLanguage, getPlatform } from "../lib/prefs";
-import { PLATFORMS_FOR, isWhole, newImport, parseType, platformFor, projectHome } from "../lib/projectKind";
+import { PLATFORMS_FOR, isWhole, newImport, parseCategory, parseType, platformFor, projectHome, typeForCategory } from "../lib/projectKind";
 import { hasModelStep } from "../lib/modelSeen";
 import { secondsLeft, stageRows } from "../lib/progress";
 import { UploadError, importProblem, uploadFile, videoDuration } from "../lib/upload";
@@ -91,10 +91,12 @@ export default function Import() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
 
-  const [kind, setKind] = useState<ProjectType>(() => parseType(params.get("type")));
+  const category = params.has("category") ? parseCategory(params.get("category")) : undefined; // none: an older link
+  const typeParam = category ? typeForCategory(category) : parseType(params.get("type"));
+  const [kind, setKind] = useState<ProjectType>(() => typeParam);
   const [file, setFile] = useState<PickedFile | null>(null);
   const [language, setLanguage] = useState<Language>(getLanguage);
-  const [platform, setPlatform] = useState<Platform>(() => platformFor(parseType(params.get("type")), getPlatform()));
+  const [platform, setPlatform] = useState<Platform>(() => platformFor(typeParam, getPlatform()));
   const whole = isWhole(kind);
   const [pid, setPid] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | undefined>();
@@ -275,7 +277,7 @@ export default function Import() {
     try {
       let project = pid;
       if (!project) {
-        let body: NewProjectBody = { source: file.path, language, platform: platformFor(kind, platform), type: kind };
+        let body: NewProjectBody = { source: file.path, language, platform: platformFor(kind, platform), type: kind, ...(category ? { category } : {}) };
         if (web && video) {
           // too long, too big or more than the minutes left: say so before a byte is sent
           setPhase("checking");
@@ -291,7 +293,7 @@ export default function Import() {
           const { upload_key } = await uploadFile(video, "video", setUploadPct, sending.signal);
           if (left() || sending.signal.aborted) throw new UploadError("aborted", t("upload.cancelled"));
           setPhase("creating");
-          body = { upload_key, language, platform: platformFor(kind, platform), type: kind };
+          body = { upload_key, language, platform: platformFor(kind, platform), type: kind, ...(category ? { category } : {}) };
         }
         const p = await engine.createProject(body);
         if (left()) return; // left while the project was being made: no analysis, no minutes spent, no navigation

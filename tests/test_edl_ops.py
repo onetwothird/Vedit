@@ -282,3 +282,12 @@ def test_restore_keeps_clip_wide_speed_and_framing():
     edl = {"clips": [{"src": "main", "words": [0, 3], "speed": 1.5, "crop_x": 0.4}]}
     out = restore_words(edl, 8, 9)  # touches nothing: a new piece
     assert out["clips"][1] == {"src": "main", "words": [8, 9], "speed": 1.5, "crop_x": 0.4}
+
+
+def test_clip_edl_for_an_activity_highlight_is_one_continuous_time_clip(en_podcast_wd):
+    """A game or event clip keeps all of its footage: a transcript must not turn it into speech-only word clips."""
+    h = {"id": "h01", "mode": "game", "start": 10.0, "end": 30.0, "w0": 0, "w1": 0, "score": 80, "title": "Peak", "features": {}}
+    e = clip_edl(en_podcast_wd, h, "shorts", "en", None)
+    assert [(c["src"], c["in"], c["out"]) for c in e["clips"]] == [("main", 10.0, 30.0)]
+    assert "words" not in e["clips"][0] and e["clips"][0]["crop_x"] == "auto"
+    assert e["output"]["path"] == "" and e["captions"]["language"] == "en"

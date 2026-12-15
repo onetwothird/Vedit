@@ -8,21 +8,14 @@ import { isWeb } from "../engine/flavor";
 import type { CloudProject, Project, Story } from "../engine/types";
 import { t } from "../i18n/t";
 import { baseName } from "../lib/native";
-import { isWhole, newImport, projectHome } from "../lib/projectKind";
+import { isWhole, projectHome } from "../lib/projectKind";
 import { useFilmstrip } from "../lib/useFilmstrip";
 import { projectSyncLabel, type SyncLabel, type SyncView } from "../sync/labels";
 import { useSync } from "../sync/sync";
 import CloudItem from "./home/CloudProject";
-import { BatchArt, ClipArt, PhotosArt, ReelArt, VlogArt } from "./home/HomeArt";
+import CategoryMenu from "./home/CategoryMenu";
 import "./home/home.css";
 import "./legal.css";
-
-const TILES = [
-  { key: "vlog", Art: VlogArt, to: newImport("vlog") },
-  { key: "reel", Art: ReelArt, to: newImport("reel") },
-  { key: "photos", Art: PhotosArt, to: "/s/new" },
-  { key: "batch", Art: BatchArt, to: "/batch" },
-] as const;
 
 type Recent = { status: "loading" } | { status: "error" } | { status: "ready"; projects: Project[]; stories: Story[] };
 
@@ -130,33 +123,7 @@ export default function Home() {
   return (
     <Screen>
       <h1 className="title">{t("home.title")}</h1>
-      <ul className="home-modes" aria-label={t("home.tiles.label")}>
-        <li>
-          {/* the whole card opens Import (the link stretches over it); the sound button sits on top of it */}
-          <div className="mode-hero">
-            <Link className="m-link" to="/p/new/import" data-tile>
-              <span className="m-title">{t("home.tile.clip.title")}</span>
-              <span className="m-desc">{t("home.tile.clip.desc")}</span>
-              <span className="m-cta">{t("home.tile.clip.cta")}</span>
-            </Link>
-            <ClipArt />
-          </div>
-        </li>
-        <li>
-          <ul className="mode-soon-row">
-            {TILES.map(({ key, Art, to }) => (
-              <li key={key}>
-                <Link className="mode-soon mode-live" to={to} data-tile>
-                  <Art />
-                  <span className="m-title">{t(`home.tile.${key}.title`)}</span>
-                  <span className="m-desc">{t(`home.tile.${key}.desc`)}</span>
-                  <span className="m-go">{t(`home.tile.${key}.cta`)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </li>
-      </ul>
+      <CategoryMenu />
 
       {visitor ? (
         <section className="recent" aria-labelledby="visitor-h">

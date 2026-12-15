@@ -1,7 +1,7 @@
 import { useId } from "react";
 
 /* The vedit mark: a "v" made of two clips on the timeline, split by a cut down the middle. The left clip is ink,
-   the right one green (the playhead's colour). The same drawing is public/favicon.svg and the app icon
+   the right one Bryl gray 400, so the mark has no accent colour. The same drawing is public/favicon.svg and the app icon
    (src-tauri/icons/icon-source.svg; regenerate the icon files with `npx tauri icon` from a 1024px render of it). */
 
 const LEFT = [7.1, 6.2] as const; // top of each arm (stroke centre)
@@ -20,10 +20,10 @@ export default function Logo({ size = 24, className }: { size?: number; classNam
         <clipPath id={`${id}l`}><rect width={12 - CUT / 2} height="24" /></clipPath>
         <clipPath id={`${id}r`}><rect x={12 + CUT / 2} width={12 - CUT / 2} height="24" /></clipPath>
       </defs>
-      <rect width="24" height="24" rx="5.4" fill="#141518" />
+      <rect width="24" height="24" rx="5.4" fill="#0c0c0f" />
       <rect x="0.5" y="0.5" width="23" height="23" rx="4.9" fill="none" stroke="#ffffff1f" />
-      <path d={arm(LEFT)} stroke="#ececea" strokeWidth={WIDTH} strokeLinecap="round" fill="none" clipPath={`url(#${id}l)`} />
-      <path d={arm(RIGHT)} stroke="#4ade80" strokeWidth={WIDTH} strokeLinecap="round" fill="none" clipPath={`url(#${id}r)`} />
+      <path d={arm(LEFT)} stroke="#f4f4f5" strokeWidth={WIDTH} strokeLinecap="round" fill="none" clipPath={`url(#${id}l)`} />
+      <path d={arm(RIGHT)} stroke="#8a8a92" strokeWidth={WIDTH} strokeLinecap="round" fill="none" clipPath={`url(#${id}r)`} />
     </svg>
   );
 }

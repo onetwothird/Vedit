@@ -93,21 +93,21 @@
   --r-media: 10px;
   --r-control: 9px;
   --r-chip: 6px;
-  --page: #111;
-  --panel: #17181b;
-  --bg: #121315;
-  --chip: #1f2024;
-  --chip-2: #26272c;
-  --ink: #ececea;
-  --body: #b3b5b9;
-  /* mockup #7d8085: nudged to reach 4.5:1 (WCAG AA) on --panel */
-  --muted: #7e8186;
-  --line: #ffffff14;
-  --line-2: #ffffff24;
-  --accent: #4ade80;
-  --accent-ink: #06210f;
-  --accent-soft: #4ade8022;
-  --stage: #0c0c0d;
+  --page: #0c0c0f;
+  --panel: #18181b;
+  --bg: #0c0c0f;
+  --chip: #1e1e22;
+  --chip-2: #2a2a30;
+  --ink: #f4f4f5;
+  --body: #a0a0a8;
+  /* Bryl gray 400 (dark): 4.5:1 or better on --panel and --bg */
+  --muted: #8a8a92;
+  --line: #2a2a30;
+  --line-2: #3a3a42;
+  --accent: #f4f4f5;
+  --accent-ink: #0c0c0f;
+  --accent-soft: #f4f4f512;
+  --stage: #060608;
   --danger: #f87171;
   --sans: Geist, Inter, system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
@@ -131,6 +131,9 @@ html.light {
   --stage: #d1d1d1;
   --danger: #c0392b;
 }
+
+/* The video viewer is black in both themes, so its accent stays light even when the theme's accent is dark. */
+.viewer { --accent: #f4f4f5; --accent-ink: #0c0c0f; }
 
 * { box-sizing: border-box; margin: 0; }
 html, body, #root { height: 100%; }

@@ -272,3 +272,35 @@ def test_cli_writes_json(taglish_wd):
     assert '"h01"' in r.stdout
     r = run_script("highlights.py", taglish_wd, "--max", "2")
     assert "h01" in r.stdout and "h02" in r.stdout
+
+
+def _game_wd(tmp_path):
+    from test_activity import make_clip, workdir
+    video = make_clip(tmp_path / "game.mp4", bursts=[(12, 14), (40, 42)])
+    return workdir(tmp_path, video)
+
+
+def test_default_mode_is_speech_and_unchanged(taglish_wd):
+    plain = run_script("highlights.py", taglish_wd, "--max", "3", "--json").stdout
+    assert run_script("highlights.py", taglish_wd, "--max", "3", "--json", "--mode", "speech").stdout == plain
+
+
+def test_game_mode_writes_highlights_json(tmp_path, ffmpeg_ok):
+    wd = _game_wd(tmp_path)
+    r = run_script("highlights.py", wd, "--mode", "game", "--json")
+    rows = load_json(wd / "highlights.json")["highlights"]
+    assert len(rows) == 2 and f'"{rows[0]["id"]}"' in r.stdout
+    assert all({"id", "start", "end", "score", "title"} <= set(h) and h["mode"] == "game" for h in rows)
+    assert all(15 <= h["end"] - h["start"] <= 60 for h in rows), "activity clips default to 15-60 s"
+
+
+def test_game_mode_ignores_the_ai_flag(tmp_path, ffmpeg_ok):
+    wd = _game_wd(tmp_path)  # no key is set: a re-rank call would fail the run
+    run_script("highlights.py", wd, "--mode", "game", "--ai", "anthropic")
+    assert load_json(wd / "highlights.json")["highlights"]
+
+
+def test_game_mode_honours_explicit_length_limits(tmp_path, ffmpeg_ok):
+    wd = _game_wd(tmp_path)
+    run_script("highlights.py", wd, "--mode", "event", "--min-len", "20", "--max-len", "25")
+    assert all(20 <= h["end"] - h["start"] <= 25 for h in load_json(wd / "highlights.json")["highlights"])
