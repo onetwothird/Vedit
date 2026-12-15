@@ -324,6 +324,7 @@ function AiSection() {
           setAiProvider(p);
         }}
       />
+      <form onSubmit={(e) => { e.preventDefault(); if (key.trim()) save(); }}>
       <div className="field">
         <label htmlFor={inputId} className="field-label">{t("settings.ai.key")}</label>
         <div className="set-key">
@@ -343,10 +344,11 @@ function AiSection() {
         </div>
       </div>
       <div className="row wrap">
-        <button type="button" className="primary" onClick={save} disabled={!key.trim()}>{t("settings.ai.save")}</button>
+        <button type="submit" className="primary" disabled={!key.trim()}>{t("settings.ai.save")}</button>
         <button type="button" className="secondary" onClick={test} disabled={busy}>{t("settings.ai.test")}</button>
         <button type="button" className="secondary" onClick={remove} disabled={!saved}>{t("settings.ai.remove")}</button>
       </div>
+      </form>
       <p className={status?.bad ? "error" : "set-note"} role="status">
         {status?.text ?? (saved ? t("settings.ai.saved") : t("settings.ai.none"))}
       </p>
