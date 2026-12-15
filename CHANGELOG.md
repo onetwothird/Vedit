@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-15
+- **Vedit Studio**, the desktop app, with a Windows installer: nine ways to start (clips from a long video, game
+  highlights, tutorial or screen recording, webinar or class, event recap, vlog, Quick Reel, photos and script, batch)
+- **Game and event highlights** from loud bursts, fast motion and scene cuts, with no speech needed; a category
+  suggestion after a quick look at a chosen video
+- **Guided tours** on every screen (a pixel cursor points at each part, worded for the category), a Tour button in the
+  top bar, and Settings > General > Guided tours to turn them off or replay them; a tour and samples page per category
+- **Frame and resolution**: any shape from 1:3 to 3:1 for any platform, 480p to 4K, where the picture sits, crop or
+  blur or pad; the preview matches the export
+- **B-roll inserts** that pause the main video, spliced into the render with captions and chapters shifted
+- Taglish, Tagalog and English work on the command line too (`--language taglish`, `tagalog`, `filipino`), and the
+  speech model follows the language
+- Sign in follows the theme (dark and light); the AI key Save, Test and Remove buttons always respond
+- CI runs the app's checks as well as the engine's; Dependabot sends monthly grouped updates
+- Python 3.10 or newer is required
 - **Website setup guide** (`cloud/README.md`): the owner's steps in order for Modal (with the spending limit),
   Cloudflare R2, Supabase (with SQL checks: concurrent charges can't overspend, a refund counts once, the browser key
   can't call the usage functions), the `vedit-cloud` secret, deploy, the T4 or L4 choice, and Vercel

@@ -1,6 +1,6 @@
 [package]
 name = "vedit-studio"
-version = "0.1.0"
+version = "0.3.0"
 description = "vedit Studio desktop shell"
 edition = "2021"
 publish = false
