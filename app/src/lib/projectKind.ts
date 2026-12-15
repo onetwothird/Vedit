@@ -18,6 +18,9 @@ export function typeForCategory(c: Category): ProjectType {
   return c === "tutorial" ? "vlog" : "clip";
 }
 
+/** The import page for a home-menu category: talk keeps the plain link, so "Choose a video" can suggest one. */
+export const importFor = (c: Category): string => (c === "talk" ? "/p/new/import" : `/p/new/import?category=${c}`);
+
 export function parseType(v: string | null | undefined): ProjectType {
   return v === "vlog" || v === "reel" ? v : "clip";
 }

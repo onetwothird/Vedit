@@ -14,3 +14,12 @@ describe("categories", () => {
     for (const c of ["talk", "game", "webinar", "event"] as const) expect(typeForCategory(c)).toBe("clip");
   });
 });
+
+describe("importFor", () => {
+  it("opens Import with the chosen category; the original talk choice keeps its plain link", async () => {
+    const { importFor } = await import("./projectKind");
+    expect(importFor("game")).toBe("/p/new/import?category=game");
+    expect(importFor("tutorial")).toBe("/p/new/import?category=tutorial");
+    expect(importFor("talk")).toBe("/p/new/import");
+  });
+});
