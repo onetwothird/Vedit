@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import re
 import statistics
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
 
@@ -71,7 +72,7 @@ def motion_raw(video: Path, hop: float, n: int) -> list[float]:
     vf = ("fps=2,scale=160:-2,format=gray,tblend=all_mode=difference,signalstats,"
           "metadata=mode=print:key=lavfi.signalstats.YAVG:file=-")
     try:
-        res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-v", "error", "-i", str(video), "-an",
+        res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-v", "error", "-threads", "0", "-i", str(video), "-an",
                    "-vf", vf, "-f", "null", "-"], capture=True)
     except (Exception, SystemExit):
         return [0.0] * n
@@ -113,10 +114,10 @@ def activity_profile(video: str | Path, hop: float = 1.0, wd: str | Path | None 
     info = ffprobe(video)
     duration = float(info["duration"])
     n = max(1, math.ceil(duration / hop))
-    prof = {"hop": hop, "duration": round(duration, 3),
-            "loud": _loud(video, wd, bool(info.get("has_audio")), hop, n),
-            "motion": _motion(video, hop, n),
-            "cuts": _cuts(video, hop, n)}
+    with ThreadPoolExecutor(max_workers=2) as pool:  # the two picture passes are ffmpeg processes: run them side by side
+        motion, cuts = pool.submit(_motion, video, hop, n), pool.submit(_cuts, video, hop, n)
+        loud = _loud(video, wd, bool(info.get("has_audio")), hop, n)
+        prof = {"hop": hop, "duration": round(duration, 3), "loud": loud, "motion": motion.result(), "cuts": cuts.result()}
     for k in ("loud", "motion", "cuts"):
         prof[k] = [round(v, 3) for v in prof[k]]
     save_json({"source": key, "hop": hop, "profile": prof}, cache)

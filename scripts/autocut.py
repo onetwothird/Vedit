@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from common import load_json, save_json, ts  # noqa: E402
 from presets import PRESETS, apply_brand, find_brand, get_preset  # noqa: E402
+from chapters import suggest_chapters  # noqa: E402
 
 
 def by_words(tr: dict, max_gap: float, keep_fillers: bool, keep_retakes: bool, min_clip: float):
@@ -112,6 +113,8 @@ def make_edl(wd: Path, src: str = "main", mode: str | None = None, max_gap: floa
         for c in clips:
             c["crop_x"] = "auto"
     apply_brand(edl, brand)
+    if mode == "words" and not aspect:  # a whole video of 6 minutes or more gets chapters from its pauses and keywords
+        edl["chapters"] = suggest_chapters(W, probe["duration"], src)
     kept = sum(e - s for s, e in spans)
     stats = {"mode": mode, "clips": len(clips), "kept": kept, "original": probe["duration"]}
     return edl, stats
