@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import ProgressStages from "../components/ProgressStages";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
 import UsageMeter from "../components/UsageMeter";
 import { useAuth } from "../auth/auth";
 import { engine, isTauri } from "../engine/client";
@@ -14,6 +15,7 @@ import {
 } from "../lib/native";
 import { getLanguage, getPlatform } from "../lib/prefs";
 import { PLATFORMS_FOR, isWhole, newImport, parseCategory, parseType, platformFor, projectHome, typeForCategory } from "../lib/projectKind";
+import { tourKey } from "../lib/tour";
 import { hasModelStep } from "../lib/modelSeen";
 import { secondsLeft, stageRows } from "../lib/progress";
 import { UploadError, importProblem, uploadFile, videoDuration } from "../lib/upload";
@@ -416,6 +418,7 @@ export default function Import() {
 
   return (
     <Screen bar={bar}>
+      <TourCoach screen="import" guide={tourKey({ category, type: kind })} />
       <div className="imp">
         <h1 className="title imp-title">{t(kind === "clip" ? "import.title" : `import.title.${kind}`)}</h1>
         <div className="imp-grid">

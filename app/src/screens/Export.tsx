@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+import { tourKey } from "../lib/tour";
 import { engine, isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import { jobStore, useJob, useJobs } from "../engine/events";
@@ -368,6 +370,7 @@ export default function Export() {
   const ready = count > 0 && (formats.size > 0 || (customOn && customOk)) && !starting && !blocked;
   return (
     <Screen bar={bar} narrow>
+      <TourCoach screen="export" guide={project ? tourKey(project) : "clip"} />
       <h1 className="title">{t("export.title")}</h1>
       <div className="settings">
         <section className="set-sec" aria-labelledby="ex-clips">

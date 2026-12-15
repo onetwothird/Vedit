@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+
 import UploadList, { type UploadRow } from "../components/UploadList";
 import { engine, isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
@@ -262,6 +264,7 @@ function BatchForm() {
   const full = files.length >= MAX_VIDEOS;
   return (
     <Screen bar={NO_STEPS}>
+      <TourCoach screen="batch" />
       <div className="imp st">
         <h1 className="title imp-title">{t("batch.title")}</h1>
         <div className="imp-grid">

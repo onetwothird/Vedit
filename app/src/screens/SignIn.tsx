@@ -6,6 +6,7 @@ import { isWeb } from "../engine/flavor";
 import { t } from "../i18n/t";
 import { ClipArt, bars } from "./home/HomeArt";
 import "./home/home.css";
+import TourCoach from "../components/TourCoach";
 import "./signin.css";
 import "./legal.css";
 
@@ -76,6 +77,7 @@ export default function SignIn() {
 
   return (
     <div className="signin">
+      <TourCoach screen="signin" />
       <aside className="signin-show" aria-hidden="true">
         <span className="signin-marks"><i /><i /><i /><i /></span>
         <div className="signin-brand">

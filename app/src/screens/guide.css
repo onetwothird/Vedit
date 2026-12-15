@@ -60,3 +60,4 @@
   .gd-panel { grid-template-columns: minmax(0, 1fr); }
   .gd-samples { grid-template-columns: minmax(0, 1fr); }
 }
+.gd-tour-link { font: 400 12px var(--mono); color: var(--ink); text-decoration: underline; }

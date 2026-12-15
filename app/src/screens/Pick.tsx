@@ -5,6 +5,8 @@ import EpisodeTimeline from "../components/EpisodeTimeline";
 import FilmFrame from "../components/FilmFrame";
 import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+import { tourKey } from "../lib/tour";
 import { engine } from "../engine/client";
 import { useJob } from "../engine/events";
 import type { Aspect, AnalyzeResult, ClipView, Project, Transcript } from "../engine/types";
@@ -253,6 +255,7 @@ export default function Pick() {
 
   return (
     <Screen bar={bar} wide>
+      {project && <TourCoach screen="pick" guide={tourKey(project)} />}
       <div className="pick">
         <section className="pick-side" aria-label={t("pick.list")}>
           <header className="pick-head">

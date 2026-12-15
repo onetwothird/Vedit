@@ -5,6 +5,8 @@ import FilmFrame from "../components/FilmFrame";
 import Inspector, { type InspectorTab } from "../components/Inspector";
 import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
+import TourCoach from "../components/TourCoach";
+import { tourKey } from "../lib/tour";
 import Timeline from "../components/Timeline";
 import TranscriptPanel from "../components/TranscriptPanel";
 import { useClipStore } from "../edit/edlStore";
@@ -278,6 +280,7 @@ export default function Edit() {
 
   return (
     <Screen bar={bar} wide>
+      {project && ready && <TourCoach screen="edit" guide={tourKey(project)} />}
       <div className={`edit${whole ? " whole" : ""}`}>
         <section className="ed-player" aria-label={t("edit.player")}>
           <div className="pv-top">
