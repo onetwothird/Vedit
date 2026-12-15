@@ -50,3 +50,4 @@ ignore = ["E402", "E501"]  # ASS subtitle headers are long by nature
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

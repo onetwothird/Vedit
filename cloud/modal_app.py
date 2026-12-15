@@ -3,9 +3,9 @@
     modal deploy cloud/modal_app.py             # from the repo root
     modal run cloud/modal_app.py::download_models   # once: Whisper models onto the volume
 
-Needs the Modal secret "vedit-cloud" with: SUPABASE_URL, SUPABASE_JWT_SECRET (or JWKS), SUPABASE_SECRET_KEY,
-R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET (default vedit-media), VEDIT_ORIGINS, and optionally
-VEDIT_GLOBAL_LIMIT_SECONDS, VEDIT_PAUSED=1 and VEDIT_SWEEP_TOKEN (the daily retention cron calls the API with it). Nothing here is imported by the engine or its tests.
+Needs the Modal secret "vedit-cloud": the names are in scripts/cloud_config.py (REQUIRED, OPTIONAL) and the steps in
+cloud/README.md. The API refuses to start, naming what is missing, when a required one is not set.
+Nothing here is imported by the engine or its tests.
 """
 
 from __future__ import annotations
@@ -111,18 +111,11 @@ def _cloud_config():
     sys.path.insert(0, f"{REPO}/scripts")
     import cloud_config
     import cloud_runner
-    from cloud_storage import R2Storage
-    from cloud_usage import SupabaseUsage
 
-    cfg = cloud_config.from_env()
+    cfg = cloud_config.from_env()  # builds R2 storage and Supabase usage; stops here naming any missing variable
     if cfg is None:
         raise RuntimeError("VEDIT_CLOUD=1 is not set in the image")
     cfg.commit = volume.commit  # the sweep (run in this process) publishes its changes
-    cfg.storage = R2Storage(os.environ["R2_ACCOUNT_ID"], os.environ.get("R2_BUCKET", "vedit-media"),
-                            os.environ["R2_ACCESS_KEY_ID"], os.environ["R2_SECRET_ACCESS_KEY"])
-    global_limit = os.environ.get("VEDIT_GLOBAL_LIMIT_SECONDS")
-    cfg.usage = SupabaseUsage(cfg.supabase_url, os.environ["SUPABASE_SECRET_KEY"],
-                              global_limit=float(global_limit) if global_limit else None)
     cfg.runner_factory = lambda: cloud_runner.ModalRunner(
         step_gpu, step_cpu, lambda job_id: cloud_runner.ModalLines(lines_queue, job_id), secret_dict,
         reload=volume.reload, commit=volume.commit, from_id=modal.FunctionCall.from_id)

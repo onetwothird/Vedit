@@ -17,10 +17,17 @@ the frozen modules and engine_entry.py say their __file__ is. The scripts find f
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+def _cv2_data() -> Path:
+    import cv2
+    return Path(cv2.data.haarcascades)
+
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -54,6 +61,10 @@ def build_engine() -> Path:
         "--collect-data", "faster_whisper",
         "--collect-binaries", "ctranslate2",
         "--collect-data", "edge_tts",
+        # reframe.py needs the face detector's data files; PyInstaller leaves them out, so the engine would
+        # always fall back to a centre crop. Only the two files reframe.py loads, not all 17.
+        *[x for n in ("haarcascade_frontalface_default.xml", "haarcascade_frontalface_alt2.xml")
+          for x in ("--add-data", f"{_cv2_data() / n}{os.pathsep}cv2/data")],
     ]
     for m in EXCLUDE:
         args += ["--exclude-module", m]

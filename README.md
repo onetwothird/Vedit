@@ -317,6 +317,32 @@ GitHub Releases, where the app checks for updates.
 
 FFmpeg is a separate program under its own license, shipped beside the app with its license file.
 
+#### Sign-in and sync with the website
+
+Two optional build settings, read from `app/.env.local` or the environment when the installer is built (copy
+`app/.env.example` to start):
+
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`: sign-in with a Vedit account (Supabase). Only the
+  publishable key belongs here; it ships inside the app.
+- `VITE_CLOUD_URL`: the website's cloud engine, `https://<workspace>--vedit-engine-api.modal.run` (the address
+  `modal deploy cloud/modal_app.py` prints). With it, a signed-in app keeps its projects in step with the website.
+  Without it there is no sync and the app works on its own.
+
+With `VITE_CLOUD_URL` set, `build_installer.ps1` also narrows the app's security policy (CSP) from every
+`*.modal.run` address to that one engine (`npm run csp:desktop` writes `app/src-tauri/tauri.cloud.conf.json`, which
+`tauri build --config` merges in). The cloud engine must list `http://tauri.localhost` in `VEDIT_ORIGINS` for the
+app to reach it (`cloud/README.md`, step 4).
+
+## Website
+
+The same app also runs in the browser at the Vedit website: sign in, upload a video, and the cloud engine does the
+work. It is the web build of `app/` (`npm run build:web`, `VITE_ENGINE=cloud`) on Vercel, the engine in
+`cloud/modal_app.py` on Modal, uploads and downloads in Cloudflare R2, and accounts and monthly minutes in Supabase
+(`cloud/supabase/001_usage.sql`). Videos and finished clips are removed 7 days after a project was last used.
+
+To put it online, follow [`cloud/README.md`](cloud/README.md): the accounts, keys, deploy, a live check
+(`cloud/smoke.py`) and the Vercel project, in order.
+
 ## Presets
 
 | Preset | Use case | Aspect | Max pause | Captions | Loudness |
@@ -435,6 +461,7 @@ vedit/
 │   ├── studio_projects.py saved projects
 │   ├── studio_stories.py  story projects for the app
 │   ├── engine_entry.py    entry point of the packaged engine
+│   ├── cloud_*.py         the website's engine: settings, sign-in, R2 storage, monthly minutes, jobs on Modal
 │   ├── edl_ops.py         the edits the app sends: cut, restore, trim, fix a word, patch a section
 │   ├── auto.py            one-command pipeline
 │   ├── analyze.py         footage analysis
@@ -461,6 +488,7 @@ vedit/
 │   ├── cards.py           fact cards + thumbnails from brand.json
 │   ├── brand.py           brand.json loader + generated card background
 │   └── sfx.py             royalty-free whoosh / ding / pop generator
+├── cloud/                 the website's engine on Modal, its Supabase SQL and the setup guide (cloud/README.md)
 ├── references/            edl.json and story.json schemas
 ├── examples/              sample brand kit and story
 ├── templates/fact_reels/  starter kit to make fact Reels with your own brand and footage

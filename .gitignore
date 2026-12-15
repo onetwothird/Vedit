@@ -36,6 +36,7 @@ app/src-tauri/bin/
 app/src-tauri/engine/
 app/src-tauri/ffmpeg/
 app/src-tauri/gen/schemas/
+app/src-tauri/tauri.cloud.conf.json
 
 # Local-only previews (third-party footage and memes, not cleared for release)
 app/src/screens/home/*-local.*
