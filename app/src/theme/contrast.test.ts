@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync("src/theme/tokens.css", "utf8");
@@ -44,4 +44,47 @@ describe.each([
       });
     }
   }
+});
+
+describe("Bryl dark tokens (no accent colour)", () => {
+  it("uses the spec's dark palette", () => {
+    expect(dark.bg.toLowerCase()).toBe("#0c0c0f");
+    expect(dark.panel.toLowerCase()).toBe("#18181b");
+    expect(dark.ink.toLowerCase()).toBe("#f4f4f5");
+    expect(dark.body.toLowerCase()).toBe("#a0a0a8");
+    expect(dark.muted.toLowerCase()).toBe("#8a8a92");
+  });
+  it("dark accent is ink and its text is readable on it", () => {
+    expect(dark.accent.toLowerCase()).toBe("#f4f4f5");
+    expect(ratio(dark["accent-ink"], dark.accent)).toBeGreaterThanOrEqual(7);
+  });
+  it("keeps a visible focus ring", () => {
+    expect(css).toMatch(/:focus-visible[^}]*outline:\s*2px solid var\(--accent\)/s);
+  });
+});
+
+/* The only places the old green may stay: the sample-caption art that shows how an exported
+   caption looks (a highlighted word). Everything else is interface and follows the theme. */
+const GREEN_OK = ["screens/home/home.css"];
+
+function files(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+    d.isDirectory() ? files(`${dir}/${d.name}`) : /\.(css|tsx|ts)$/.test(d.name) && !/\.test\./.test(d.name) ? [`${dir}/${d.name}`] : []);
+}
+
+describe("no leftover green in the interface", () => {
+  it("only the caption art uses #4ade80", () => {
+    const bad = files("src").filter((f) => !GREEN_OK.some((ok) => f.endsWith(ok)) && /4ade80/i.test(readFileSync(f, "utf8")));
+    expect(bad).toEqual([]);
+  });
+});
+
+describe("always-dark surfaces keep a light accent in the light theme", () => {
+  it(".viewer pins the light accent so its timecode, marks and focus rings stay visible", () => {
+    expect(css).toMatch(/\.viewer\s*\{[^}]*--accent:\s*#f4f4f5/);
+    expect(css).toMatch(/\.viewer\s*\{[^}]*--accent-ink:\s*#0c0c0f/);
+  });
+  it("the installed-model glyph (on black) uses the light accent in both themes", () => {
+    expect(readFileSync("src/settings.css", "utf8")).toMatch(/\.model-row\.installed \.model-glyph\s*\{[^}]*fill:\s*#f4f4f5/);
+  });
 });

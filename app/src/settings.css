@@ -65,7 +65,7 @@
 .model-row:first-child { border-top: 0; padding-top: 0; }
 .model-row:last-child { padding-bottom: 0; }
 .model-glyph { width: 36px; height: 36px; padding: 7px; flex: none; border-radius: var(--r-chip); background: var(--chip); fill: var(--body); }
-.model-row.installed .model-glyph { background: #000; fill: #4ade80; }
+.model-row.installed .model-glyph { background: #000; fill: #f4f4f5; }
 .model-info { flex: 1; min-width: 120px; display: flex; flex-direction: column; gap: 2px; }
 .model-name { font: 500 14px var(--sans); color: var(--ink); }
 .model-size { font-size: 12px; color: var(--body); }
@@ -93,7 +93,7 @@
 .cap-preview .cap-frame { margin: 12px 12px 0; width: auto; border-radius: 6px; outline-color: #ffffff1f; }
 .cap-preview figcaption {
   display: flex; align-items: center; height: 36px; padding: 0 12px; margin-top: 12px; background: #0d0d0e;
-  border-top: 1px solid #ffffff14; font: 400 13px var(--pixel); font-synthesis: none; color: #4ade80;
+  border-top: 1px solid #ffffff14; font: 400 13px var(--pixel); font-synthesis: none; color: var(--accent);
 }
 .cap-frame {
   position: relative; width: 168px; aspect-ratio: 9 / 16; overflow: hidden;
