@@ -3,6 +3,7 @@ import RequireAuth from "./auth/RequireAuth";
 import Batch from "./screens/Batch";
 import Edit from "./screens/Edit";
 import Export from "./screens/Export";
+import Guide from "./screens/Guide";
 import Home from "./screens/Home";
 import Import from "./screens/Import";
 import Legal from "./screens/Legal";
@@ -17,6 +18,7 @@ export default function AppRouter() {
     <HashRouter>
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/guide/:key" element={<Guide />} />
         <Route path="/signin" element={<SignIn />} />
         <Route path="/terms" element={<Legal page="terms" />} />
         <Route path="/privacy" element={<Legal page="privacy" />} />

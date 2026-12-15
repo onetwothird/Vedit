@@ -248,6 +248,7 @@ function AiSection() {
   const [status, setStatus] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const inputId = useId();
+  const inputEl = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -266,7 +267,10 @@ function AiSection() {
 
   async function save() {
     const k = key.trim();
-    if (!k) return say(t("settings.ai.empty"), true);
+    if (!k) {
+      inputEl.current?.focus();
+      return say(t("settings.ai.empty"), true);
+    }
     try {
       await saveAiKey(provider, k);
       setAiProvider(provider);
@@ -279,6 +283,7 @@ function AiSection() {
   }
 
   async function remove() {
+    if (!saved) return say(t("settings.ai.nothing"), true);
     try {
       await removeAiKey(provider);
       setSaved(false);
@@ -324,12 +329,13 @@ function AiSection() {
           setAiProvider(p);
         }}
       />
-      <form onSubmit={(e) => { e.preventDefault(); if (key.trim()) save(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); save(); }}>
       <div className="field">
         <label htmlFor={inputId} className="field-label">{t("settings.ai.key")}</label>
         <div className="set-key">
           <input
             id={inputId}
+            ref={inputEl}
             className="ed-input"
             type={shown ? "text" : "password"}
             value={key}
@@ -344,9 +350,9 @@ function AiSection() {
         </div>
       </div>
       <div className="row wrap">
-        <button type="submit" className="primary" disabled={!key.trim()}>{t("settings.ai.save")}</button>
+        <button type="submit" className="primary">{t("settings.ai.save")}</button>
         <button type="button" className="secondary" onClick={test} disabled={busy}>{t("settings.ai.test")}</button>
-        <button type="button" className="secondary" onClick={remove} disabled={!saved}>{t("settings.ai.remove")}</button>
+        <button type="button" className="secondary" onClick={remove}>{t("settings.ai.remove")}</button>
       </div>
       </form>
       <p className={status?.bad ? "error" : "set-note"} role="status">

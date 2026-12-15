@@ -21,3 +21,7 @@
 .cat-cta { margin-top: auto; font: 400 12px var(--mono); color: var(--ink); }
 @media (max-width: 900px) { .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .cat-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.cat-grid > li { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cat-tour { align-self: flex-start; font: 400 12px var(--mono); color: var(--muted); padding: 2px 4px; }
+.cat-tour:hover { color: var(--ink); text-decoration: underline; }
