@@ -496,7 +496,7 @@ def test_api_restart_mid_job_still_gives_the_outcome(modal, tmp_path, _probe):
         assert used(usage) == 600
     with TestClient(create_app(None, cloud=cfg)) as third:  # and after yet another restart, from the job file
         j = third.get(f"/jobs/{job_id}", headers=A).json()
-        assert j["state"] == "done" and j["result"] == {"clips": 0, "new": 0, "reason": "none"}
+        assert j["state"] == "done" and j["result"] == {"clips": 0, "new": 0, "reason": "none", "suggestion": None}
         assert third.get(f"/jobs/{job_id}", headers=B).status_code == 404
 
 

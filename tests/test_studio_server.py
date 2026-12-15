@@ -294,7 +294,7 @@ def test_analyze_done_builds_clips(client, auth, analyzed_project):
     assert hs and [c["highlight"]["id"] for c in p["clips"]] == [h["id"] for h in hs]
     assert all(c["kept"] and (analyzed_project["wd"] / c["edl_file"]).is_file() for c in p["clips"])
     assert p["last_job"]["state"] == "done"
-    assert p["last_job"]["result"] == {"clips": len(hs), "new": len(hs), "reason": None}
+    assert p["last_job"]["result"] == {"clips": len(hs), "new": len(hs), "reason": None, "suggestion": None}
     wd = analyzed_project["wd"]
     assert p["settings"] == {"workdir": str(wd), "proxy": str(Path(p["source"])),  # no proxy needed: the source
                              "filmstrip": str(wd / "filmstrip.json")}
@@ -336,7 +336,7 @@ def test_reanalyze_keeps_edits_and_adds_new_ids(client, auth, app, fake_queue, a
     assert load_json(wd / f"clip-{hid}.edl.json") == edited   # the user's cut survived
     assert [c["highlight"]["id"] for c in p["clips"]] == [hid, "h02"]
     assert p["clips"][1]["highlight"]["title"] == "Later bit" and (wd / "clip-h02.edl.json").is_file()
-    assert p["last_job"]["result"] == {"clips": 2, "new": 1, "reason": None}
+    assert p["last_job"]["result"] == {"clips": 2, "new": 1, "reason": None, "suggestion": None}
 
 
 def test_unsafe_highlight_ids_never_become_files(client, auth, app, fake_queue, analyzed_project):
@@ -1140,3 +1140,25 @@ def test_speech_categories_leave_the_highlight_step_alone(client, auth, fake_que
                                                        "platform": "reels", "category": category}).json()["id"]
     client.post(f"/projects/{pid}/analyze", headers=auth, json={})
     assert "--mode" not in dict((s[0], s[1]) for s in fake_queue.steps)["highlights"]
+
+
+def test_analyze_can_switch_the_category(client, auth, fake_queue, tiny_video, monkeypatch):
+    monkeypatch.setattr(accel, "gpu_ready", lambda: True)
+    pid = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en",
+                                                       "platform": "reels"}).json()["id"]
+    client.post(f"/projects/{pid}/analyze", headers=auth, json={"category": "game"})
+    assert client.get(f"/projects/{pid}", headers=auth).json()["category"] == "game"
+    hl = dict((s[0], s[1]) for s in fake_queue.steps)["highlights"]
+    assert hl[hl.index("--mode") + 1] == "game"
+
+
+def test_analyze_rejects_a_category_that_does_not_fit_the_project(client, auth, fake_queue, tiny_video):
+    pid = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en",
+                                                       "platform": "reels"}).json()["id"]
+    assert client.post(f"/projects/{pid}/analyze", headers=auth, json={"category": "tutorial"}).status_code == 400
+    assert client.get(f"/projects/{pid}", headers=auth).json()["category"] == "talk"
+
+
+def test_the_analysis_result_carries_a_suggestion_or_null(analyzed_project, client, auth):
+    job = client.get(f"/jobs/{analyzed_project['job']}", headers=auth).json()
+    assert "suggestion" in job["result"] and job["result"]["suggestion"] in (None, "game", "event", "talk")
