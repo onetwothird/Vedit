@@ -324,6 +324,7 @@ function AiSection() {
           setAiProvider(p);
         }}
       />
+      <form onSubmit={(e) => { e.preventDefault(); if (key.trim()) save(); }}>
       <div className="field">
         <label htmlFor={inputId} className="field-label">{t("settings.ai.key")}</label>
         <div className="set-key">
@@ -343,10 +344,11 @@ function AiSection() {
         </div>
       </div>
       <div className="row wrap">
-        <button type="button" className="primary" onClick={save} disabled={!key.trim()}>{t("settings.ai.save")}</button>
+        <button type="submit" className="primary" disabled={!key.trim()}>{t("settings.ai.save")}</button>
         <button type="button" className="secondary" onClick={test} disabled={busy}>{t("settings.ai.test")}</button>
         <button type="button" className="secondary" onClick={remove} disabled={!saved}>{t("settings.ai.remove")}</button>
       </div>
+      </form>
       <p className={status?.bad ? "error" : "set-note"} role="status">
         {status?.text ?? (saved ? t("settings.ai.saved") : t("settings.ai.none"))}
       </p>
@@ -681,43 +683,61 @@ function BrandSection() {
   return (
     <Section id="brand" title={t("settings.brand")} note={web ? `${t("settings.brand.note")} ${t("settings.brand.web.note")}` : t("settings.brand.note")}>
       <div className="brand-kit">
-      <div className="set-grid">
-        <div className="field">
-          <label className="field-label" htmlFor={`${base}-font`}>{t("settings.brand.font")}</label>
-          <input id={`${base}-font`} className="ed-input" value={brand.font} onChange={(e) => set({ font: e.target.value })} autoComplete="off" />
-        </div>
-        <FileField id={`${base}-logo`} label={t("settings.brand.logo")} kind="logo" value={brand.logo} onChange={(v) => set({ logo: v })} />
-        <div className="field">
-          <label className="field-label" htmlFor={`${base}-color`}>{t("settings.brand.color")}</label>
-          <div className="set-color">
-            <input id={`${base}-color`} className="ed-color" type="color" value={brand.caption_color || "#ffffff"} onChange={(e) => set({ caption_color: e.target.value })} />
-            <span className="mono">{brand.caption_color || t("settings.brand.none")}</span>
+      <div className="brand-groups">
+        <div className="set-group">
+          <h3 className="set-group-label">{t("settings.brand.group.captions")}</h3>
+          <div className="set-grid">
+            <div className="field">
+              <label className="field-label" htmlFor={`${base}-font`}>{t("settings.brand.font")}</label>
+              <input id={`${base}-font`} className="ed-input" value={brand.font} placeholder={t("settings.brand.font.placeholder")} onChange={(e) => set({ font: e.target.value })} autoComplete="off" />
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor={`${base}-color`}>{t("settings.brand.color")}</label>
+              <div className="set-color">
+                <input id={`${base}-color`} className="ed-color" type="color" value={brand.caption_color || "#ffffff"} onChange={(e) => set({ caption_color: e.target.value })} />
+                <span className="mono">{brand.caption_color || t("settings.brand.none")}</span>
+              </div>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor={`${base}-hl`}>{t("settings.brand.highlight")}</label>
+              <div className="set-color">
+                <input id={`${base}-hl`} className="ed-color" type="color" value={brand.highlight || "#ffffff"} onChange={(e) => set({ highlight: e.target.value })} />
+                <span className="mono">{brand.highlight || t("settings.brand.none")}</span>
+              </div>
+            </div>
           </div>
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${base}-hl`}>{t("settings.brand.highlight")}</label>
-          <div className="set-color">
-            <input id={`${base}-hl`} className="ed-color" type="color" value={brand.highlight || "#ffffff"} onChange={(e) => set({ highlight: e.target.value })} />
-            <span className="mono">{brand.highlight || t("settings.brand.none")}</span>
+        <div className="set-group">
+          <h3 className="set-group-label">{t("settings.brand.group.identity")}</h3>
+          <div className="set-grid">
+            <FileField id={`${base}-logo`} label={t("settings.brand.logo")} kind="logo" value={brand.logo} onChange={(v) => set({ logo: v })} />
+            <FileField id={`${base}-intro`} label={t("settings.brand.intro")} kind="intro" value={brand.intro} onChange={(v) => set({ intro: v })} />
+            <FileField id={`${base}-outro`} label={t("settings.brand.outro")} kind="outro" value={brand.outro} onChange={(v) => set({ outro: v })} />
           </div>
         </div>
-        <FileField id={`${base}-intro`} label={t("settings.brand.intro")} kind="intro" value={brand.intro} onChange={(v) => set({ intro: v })} />
-        <FileField id={`${base}-outro`} label={t("settings.brand.outro")} kind="outro" value={brand.outro} onChange={(v) => set({ outro: v })} />
-        <FileField id={`${base}-music`} label={t("settings.brand.music")} kind="music" value={brand.music} onChange={(v) => set({ music: v })} />
+        <div className="set-group">
+          <h3 className="set-group-label">{t("settings.brand.group.sound")}</h3>
+          <div className="set-grid">
+            <FileField id={`${base}-music`} label={t("settings.brand.music")} kind="music" value={brand.music} onChange={(v) => set({ music: v })} />
+            {web && <FileField id={`${base}-lut`} label={t("settings.brand.lut")} kind="lut" value={brand.lut ?? ""} onChange={(v) => set({ lut: v })} />}
+          </div>
+        </div>
         {web && (
-          <>
-            <FileField id={`${base}-lut`} label={t("settings.brand.lut")} kind="lut" value={brand.lut ?? ""} onChange={(v) => set({ lut: v })} />
-            {FONT_WEIGHTS.map((w) => (
-              <FileField key={w} id={`${base}-font-${w}`} label={t(`settings.brand.fonts.${w}`)} kind="font" value={brand.fonts?.[w] ?? ""}
-                onChange={(v) => setBrand((b) => {
-                  const fonts = { ...(b.fonts ?? {}) };
-                  if (v) fonts[w] = v;
-                  else delete fonts[w];
-                  setStatus(null);
-                  return { ...b, fonts };
-                })} />
-            ))}
-          </>
+          <div className="set-group">
+            <h3 className="set-group-label">{t("settings.brand.group.fonts")}</h3>
+            <div className="set-grid">
+              {FONT_WEIGHTS.map((w) => (
+                <FileField key={w} id={`${base}-font-${w}`} label={t(`settings.brand.fonts.${w}`)} kind="font" value={brand.fonts?.[w] ?? ""}
+                  onChange={(v) => setBrand((b) => {
+                    const fonts = { ...(b.fonts ?? {}) };
+                    if (v) fonts[w] = v;
+                    else delete fonts[w];
+                    setStatus(null);
+                    return { ...b, fonts };
+                  })} />
+              ))}
+            </div>
+          </div>
         )}
       </div>
       <CaptionPreview brand={brand} />
@@ -756,6 +776,11 @@ function UpdatesSection() {
 
   async function check() {
     setState({ kind: "checking" });
+    if (!desktop) { // the website and the browser demo are always current: answer, so the button is never dead
+      await new Promise((r) => setTimeout(r, 500));
+      setState({ kind: "latest" });
+      return;
+    }
     try {
       const update = await checkForUpdate();
       setState(update ? { kind: "found", update } : { kind: "latest" });
@@ -774,10 +799,10 @@ function UpdatesSection() {
     }
   }
 
-  const message = !desktop
+  const message = !desktop && state.kind !== "latest"
     ? t("settings.updates.browser")
     : state.kind === "latest"
-      ? t("settings.updates.latest")
+      ? t(desktop ? "settings.updates.latest" : "settings.updates.web")
       : state.kind === "found"
         ? t("settings.updates.found", { v: state.update.version })
         : state.kind === "ready"
@@ -795,12 +820,18 @@ function UpdatesSection() {
         ) : state.kind === "found" ? (
           <button type="button" className="primary" onClick={() => void install(state.update)}>{t("settings.updates.install")}</button>
         ) : (
-          <button type="button" className="secondary" onClick={check} disabled={!desktop || state.kind === "checking" || state.kind === "installing"}>
+          <button type="button" className="secondary" onClick={check} disabled={state.kind === "checking" || state.kind === "installing"}>
             {state.kind === "checking" ? t("settings.updates.checking") : state.kind === "installing" ? t("settings.updates.installing") : t("settings.updates.check")}
           </button>
         )}
       </div>
       <p className={state.kind === "error" ? "error" : "set-note"} role="status">{message}</p>
+      <div className="set-news">
+        <h3 className="set-group-label">{t("settings.updates.new.title")}</h3>
+        <ul>
+          {[1, 2, 3, 4].map((n) => <li key={n}>{t(`settings.updates.new.${n}`)}</li>)}
+        </ul>
+      </div>
     </Section>
   );
 }
@@ -886,6 +917,11 @@ export default function Settings() {
     <Screen>
       <div className="imp set-page">
         <h1 className="title imp-title">{t("settings.title")}</h1>
+        <div className="set-banner" role="note">
+          <span className="set-banner-kicker">{t("settings.banner.kicker")}</span>
+          <strong>{t("settings.banner.title")}</strong>
+          <span>{t("settings.banner.text")}</span>
+        </div>
         <div className="set-layout">
           <SectionNav sections={web ? WEB_SECTIONS : DESKTOP_SECTIONS} />
           <div className="settings">

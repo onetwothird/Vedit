@@ -74,6 +74,8 @@ export interface AnalyzeResult {
   clips: number;
   new: number;
   reason?: string | null;
+  /** A category that fits this video better than the one chosen; null or missing when the choice fits. */
+  suggestion?: Category | null;
 }
 
 export interface RenderPlanEntry {
@@ -243,6 +245,8 @@ export interface NewProjectBody {
 export interface AnalyzeBody {
   /** Most highlights to find (1 to 60). Re-analyzing with a bigger number finds more; existing clips stay. */
   max_clips?: number;
+  /** Switch the project to this category before analysing (the Pick screen's suggestion). */
+  category?: Category;
   ai?: { provider: "anthropic" | "openai"; api_key: string; model?: string };
 }
 

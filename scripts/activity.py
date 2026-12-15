@@ -66,8 +66,8 @@ def _loud(video: Path, wd: Path, has_audio: bool, hop: float, n: int) -> list[fl
     return _norm(_fit(groups, n), LOUD_SPREAD_DB)
 
 
-def _motion(video: Path, hop: float, n: int) -> list[float]:
-    """Mean absolute difference between consecutive frames at 2 fps, 160 px wide, read as numbers (never frames)."""
+def motion_raw(video: Path, hop: float, n: int) -> list[float]:
+    """Mean absolute difference (0-255) between consecutive frames at 2 fps, 160 px wide, per `hop`: numbers, never frames."""
     vf = ("fps=2,scale=160:-2,format=gray,tblend=all_mode=difference,signalstats,"
           "metadata=mode=print:key=lavfi.signalstats.YAVG:file=-")
     try:
@@ -80,7 +80,11 @@ def _motion(video: Path, hop: float, n: int) -> list[float]:
         i = min(n - 1, int(float(m.group(1)) / hop))
         sums[i] += float(m.group(2))
         counts[i] += 1
-    return _norm([s / c if c else 0.0 for s, c in zip(sums, counts)], MOTION_SPREAD)
+    return [s / c if c else 0.0 for s, c in zip(sums, counts)]
+
+
+def _motion(video: Path, hop: float, n: int) -> list[float]:
+    return _norm(motion_raw(video, hop, n), MOTION_SPREAD)
 
 
 def _cuts(video: Path, hop: float, n: int) -> list[float]:

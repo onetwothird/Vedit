@@ -174,3 +174,43 @@ describe("Pick", () => {
     expect(text()).toContain("You have the most clips Vedit can find (60).");
   });
 });
+
+describe("Pick suggestion", () => {
+  it("offers the suggested category and re-analyzes with it, then goes to Import to follow the job", async () => {
+    fake.getProject.mockResolvedValue(project([clip("a", 0, 50)]));
+    fake.analyze.mockResolvedValue(job({ id: "j2" }));
+    await mount({ analyze: { clips: 1, new: 1, reason: null, suggestion: "game" } });
+    expect(text()).toContain("This looks like gameplay.");
+    await act(async () => button("Use Game highlights").click());
+    expect(fake.analyze).toHaveBeenCalledWith("p1", expect.objectContaining({ category: "game" }));
+    expect(host.querySelector("[data-testid=loc]")!.textContent).toBe("/p/p1/import");
+  });
+
+  it("shows it on the empty state too, where a game video usually lands", async () => {
+    fake.getProject.mockResolvedValue(project([]));
+    await mount({ analyze: { clips: 0, new: 0, reason: "no_speech", suggestion: "game" } });
+    expect(text()).toContain("No speech found in this video.");
+    expect(button("Use Game highlights")).toBeTruthy();
+  });
+
+  it("names the event and talk suggestions", async () => {
+    fake.getProject.mockResolvedValue(project([clip("a", 0, 50)]));
+    await mount({ analyze: { clips: 1, new: 1, suggestion: "event" } });
+    expect(text()).toContain("This looks like an event or a match.");
+    expect(button("Use Event or sports recap")).toBeTruthy();
+  });
+
+  it("shows nothing without a suggestion", async () => {
+    fake.getProject.mockResolvedValue(project([clip("a", 0, 50)]));
+    await mount({ analyze: { clips: 1, new: 1, suggestion: null } });
+    expect(text()).not.toContain("This looks like");
+  });
+
+  it("says so when the switch could not start", async () => {
+    fake.getProject.mockResolvedValue(project([clip("a", 0, 50)]));
+    fake.analyze.mockRejectedValue(new Error("no"));
+    await mount({ analyze: { clips: 1, new: 1, suggestion: "game" } });
+    await act(async () => button("Use Game highlights").click());
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("Couldn't switch");
+  });
+});

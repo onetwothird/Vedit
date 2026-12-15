@@ -148,6 +148,30 @@ export default function Pick() {
   const full = clips.length >= MAX_CLIPS;
   const analyze = routed ?? (project ? lastAnalyze(project) : undefined);
   const empty = !!project && (analyze?.reason === "no_speech" || clips.length === 0);
+  const suggestion = analyze?.suggestion ?? null;
+
+  async function useSuggestion() {
+    if (!id || !suggestion || busy) return;
+    setStarting(true);
+    setError(null);
+    try {
+      await engine.analyze(id, { ...(await analyzeBody()), category: suggestion });
+      navigate(`/p/${id}/import`); // Import follows the running analysis and returns here when it is done
+    } catch {
+      setError(t("pick.suggest.error"));
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  const suggest = suggestion && (
+    <div className="pick-suggest" role="status">
+      <span>{t(`pick.suggest.${suggestion}`)}</span>
+      <button type="button" className="primary" onClick={useSuggestion} disabled={busy} aria-busy={busy}>
+        {t("pick.suggest.use", { name: t(`home.tile.${suggestion === "talk" ? "clip" : suggestion}.title`) })}
+      </button>
+    </div>
+  );
 
   async function toggleKept(hid: string) {
     if (!id || !project) return;
@@ -217,6 +241,8 @@ export default function Pick() {
       <Screen bar={{ fileName: bar.fileName, step: 2 }}>
         <h1 className="title">{t("pick.title")}</h1>
         <p className="note-text" role="status">{t("pick.empty")}</p>
+        {suggest}
+        {error && <p className="error" role="alert">{error}</p>}
         <Link className="secondary inline" to="/">{t("pick.empty.action")}</Link>
       </Screen>
     );
@@ -234,6 +260,7 @@ export default function Pick() {
               {plural("pick.counts", clips.length, { k: kept })}
             </h1>
           </header>
+          {suggest}
           <ClipList
             clips={clips}
             currentId={currentId}

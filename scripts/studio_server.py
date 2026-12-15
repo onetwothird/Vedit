@@ -49,6 +49,7 @@ from common import ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_fo
 from edl import Timeline  # noqa: E402
 from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, restore_words, trim  # noqa: E402
 from highlights_llm import HID_RE  # noqa: E402
+from suggest import suggestion_for  # noqa: E402
 from studio_jobs import Job, JobQueue  # noqa: E402
 import studio_stories as stories  # noqa: E402
 from studio_projects import (LANG_MODEL, use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
@@ -117,6 +118,7 @@ class AIOptions(BaseModel):
 class AnalyzeBody(BaseModel):
     ai: Optional[AIOptions] = None
     max_clips: Optional[int] = Field(default=None, ge=1, le=60)  # most highlights to keep; None = the engine default
+    category: Optional[Literal["talk", "game", "tutorial", "webinar", "event"]] = None  # switch the project first
 
 
 class AITestBody(BaseModel):
@@ -726,7 +728,8 @@ class Engine:
             added.append(ProjectClip(highlight={**h, "id": hid}, kept=True, edl_file=name))
         p.clips = preserved + added
         self._set_media(p, wd)
-        return {"clips": len(p.clips), "new": len(added), "reason": data.get("reason")}
+        return {"clips": len(p.clips), "new": len(added), "reason": data.get("reason"),
+                "suggestion": suggestion_for(wd, p.category)}
 
     def _brand_file(self) -> Path | None:
         """The brand kit edits are built with. Cloud: its asset references resolved to this user's files now."""
@@ -1398,6 +1401,11 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     @app.post("/projects/{pid}/analyze")
     def analyze(pid: str, body: Optional[AnalyzeBody] = None):
         p = _video_project(pid)
+        if body is not None and body.category is not None and body.category != p.category:
+            if body.category != "talk" and resolve(body.category)["type"] != p.type:
+                raise ValueError(f"a {body.category} project is a {resolve(body.category)['type']} project, not {p.type}")
+            p.category = body.category
+            save_project(p)
         model = LANG_MODEL[p.language][1]
         steps = analyze_steps(p, body)
         if cloud is not None:  # models live on the Volume and the step runs on a GPU: no model step, no CPU stand-in

@@ -4,6 +4,7 @@ import "./theme/tokens.css";
 import "./app.css";
 import "./settings.css";
 import "./export.css";
+import "./theme/bryl.css";
 import App from "./App";
 import { bootSync } from "./sync/sync";
 

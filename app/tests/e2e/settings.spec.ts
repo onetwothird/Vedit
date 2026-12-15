@@ -100,11 +100,13 @@ test("the caption preview shows each caption style", async ({ page }) => {
   await expect(preview.locator("[data-fill]").nth(1)).toHaveText("galing");
 });
 
-test("updates show the version and wait for the installed app", async ({ page }) => {
+test("updates show the version and what's new, and Check for updates answers", async ({ page }) => {
   await page.goto("/#/settings");
   await expect(page.getByText(/^Version \d+\.\d+\.\d+/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Check for updates" })).toBeDisabled();
-  await expect(page.getByText("Updates come with the installed app.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What's new", level: 3 })).toBeVisible();
+  await expect(page.getByText("Game highlights")).toBeVisible();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "You are on the latest version." })).toBeVisible();
 });
 
 test("the account section offers Sign in when nobody is signed in", async ({ page }) => {
