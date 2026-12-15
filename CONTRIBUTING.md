@@ -9,8 +9,9 @@ Engine (Python):
 ```bash
 git clone https://github.com/onetwothird/vedit && cd vedit
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[all,dev]"
+pip install -e ".[all,dev,studio,cloud]"      # Python 3.10 or newer
 vedit doctor
+ruff check scripts tests
 pytest -q
 ```
 
@@ -22,7 +23,7 @@ Vedit Studio (the desktop app, in `app/`), with Node 20+ and Rust:
 cd app
 npm ci
 npx tsc --noEmit && npx vitest run      # types and unit tests
-npx playwright test                     # screens, against the demo engine
+npx playwright test --project=chromium   # screens, against the demo engine (first time: npx playwright install chromium)
 VEDIT_DEV_ENGINE=1 npm run tauri dev    # the real app on real videos, engine from ../scripts
 ```
 
@@ -41,7 +42,7 @@ story.py / tts.py            script + photos -> voices + edl.json
 auto.py / vedit.py           one-command pipeline / CLI entry point
 studio_server.py             local API for the app: projects, jobs, clip edits, media for the preview
 edl_ops.py                   the edits the app sends (cut, restore, trim, fix a word, patch a section)
-app/                         React screens (Import, Pick, Edit, Export) in a Tauri shell
+app/                         React screens (Home, Import, Pick, Edit, Export, Settings, Batch, Story) in a Tauri shell
 SKILL.md                     how Claude Code drives all of the above
 ```
 
@@ -65,6 +66,13 @@ or a person only writes data, and the renderer stays deterministic.
 
 Fill in the template: what changed and why, and how you tested it (`ruff`, `pytest`, the app tests, and a real
 render checked with `vedit frames`).
+
+CI must be green before a merge. It runs `ruff` and `pytest` on Python 3.10 and 3.12, and in `app/` the type check,
+`vitest`, the Playwright screens (Chromium) and the build, so run those locally first. Dependabot sends weekly update
+pull requests for Python, npm, Cargo and GitHub Actions; they go through the same checks.
+
+New screens get a guided tour: add the steps to `app/src/lib/tour.ts` and their words to `app/src/i18n/en.json`
+(the tour test fails when a step has no words).
 
 ## Good first issues
 

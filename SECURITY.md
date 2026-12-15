@@ -25,6 +25,10 @@ Only the latest release and the `main` branch get security fixes.
 - **Sign-in** uses Supabase Auth with PKCE. The app holds only the public key; a secret (`sb_secret_`) key never
   ships in the app.
 
+## Dependencies
+
+Dependabot checks Python, npm, Cargo and GitHub Actions dependencies weekly, and CI runs on every update.
+
 ## In scope
 
 The engine (`scripts/`), the desktop app (`app/`), the installer and update channel, and anything that could

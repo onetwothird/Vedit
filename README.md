@@ -7,7 +7,7 @@
 **Not a coder? 👉 [START HERE](START_HERE.md): download, double-click to install, drag your video in. Works in English, Filipino and Taglish.**
 
 [![CI](https://github.com/onetwothird/vedit/actions/workflows/ci.yml/badge.svg)](https://github.com/onetwothird/vedit/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FFmpeg](https://img.shields.io/badge/powered%20by-FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Claude Code Skill](https://img.shields.io/badge/Claude%20Code-skill-D97757)](SKILL.md)
@@ -104,7 +104,7 @@ Every edit is stored as a plain JSON file (`edl.json`, an *edit decision list*).
 
 | Requirement | Notes |
 |---|---|
-| Python 3.9+ | |
+| Python 3.10+ | |
 | FFmpeg | Must include `libass` (standard builds do) |
 | *Optional:* NVIDIA GPU | Used automatically for transcription and the preview copy (NVENC). PyTorch is not needed. On Windows also run `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12` (or point `VEDIT_CUDA` at a folder with `cublas64_12.dll` and `cudnn64_9.dll`). Set `VEDIT_DEVICE=cpu` to turn the GPU off |
 | *Optional:* `OPENAI_API_KEY` / `ELEVENLABS_API_KEY` | Premium voices in story mode |
@@ -258,6 +258,11 @@ sample works, so you know what to expect before you start. Not sure? **Choose a 
 
 The look is one minimal design in two themes, dark and light, switched with the toggle.
 
+**Guided tours.** Every screen (sign in, Home, Import, Pick, Edit, Export, Settings, Batch, Story) plays a short tour the
+first time you open it: a pixel cursor glides to each part and says what it is for, in words that fit the category you
+chose. The **Tour** button in the top bar plays it again, and **Settings > General > Guided tours** turns the automatic
+tours off or replays them all.
+
 <img src="docs/images/home.png" alt="The Vedit Studio welcome screen: a podcast cut into three vertical clips, next to sign-in" width="800">
 
 1. **Import.** Choose a video. Vedit listens to it, finds the 20 to 90 second moments worth posting and frames
@@ -275,7 +280,7 @@ The look is one minimal design in two themes, dark and light, switched with the 
    | Text | Add text at the playhead, type it, place it top, middle or bottom, copy or delete it |
    | B-roll | A photo or video over the clip as a cover, a small window or an insert that pauses the main video, with a fade. **Suggest b-roll** finds the moments the clip names a thing or place and the photos or videos in a folder you pick that show it (by file name, and by meaning with an AI key; only the words and file names are sent) |
    | Sound | Loudness, voice polish, noise reduction, background music |
-   | Framing | Shape (9:16, 1:1, 4:5, 16:9), face tracking, zoom |
+   | Framing | Shape (9:16, 1:1, 4:5, 16:9 or your own, from 1:3 to 3:1), resolution (480p to 4K), face tracking, zoom, where the picture sits, crop or blur or pad |
    | Color | Brightness, contrast, saturation, sharpen, vignette |
    | Speed | 1× to 2×; voices keep their pitch, captions and layers stay on their words |
    | Transition | Cut, crossfade or whip between kept pieces, with a length; shown in the export |
@@ -547,11 +552,14 @@ See [`docs/USAGE.md`](docs/USAGE.md) for a step-by-step guide.
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started. To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ```bash
-pip install -e ".[all,dev]"
+pip install -e ".[all,dev,studio,cloud]"
 ruff check scripts tests
 pytest -q
-cd app && npm ci && npx tsc --noEmit && npx vitest run && npx playwright test
+cd app && npm ci && npx tsc --noEmit && npx vitest run && npx playwright test --project=chromium
 ```
+
+GitHub Actions runs the same checks on every push and pull request (the engine on Python 3.10 and 3.12, and the app's
+types, unit tests, screen tests and build). Dependabot opens weekly pull requests for Python, npm, Cargo and Actions updates.
 
 ## Acknowledgements
 

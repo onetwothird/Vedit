@@ -3,7 +3,7 @@
 ## 1. One-time setup (Windows)
 ```powershell
 winget install Gyan.FFmpeg              # then open a NEW terminal
-python --version                        # need 3.9+ (winget install Python.Python.3.12)
+python --version                        # need 3.10+ (winget install Python.Python.3.12)
 cd $HOME\Documents\vedit
 pip install -e ".[all]"
 vedit doctor                            # everything required should say [ok]
