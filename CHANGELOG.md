@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **Automatic chapters** for a whole video of 6 minutes or more (a vlog, tutorial or long talk): split at the longest pauses,
+  titled by the keywords of each part, written as `<output>.chapters.txt` in YouTube format (`scripts/chapters.py`)
+
 ## 0.3.0 - 2026-12-15
 - **Vedit Studio**, the desktop app, with a Windows installer: nine ways to start (clips from a long video, game
   highlights, tutorial or screen recording, webinar or class, event recap, vlog, Quick Reel, photos and script, batch)

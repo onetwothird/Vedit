@@ -542,7 +542,7 @@ See [`docs/USAGE.md`](docs/USAGE.md) for a step-by-step guide.
 - [x] Karaoke and emoji caption styles
 - [x] Game and event highlights, category suggestion, b-roll inserts
 - [ ] Tune the activity scoring on more real gameplay and event footage
-- [ ] Chapters for webinars
+- [x] Automatic chapters for long talks, classes and tutorials (from pauses and keywords)
 - [ ] In-app GPU (CUDA) download
 - [ ] Claude Code plugin marketplace listing
 - [ ] PyPI release
