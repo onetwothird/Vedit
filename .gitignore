@@ -40,3 +40,4 @@ app/src-tauri/tauri.cloud.conf.json
 
 # Local-only previews (third-party footage and memes, not cleared for release)
 app/src/screens/home/*-local.*
+dist_release/
