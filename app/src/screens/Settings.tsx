@@ -891,6 +891,11 @@ export default function Settings() {
         <div className="set-layout">
           <SectionNav sections={web ? WEB_SECTIONS : DESKTOP_SECTIONS} />
           <div className="settings">
+            <div className="set-banner" role="note">
+              <span className="set-banner-kicker">{t("settings.banner.kicker")}</span>
+              <strong>{t("settings.banner.title")}</strong>
+              <span>{t("settings.banner.text")}</span>
+            </div>
             <AccountSection />
             {web && <UsageSection />}
             <GeneralSection />
