@@ -23,7 +23,7 @@ OUTPUT_ASPECTS = ("9:16", "4:5", "1:1", "16:9")
 # Overlays the editor places on its timeline: text, and b-roll (an image or a video). render.py draws them.
 OVERLAY_TYPES = ("text", "image", "video")
 TEXT_POSITIONS = ("top", "center", "bottom")
-MEDIA_MODES = ("full", "pip")
+MEDIA_MODES = ("full", "pip", "insert")  # insert: full screen with its own sound, the main video waits and resumes
 PIP_POSITIONS = ("top-right", "top-left", "bottom-left", "bottom-right", "center")
 MAX_OVERLAYS = 50
 MAX_TEXT = 200
@@ -51,6 +51,8 @@ def _overlay(item) -> dict:
     if isinstance(item.get("id"), str):
         out["id"] = item["id"][:40]
     if kind == "text":
+        if item.get("mode") == "insert":
+            raise ValueError("only a picture or a video can be inserted")
         text = item.get("text")
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
             raise ValueError(f"overlay text must be 1 to {MAX_TEXT} characters")
@@ -78,6 +80,14 @@ def _overlay(item) -> dict:
         if kind == "video" and "src_in" in item:
             out["src_in"] = _number(item["src_in"], "b-roll start", 0, 86400)
     return out
+
+
+def _check_inserts(overlays: list[dict]) -> None:
+    """Inserts pause the main video one after another: two that claim the same stretch of it would need to play at once."""
+    spans = sorted((o["at"]["t"], o["at"]["t"] + o["duration"]) for o in overlays if o.get("mode") == "insert")
+    for (a0, a1), (b0, _b1) in zip(spans, spans[1:]):
+        if b0 < a1:
+            raise ValueError(f"two inserts overlap around {b0:.1f} s: move one so it starts after the other ends")
 
 
 def clip_edl(wd: Path, h: Highlight, preset: str, language: str | None, brand: Path | None) -> dict:
@@ -256,6 +266,7 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
             if not isinstance(items, list) or len(items) > MAX_OVERLAYS:
                 raise ValueError(f"overlays items must be a list of at most {MAX_OVERLAYS}")
             e["overlays"] = [_overlay(o) for o in items]
+            _check_inserts(e["overlays"])
     elif section == "output":
         bad = set(patch) - {"aspect"}
         if bad:
