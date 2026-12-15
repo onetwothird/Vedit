@@ -83,8 +83,14 @@ def _overlay(item) -> dict:
 def clip_edl(wd: Path, h: Highlight, preset: str, language: str | None, brand: Path | None) -> dict:
     """An edl for one highlight: make_edl with the preset's settings, kept inside the highlight's range."""
     wd = Path(wd)
-    edl, _ = make_edl(wd, "main", None, brand=brand, **make_edl_kwargs(preset))
-    if (wd / "transcript.main.json").exists():
+    activity = h.get("mode") in ("game", "event")  # a game or event clip keeps all its footage, speech or not
+    edl, _ = make_edl(wd, "main", "silence" if activity else None, brand=brand, **make_edl_kwargs(preset))
+    if activity:
+        clip = {"src": "main", "in": round(float(h["start"]), 3), "out": round(float(h["end"]), 3)}
+        if edl["output"].get("aspect") in ("9:16", "1:1", "4:5"):
+            clip["crop_x"] = "auto"
+        edl["clips"] = [clip]
+    elif (wd / "transcript.main.json").exists():
         edl["clips"] = _clamp_words(edl["clips"], h["w0"], h["w1"])
     else:
         edl["clips"] = _clamp_time(edl["clips"], h["start"], h["end"])
