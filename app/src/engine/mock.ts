@@ -751,6 +751,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
     },
     async analyze(pid, body?: AnalyzeBody) {
       const p = project(pid); // the AI key in the body is deliberately never read or stored
+      if (body?.category) p.category = body.category;
       const whole = p.type !== "clip";
       const stages: [string, number][] = whole
         ? [["proxy", 0.15], ["analyze", 0.85]]
@@ -762,7 +763,9 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
         const had = p.clips.length;
         // test trigger: a source file name containing "silent" has no speech to find clips in
         if (!had && /silent/i.test(p.source)) {
-          job.result = { clips: 0, new: 0, reason: "no_speech" };
+          // test trigger: a "silent" file named "game" looks like gameplay until Game highlights is chosen
+          const game = /game/i.test(p.source) && p.category !== "game";
+          job.result = { clips: 0, new: 0, reason: "no_speech", suggestion: game ? "game" : null };
           return;
         }
         if (whole) {
