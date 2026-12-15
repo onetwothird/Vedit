@@ -723,3 +723,8 @@ html.theme-fade, html.theme-fade * { transition: background-color .3s ease, bord
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-control); font-size: 13px; color: var(--ink);
 }
+
+/* an insert playing over the paused main video */
+.pv-insert { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: #000; }
+.pv-insert img, .pv-insert video { width: 100%; height: 100%; object-fit: contain; }
+.pv-insert-missing { color: #fff; font-size: 12px; opacity: .7; }

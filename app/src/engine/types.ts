@@ -164,7 +164,7 @@ export interface Edl {
 export type Overlay =
   | { id?: string; type: "text"; at: { src: string; t: number }; duration: number; text: string; position: "top" | "center" | "bottom"; size?: number }
   | {
-      id?: string; type: "image" | "video"; at: { src: string; t: number }; duration: number; path: string; mode: "full" | "pip";
+      id?: string; type: "image" | "video"; at: { src: string; t: number }; duration: number; path: string; mode: "full" | "pip" | "insert";
       position?: "top-right" | "top-left" | "bottom-left" | "bottom-right" | "center"; src_in?: number;
     };
 

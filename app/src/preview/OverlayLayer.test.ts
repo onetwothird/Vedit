@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Overlay } from "../engine/types";
-import { activeOverlays, brollOpacity, overlayStart } from "./OverlayLayer";
+import { activeOverlays, brollOpacity, dueInsert, insertsOf, overlayStart } from "./OverlayLayer";
 import { previewColor } from "./Player";
 
 const text = (id: string, t: number, duration = 2): Overlay => ({ id, type: "text", at: { src: "main", t }, duration, text: id, position: "top" });
@@ -49,5 +49,28 @@ describe("matching the export", () => {
   it("reads the colour settings the export uses, with no filter at the defaults", () => {
     expect(previewColor(undefined)).toMatchObject({ filter: false, vignette: false });
     expect(previewColor({ saturation: 0, vignette: true })).toMatchObject({ filter: true, saturation: 0, contrast: 1, brightness: 0, vignette: true });
+  });
+});
+
+const ins = (id: string, t: number, duration = 2): Overlay => ({ id, type: "video", at: { src: "main", t }, duration, path: `${id}.mp4`, mode: "insert" });
+
+describe("inserts", () => {
+  it("are not drawn over the main video: they replace it while they play", () => {
+    expect(activeOverlays([ins("i", 11)], RANGES, 1.5)).toEqual([]);
+  });
+  it("insertsOf lists them in output order with where each pauses the main video", () => {
+    const list = insertsOf([ins("b", 21), text("t", 11), ins("a", 11), img("pic", 12)], RANGES);
+    expect(list.map((x) => [x.o.id, x.at])).toEqual([["a", 1], ["b", 5]]);
+  });
+  it("one whose moment was cut waits for the next kept moment, like the export", () => {
+    expect(insertsOf([ins("gap", 16)], RANGES).map((x) => x.at)).toEqual([4]);
+  });
+  it("dueInsert is the first one the playhead just reached that has not played yet", () => {
+    const list = insertsOf([ins("a", 11), ins("b", 21)], RANGES);
+    expect(dueInsert(list, new Set(), 0.5)).toBeNull();
+    expect(dueInsert(list, new Set(), 1.02)?.o.id).toBe("a");
+    expect(dueInsert(list, new Set(["a"]), 1.1)).toBeNull();
+    expect(dueInsert(list, new Set(), 3)).toBeNull(); // seeked past it: it does not fire late
+    expect(dueInsert(list, new Set(["a"]), 5.1)?.o.id).toBe("b");
   });
 });

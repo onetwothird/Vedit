@@ -67,3 +67,18 @@ test("a relative folder and an empty one are explained", async ({ page }) => {
   await folder.press("Enter");
   await expect(tool.getByText("That folder has no photos or videos.")).toBeVisible();
 });
+
+test("a new b-roll defaults to a small window, with Cover and Insert one click away", async ({ page }) => {
+  const tool = await openBroll(page);
+  await tool.getByRole("textbox", { name: "Folder of photos and videos" }).fill("C:/Users/me/Pictures/B-roll");
+  await tool.getByRole("button", { name: "Suggest b-roll" }).click();
+  await tool.getByRole("button", { name: "Add first-gig.jpg" }).click();
+  await tool.locator(".ly-item").first().click();
+  await expect(tool.getByRole("radio", { name: "Small window" })).toBeChecked();
+  await expect(tool.getByText("Insert pauses the main video", { exact: false })).toBeVisible();
+  await tool.getByRole("radio", { name: "Insert" }).check({ force: true });
+  await expect(tool.getByRole("radio", { name: "Insert" })).toBeChecked();
+  await expect(tool.getByRole("radio", { name: "Top right" })).toHaveCount(0); // no corner for an insert
+  await tool.getByRole("radio", { name: "Cover" }).check({ force: true });
+  await expect(tool.getByRole("radio", { name: "Cover" })).toBeChecked();
+});

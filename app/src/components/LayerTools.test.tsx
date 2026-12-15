@@ -82,6 +82,14 @@ describe("B-roll tool", () => {
     expect(radio("Cover").checked).toBe(true); // b1 is stored as a full-screen layer: its choice is kept
   });
 
+  it("offers Insert, which pauses the main video, and drops the corner choice", () => {
+    const p = props({ layer: "b1" });
+    act(() => root.render(<BrollTool {...p} />));
+    expect([...host.querySelectorAll(".seg-opt span")].map((e) => e.textContent)).toContain("Insert");
+    act(() => radio("Insert").click());
+    expect((p.onOverlays as ReturnType<typeof vi.fn>).mock.calls[0][0][1]).toMatchObject({ id: "b1", mode: "insert" });
+  });
+
   it("switching to Cover keeps the layer's time and file", () => {
     const o = { id: "b1", type: "image", at: { src: "main", t: 3 }, duration: 1, path: "C:/clips/shot.png", mode: "pip", position: "top-right" } as Overlay;
     const p = props({ layer: "b1", overlays: [o] });
