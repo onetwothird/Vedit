@@ -4,6 +4,8 @@ export type Language = "en" | "tl" | "taglish";
 export type Platform = "reels" | "shorts" | "tiktok" | "youtube";
 /** clip: many highlights from a long video. vlog / reel: the whole video as one edit. */
 export type ProjectType = "clip" | "vlog" | "reel";
+/** What the person is making (the home menu): decides how highlights are found and how the video is cut. */
+export type Category = "talk" | "game" | "tutorial" | "webinar" | "event";
 export type Aspect = "9:16" | "1:1" | "4:5" | "16:9";
 
 /** Thrown by every engine method. status 0 means the request never got an answer (code "network"). */
@@ -111,6 +113,8 @@ export interface Job {
 export interface Project {
   id: string;
   type: ProjectType;
+  /** Missing on a project from an older engine: read it as "talk". */
+  category?: Category;
   source: string;
   language: Language;
   platform: Platform;
@@ -232,6 +236,8 @@ export interface NewProjectBody {
   platform: Platform;
   /** Defaults to "clip". */
   type?: ProjectType;
+  /** The home-menu choice. Left out, a new project is "talk" and an existing one keeps its category. */
+  category?: Category;
 }
 
 export interface AnalyzeBody {

@@ -103,3 +103,28 @@ describe("Import", () => {
     expect(JSON.parse(out.split("|")[1])).toEqual({ analyze: result });
   });
 });
+
+
+describe("Import with a category", () => {
+  async function startWith(path: string) {
+    const { engine } = await import("../engine/client");
+    vi.mocked(engine.createProject).mockReset().mockRejectedValue(new Error("stop here"));
+    await mount(path);
+    await act(async () => fake.drop!.onDrop(["C:/v/clip.mp4"]));
+    const start = [...host.querySelectorAll("button")].find((b) => /^start$/i.test(b.textContent?.trim() ?? ""))!;
+    await act(async () => start.click());
+    return vi.mocked(engine.createProject).mock.calls[0]?.[0];
+  }
+
+  it("a game project is a clip project with the game category", async () => {
+    expect(await startWith("/p/new/import?category=game")).toMatchObject({ type: "clip", category: "game", platform: "reels" });
+  });
+  it("a tutorial is a vlog on youtube", async () => {
+    expect(await startWith("/p/new/import?category=tutorial")).toMatchObject({ type: "vlog", category: "tutorial", platform: "youtube" });
+  });
+  it("an older link without a category sends none, so an existing project keeps its own", async () => {
+    const body = await startWith("/p/new/import?type=vlog");
+    expect(body).toMatchObject({ type: "vlog" });
+    expect(body).not.toHaveProperty("category");
+  });
+});

@@ -1,4 +1,4 @@
-import type { Aspect, Platform, Project, ProjectType } from "../engine/types";
+import type { Aspect, Category, Platform, Project, ProjectType } from "../engine/types";
 
 /* Project types. A clip project finds many highlights in a long video (Import, Pick clips, Edit, Export). A vlog
    or Quick Reel project edits the whole video as one clip (Import, Edit, Export): the engine names that clip h01. */
@@ -6,6 +6,17 @@ import type { Aspect, Platform, Project, ProjectType } from "../engine/types";
 export const WHOLE_HID = "h01";
 
 export const isWhole = (type: ProjectType | undefined): boolean => type === "vlog" || type === "reel";
+
+export const CATEGORIES: readonly Category[] = ["talk", "game", "tutorial", "webinar", "event"];
+
+export function parseCategory(v: string | null | undefined): Category {
+  return CATEGORIES.find((c) => c === v) ?? "talk";
+}
+
+/** A tutorial edits the whole video; every other category finds clips in it. */
+export function typeForCategory(c: Category): ProjectType {
+  return c === "tutorial" ? "vlog" : "clip";
+}
 
 export function parseType(v: string | null | undefined): ProjectType {
   return v === "vlog" || v === "reel" ? v : "clip";
