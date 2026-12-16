@@ -312,3 +312,12 @@ def test_framing_can_move_the_picture_up_and_down_and_zoom_in_further():
 def test_a_restored_piece_takes_the_vertical_position_too():
     e = {"clips": [{"src": "main", "words": [0, 4], "crop_y": 0.2}, {"src": "main", "words": [10, 20], "crop_y": 0.2}]}
     assert restore_words(cut_words(e, 5, 9), 5, 9)["clips"][0].get("crop_y") == 0.2
+
+
+def test_word_ops_refuse_a_clip_cut_by_time():
+    """A game or event clip is cut by time: a word restore must not append a stray words segment to it."""
+    e = {"clips": [{"src": "main", "in": 5.3, "out": 20.3}]}
+    with pytest.raises(ValueError):
+        restore_words(e, 0, 0)
+    assert cut_words(e, 0, 0) == e  # nothing to cut: unchanged
+    assert trim(e, 0, 0) == e
