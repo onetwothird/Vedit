@@ -1177,3 +1177,34 @@ def test_analyze_rejects_a_category_that_does_not_fit_the_project(client, auth, 
 def test_the_analysis_result_carries_a_suggestion_or_null(analyzed_project, client, auth):
     job = client.get(f"/jobs/{analyzed_project['job']}", headers=auth).json()
     assert "suggestion" in job["result"] and job["result"]["suggestion"] in (None, "game", "event", "talk")
+
+
+@pytest.mark.parametrize("end_state", ["cancelled", "failed"])
+def test_unfinished_render_leaves_no_partial_files(client, auth, app, fake_queue, analyzed_project, tmp_path, end_state):
+    pid, h = analyzed_project["id"], analyzed_project["highlights"][0]
+    job = client.post(f"/projects/{pid}/export", headers=auth,
+                      json={"clips": [h["id"]], "formats": ["9:16", "1:1"], "out_dir": str(tmp_path)}).json()
+    first = tmp_path / output_name(1, h["title"], "9:16")
+    first.write_bytes(b"done")  # render 1/2 finished
+    first.with_suffix(".srt").write_text("1", encoding="utf-8")
+    fake_queue.emit(job["id"], state="running", stage="render 2/2")
+    second = tmp_path / output_name(1, h["title"], "1:1")
+    second.write_bytes(b"")  # render 2/2 had started: an empty video and its subtitles
+    second.with_suffix(".srt").write_text("1", encoding="utf-8")
+    fake_queue.emit(job["id"], state=end_state, error="boom" if end_state == "failed" else None)
+    app.state.engine.wait_idle()
+    assert first.is_file() and first.with_suffix(".srt").is_file()
+    assert not second.exists() and not second.with_suffix(".srt").exists()
+
+
+def test_cancel_before_a_render_starts_keeps_the_earlier_export_of_that_name(client, auth, app, fake_queue,
+                                                                            analyzed_project, tmp_path):
+    pid, h = analyzed_project["id"], analyzed_project["highlights"][0]
+    job = client.post(f"/projects/{pid}/export", headers=auth,
+                      json={"clips": [h["id"]], "out_dir": str(tmp_path)}).json()
+    older = tmp_path / output_name(1, h["title"], "9:16")
+    older.write_bytes(b"older export")
+    os.utime(older, (1, 1))  # written long before this job: the render never got to overwrite it
+    fake_queue.emit(job["id"], state="cancelled")
+    app.state.engine.wait_idle()
+    assert older.read_bytes() == b"older export"

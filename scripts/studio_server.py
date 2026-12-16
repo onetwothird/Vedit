@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -800,6 +801,17 @@ class Engine:
             thumb_ran = job.state == "done" or (job.state == "failed" and e is finished[-1] and job.stage.startswith("thumb "))
             if e.get("thumb") and thumb_ran and not out.with_suffix(".jpg").is_file():
                 warnings.append({"hid": e["hid"], "aspect": e["aspect"], "kind": "thumbnail"})
+        if job.state in ("failed", "cancelled") and plan and not (job.stage.startswith("thumb ") or job.stage == "publish"):
+            # the render that was cut short left a video that will not play and its subtitles: remove what this job wrote
+            # (an older export of the same name, from before the job, stays)
+            e = plan[at]
+            for extra in (".mp4", ".srt"):
+                f = Path(e["path"]).with_suffix(extra)
+                try:
+                    if f.is_file() and f.stat().st_mtime >= e.get("t0", float("inf")) - 0.01:
+                        f.unlink()
+                except OSError:
+                    pass
         for e in plan:
             Path(e["tmp"]).unlink(missing_ok=True)
         result = {"renders": _public_renders(plan), "files": files}
@@ -920,7 +932,7 @@ def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=No
             # its own stage, and the script never fails the job
             steps.append((f"thumb {k}/{n}", py_cmd("thumb_frame.py", str(path), str(path.with_suffix(".jpg"))), share * 0.1))
         renders.append({"stage": stage, "hid": hid, "aspect": aspect, "path": str(path), "tmp": str(tmp),
-                        "thumb": body.thumbnail})
+                        "thumb": body.thumbnail, "t0": time.time()})
     return steps, renders
 
 

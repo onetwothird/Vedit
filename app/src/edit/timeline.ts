@@ -109,6 +109,7 @@ export function restoreWords(edl: Edl, w0: number, w1: number): Edl {
   const e = copy(edl);
   const clips = e.clips;
   const words = clips.map((c, i) => [i, c] as const).filter(([, c]) => c.words);
+  if (clips.length && !words.length) throw new Error("this clip is cut by time, not by words"); // a game or event clip
   const src = words.length ? words[0][1].src ?? "main" : "main";
   const same = words.filter(([, c]) => (c.src ?? "main") === src);
   const touching = same.filter(([, c]) => c.words![1] + 1 >= w0 && c.words![0] - 1 <= w1);

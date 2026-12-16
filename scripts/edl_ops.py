@@ -175,6 +175,8 @@ def restore_words(edl: dict, w0: int, w1: int) -> dict:
     e = deepcopy(edl)
     clips = e["clips"]
     words = [(i, c) for i, c in enumerate(clips) if "words" in c]
+    if clips and not words:  # cut by time (a game or event clip): there are no words to put back
+        raise ValueError("this clip is cut by time, not by words")
     src = words[0][1].get("src", "main") if words else "main"
     same = [(i, c) for i, c in words if c.get("src", "main") == src]
     touching = [(i, c) for i, c in same if c["words"][1] + 1 >= w0 and c["words"][0] - 1 <= w1]

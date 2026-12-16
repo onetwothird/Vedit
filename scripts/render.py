@@ -466,7 +466,7 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
            "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", *q, "-pix_fmt", "yuv420p",
            "-r", str(tl.out["fps"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
            "-t", f"{D:.3f}", str(out)]
-    (wd / ".render_cache" / "last_final_cmd.txt").write_text(" ".join(cmd))
+    (wd / ".render_cache" / "last_final_cmd.txt").write_text(" ".join(cmd), encoding="utf-8")
     r = subprocess.run(cmd, cwd=wd, stderr=subprocess.PIPE, text=True)
     if r.returncode != 0:
         print("\n".join(r.stderr.splitlines()[-20:]), file=sys.stderr)
