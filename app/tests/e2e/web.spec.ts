@@ -139,6 +139,39 @@ test.describe("export", () => {
     await expect(page.getByText("Showing files in a folder works in the installed app.")).toHaveCount(0);
   });
 
+  const THREE = ["Nobody tells you this when you start", "The ₱500 mistake on my first gig", "Why I almost quit after a year"];
+  async function startThree(page: Page) {
+    await page.goto("/#/p/mock-1/export");
+    const boxes = page.getByRole("list").filter({ has: page.getByRole("checkbox") }).first().getByRole("checkbox");
+    for (const box of await boxes.all()) {
+      const name = (await box.evaluate((el) => el.closest("label")?.textContent ?? "")).trim();
+      await box.setChecked(THREE.includes(name), { force: true });
+    }
+    await page.getByRole("button", { name: "Export 3 clips" }).click();
+  }
+
+  test("three clips export within the two-job limit: the third waits for a slot", async ({ page }) => {
+    await startThree(page);
+    await expect(page.getByRole("heading", { name: "Exporting 0 of 3" })).toBeVisible();
+    await expect(page.getByText("Clips are sent a few at a time.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "3 clips exported" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Download 03 Why I almost quit after a year.mp4" })).toBeVisible();
+  });
+
+  test("leaving Export keeps sending the waiting clips, and the files are there on return", async ({ page }) => {
+    await startThree(page);
+    await page.evaluate(() => { location.hash = "#/settings"; });
+    await expect(page.getByRole("heading", { name: "Settings", exact: true }).first()).toBeVisible();
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => { location.hash = "#/p/mock-1/export"; });
+    await expect(page.getByRole("heading", { name: "3 clips exported" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Change options" }).click();
+    const finished = page.getByRole("region", { name: "Finished exports" });
+    await expect(finished).toContainText("7 days");
+    await expect(finished.getByRole("link", { name: "Download 03 Why I almost quit after a year.mp4" })).toBeVisible();
+  });
+
   test("a link older than a day is re-issued before it is followed", async ({ page }) => {
     const hits: string[] = [];
     await page.route("**/__mock-r2/exports/**", (route) => {

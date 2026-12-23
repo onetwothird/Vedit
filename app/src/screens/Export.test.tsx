@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Job, Project } from "../engine/types";
+import { EngineError, type Job, type Project } from "../engine/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,7 +16,7 @@ const exportJob = (id: string, state: Job["state"]): Job => ({
   id, project_id: "p1", kind: "export", state, stage: "render 1/1", pct: 0, message: "", error: null, result: null,
 });
 
-const fake = vi.hoisted(() => ({ getProject: vi.fn(), activeJobs: vi.fn(), cancelJob: vi.fn(), exportClips: vi.fn(), getJob: vi.fn() }));
+const fake = vi.hoisted(() => ({ getProject: vi.fn(), activeJobs: vi.fn(), cancelJob: vi.fn(), exportClips: vi.fn(), getJob: vi.fn(), projectExports: vi.fn() }));
 vi.mock("../engine/client", () => ({
   engine: fake, isTauri: () => false, isMock: () => true, fetchEngineInfo: vi.fn(), onJobResult: () => () => undefined,
 }));
@@ -33,6 +33,8 @@ beforeEach(async () => {
   Object.values(fake).forEach((f) => f.mockReset());
   fake.getProject.mockResolvedValue(project);
   fake.cancelJob.mockResolvedValue({});
+  fake.activeJobs.mockResolvedValue([]);
+  fake.projectExports.mockResolvedValue([]);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -90,5 +92,66 @@ describe("Export after a reload", () => {
     await act(async () => { button(/Cancel export/).click(); });
     await flush();
     expect(fake.cancelJob.mock.calls.map((c) => c[0]).sort()).toEqual(["c", "late"]);
+  });
+});
+
+describe("Export actions", () => {
+  it("shows the server's own reason when an export is refused", async () => {
+    fake.exportClips.mockRejectedValue(new EngineError(400, "bad_request", "You have 0 min left this month"));
+    await act(async () => { button(/^Export 1 clip$/).click(); });
+    await flush();
+    expect(host.querySelector("[role=alert]")?.textContent).toBe("You have 0 min left this month");
+    expect(host.textContent).toContain("0 exported, 1 failed");
+  });
+
+  it("a press on Cancel that lands after the last clip finished keeps the results on screen", async () => {
+    fake.exportClips.mockResolvedValue(exportJob("only", "running"));
+    await act(async () => { button(/^Export 1 clip$/).click(); });
+    await flush();
+    const cancel = button(/^Cancel export$/);
+    await act(async () => { jobStore.upsert({ ...exportJob("only", "done"), result: { renders: [], files: [] } }); });
+    await act(async () => { cancel.click(); }); // the button the person was pressing
+    await flush();
+    expect(host.textContent).toContain("1 clip exported");
+  });
+});
+
+describe("Finished exports on the website", () => {
+  const file = (sig: number) => ({ name: "01 Clip one.mp4", url: `https://files.test/01.mp4?sig=${sig}` });
+  const open = async () => {
+    vi.stubEnv("VITE_FLAVOR", "web");
+    act(() => root.unmount());
+    root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/p/p1/export"]}>
+          <Routes><Route path="/p/:id/export" element={<Export />} /></Routes>
+        </MemoryRouter>,
+      );
+    });
+    await flush();
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("lists what is still stored when Export is opened again, and reads it afresh when a job ends", async () => {
+    fake.projectExports.mockResolvedValueOnce([file(1)]).mockResolvedValue([file(2)]);
+    fake.activeJobs.mockResolvedValue([exportJob("old", "running")]);
+    await open();
+    const link = () => host.querySelector<HTMLAnchorElement>("a[download]")!;
+    expect(host.textContent).toContain("Finished exports");
+    expect(host.textContent).toContain("7 days");
+    expect(link().href).toContain("sig=1");
+    await act(async () => { jobStore.upsert(exportJob("old", "done")); });
+    await flush();
+    expect(link().href).toContain("sig=2");
+  });
+
+  it("says so when the list cannot be read, and Try again reads it", async () => {
+    fake.projectExports.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([file(1)]);
+    await open();
+    expect(host.textContent).toContain("Could not load your finished exports.");
+    await act(async () => { button(/^Try again$/).click(); });
+    await flush();
+    expect(host.querySelector("a[download]")).not.toBeNull();
   });
 });

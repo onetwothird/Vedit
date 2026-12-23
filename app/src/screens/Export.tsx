@@ -12,6 +12,7 @@ import { t } from "../i18n/t";
 import { frameSize, parseAspect, RESOLUTIONS, type Resolution } from "../lib/frame";
 import { defaultFormat, isWhole } from "../lib/projectKind";
 import { sortClips } from "../lib/clips";
+import { CLOUD_ACTIVE_JOBS, clearExports, dropWaiting, retryExport, rowState, startExports, useExportQueue, type ExportRow } from "../lib/exportQueue";
 import { baseName, pickFolderNative, showInFolder } from "../lib/native";
 import { defaultOutputFolder } from "../lib/outputFolder";
 import { getSettings } from "../lib/prefs";
@@ -43,15 +44,6 @@ const FORMATS: { value: Aspect; label: string }[] = [
 const plural = (key: string, n: number, vars: Record<string, string | number> = {}) =>
   t(`${key}.${n === 1 ? "one" : "other"}`, { n, ...vars });
 
-/** One export job per clip: its own progress, its own failure, its own retry. */
-interface Row {
-  hid: string;
-  title: string;
-  number: number; // the "NN" of its file name, kept on a retry
-  jobId?: string;
-  startError?: boolean;
-}
-
 function Check({ checked, onChange, children }: { checked: boolean; onChange(v: boolean): void; children: ReactNode }) {
   return (
     <label className="opt">
@@ -68,22 +60,94 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange(v: 
   );
 }
 
-function QueueRow({ row, pid, desktop, busy, onRetry }: { row: Row; pid: string; desktop: boolean; busy: boolean; onRetry(row: Row): void }) {
+/** The website: finished files as Download links. A link about to expire is replaced by a fresh one before it is followed. */
+function DownloadList({ pid, links: given, since }: { pid: string; links: ExportLink[]; since: number }) {
+  const nameId = useId();
+  const [fresh, setFresh] = useState<{ links: ExportLink[]; at: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const current = fresh && fresh.at > since ? fresh : { links: [], at: since };
+
+  async function follow(e: React.MouseEvent<HTMLAnchorElement>, link: ExportLink) {
+    setFailed(false);
+    if (Date.now() - current.at < LINK_STALE_MS) return; // still good: the browser follows it
+    e.preventDefault();
+    try {
+      const again = await engine.projectExports(pid);
+      const next = again.find((l) => l.name === link.name);
+      if (!next) throw new Error("gone");
+      setFresh({ links: again, at: Date.now() });
+      const a = document.createElement("a"); // follow the new link for the person
+      a.href = next.url;
+      a.download = next.name;
+      a.click();
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  return (
+    <>
+      <ul className="q-files">
+        {given.map((g) => current.links.find((l) => l.name === g.name) ?? g).map((link, i) => (
+          <li key={link.name} className="q-file">
+            <span className="q-name mono" id={`${nameId}-${i}`} title={link.name}>{link.name}</span>
+            <a className="secondary inline" href={link.url} download={link.name} aria-label={t("export.download.label", { name: link.name })} onClick={(e) => void follow(e, link)}>
+              {t("export.download")}
+            </a>
+          </li>
+        ))}
+      </ul>
+      {failed && <p className="error" role="alert">{t("export.download.error")}</p>}
+    </>
+  );
+}
+
+/** The website: everything exported from this project that is still stored, so leaving Export never loses a file. */
+function FinishedExports({ pid, version }: { pid: string; version: number }) {
+  const [found, setFound] = useState<{ links: ExportLink[]; at: number } | "error" | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    engine.projectExports(pid).then(
+      (links) => live && setFound({ links, at: Date.now() }),
+      () => live && setFound((old) => (old && old !== "error" ? old : "error")),
+    );
+    return () => {
+      live = false;
+    };
+  }, [pid, version, again]);
+
+  if (!found || (found !== "error" && !found.links.length)) return null;
+  return (
+    <section className="set-sec" aria-labelledby="ex-finished">
+      <h2 id="ex-finished">{t("export.finished")}</h2>
+      {found === "error" ? (
+        <div className="q-fail">
+          <p className="error" role="alert">{t("export.finished.error")}</p>
+          <button type="button" className="secondary" onClick={() => setAgain((n) => n + 1)}>{t("export.row.retry")}</button>
+        </div>
+      ) : (
+        <>
+          <p className="set-note">{t("export.finished.note")}</p>
+          <DownloadList pid={pid} links={found.links} since={found.at} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function QueueRow({ row, pid, desktop }: { row: ExportRow; pid: string; desktop: boolean }) {
   const job = useJob(row.jobId);
   const nameId = useId();
   const web = isWeb();
   const [showError, setShowError] = useState(false);
-  // the website: links to the finished files, replaced by fresh ones once they are about to expire
-  const [fresh, setFresh] = useState<ExportLink[] | null>(null);
-  const [linkError, setLinkError] = useState(false);
-  const issued = useRef(Date.now());
-  const state = row.startError ? "failed" : job?.state ?? "queued";
+  const state = rowState(row, job);
   const pct = Math.round(job?.pct ?? 0);
   const result = job?.result as ExportResult | null | undefined;
   const files = (result?.renders ?? []).map((r) => r.path);
-  const issuedLinks = (result?.files ?? []).filter((f): f is ExportLink => typeof f === "object");
-  const links = issuedLinks.map((l) => fresh?.find((f) => f.name === l.name) ?? l);
+  const links = (result?.files ?? []).filter((f): f is ExportLink => typeof f === "object");
   const warnedThumb = !!result?.warnings?.some((w) => w.kind === "thumbnail");
+  const why = row.error !== undefined ? row.error || t("export.error.start") : job?.error || t("export.row.failed");
 
   async function show(path: string) {
     setShowError(false);
@@ -91,25 +155,6 @@ function QueueRow({ row, pid, desktop, busy, onRetry }: { row: Row; pid: string;
       await showInFolder(path);
     } catch {
       setShowError(true);
-    }
-  }
-
-  async function follow(e: React.MouseEvent<HTMLAnchorElement>, link: ExportLink) {
-    setLinkError(false);
-    if (Date.now() - issued.current < LINK_STALE_MS) return; // still good: the browser follows it
-    e.preventDefault();
-    try {
-      const again = await engine.projectExports(pid);
-      const next = again.find((l) => l.name === link.name);
-      if (!next) throw new Error("gone");
-      issued.current = Date.now();
-      setFresh(again);
-      const a = document.createElement("a"); // follow the new link for the person
-      a.href = next.url;
-      a.download = next.name;
-      a.click();
-    } catch {
-      setLinkError(true);
     }
   }
 
@@ -126,19 +171,7 @@ function QueueRow({ row, pid, desktop, busy, onRetry }: { row: Row; pid: string;
           <i style={{ width: `${pct}%` }} />
         </div>
       )}
-      {state === "done" && web && (
-        <ul className="q-files">
-          {links.map((link, i) => (
-            <li key={link.name} className="q-file">
-              <span className="q-name mono" id={`${nameId}-${i}`} title={link.name}>{link.name}</span>
-              <a className="secondary inline" href={link.url} download={link.name} aria-label={t("export.download.label", { name: link.name })} onClick={(e) => void follow(e, link)}>
-                {t("export.download")}
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-      {state === "done" && web && linkError && <p className="error" role="alert">{t("export.download.error")}</p>}
+      {state === "done" && web && <DownloadList pid={pid} links={links} since={row.sentAt} />}
       {state === "done" && !web && (
         <ul className="q-files">
           {files.map((path, i) => (
@@ -155,8 +188,8 @@ function QueueRow({ row, pid, desktop, busy, onRetry }: { row: Row; pid: string;
       {state === "done" && showError && <p className="error" role="alert">{t("export.row.show.error")}</p>}
       {(state === "failed" || state === "cancelled") && (
         <div className="q-fail">
-          {state === "failed" && <p className="error" role="alert">{(!row.startError && job?.error) || t(row.startError ? "export.error.start" : "export.row.failed")}</p>}
-          <button type="button" className="secondary" disabled={busy} onClick={() => onRetry(row)}>{t("export.row.retry")}</button>
+          {state === "failed" && <p className="error" role="alert">{why}</p>}
+          <button type="button" className="secondary" disabled={row.sending} onClick={() => retryExport(pid, row.hid)}>{t("export.row.retry")}</button>
         </div>
       )}
     </li>
@@ -181,20 +214,20 @@ export default function Export() {
   const [srt, setSrt] = useState(true);
   const [thumb, setThumb] = useState(true);
   const [override, setOverride] = useState<string | null>(null); // "Change folder": this export only
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const rows = useExportQueue((q) => (id ? q.queues[id] : undefined)) ?? null;
   const [starting, setStarting] = useState(false);
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set()); // rows whose retry is being submitted
   const jobs = useJobs();
   const live = useRef(true);
-  const cancelled = useRef(false);
-  const retrying = useRef(new Set<string>());
 
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
+      // the desktop engine already has the clips and shows them as a running export; on the website the queue has to
+      // go on sending them, so it is kept and found again when the person comes back
+      if (id && !web) clearExports(id);
     };
-  }, []);
+  }, [id, web]);
 
   useEffect(() => {
     if (!id) return;
@@ -221,6 +254,8 @@ export default function Export() {
   const own = new Set((rows ?? []).map((r) => r.jobId));
   const oldJobs = [...jobs.values()].filter((j) => j.project_id === id && j.kind === "export" && ACTIVE.includes(j.state) && !own.has(j.id));
   const blocked = oldJobs.length > 0;
+  // the finished files are read again whenever an export of this project has ended
+  const ended = [...jobs.values()].filter((j) => j.project_id === id && j.kind === "export" && !ACTIVE.includes(j.state)).length;
 
   const kept: ProjectClip[] = sortClips(project?.clips.filter((c) => c.kept) ?? [], "order");
   const chosen = kept.filter((c) => !off.has(c.highlight.id));
@@ -230,68 +265,38 @@ export default function Export() {
   const shownFolder = web ? "" : sendFolder || (project ? defaultOutputFolder(project.source) : "");
   const bar = { fileName: project ? baseName(project.source) : undefined, step: 4 as const, whole: isWhole(project?.type), project: id };
 
-  function bodyFor(row: Row): ExportBody {
+  function bodyFor(clip: ProjectClip, number: number): ExportBody {
     return {
-      clips: [row.hid],
+      clips: [clip.highlight.id],
       formats: [...FORMATS.map((f) => f.value).filter((f) => formats.has(f)),
         ...(customOn && customOk && !FORMATS.some((f) => f.value === customShape) ? [customShape as Aspect] : [])],
       quality,
       ...(resolution !== "auto" ? { resolution } : {}),
       srt,
       thumbnail: thumb,
-      first_number: row.number,
+      first_number: number,
       ...(sendFolder ? { out_dir: sendFolder } : {}),
     };
-  }
-
-  async function launch(row: Row): Promise<Row> {
-    if (!id) return row;
-    try {
-      const job = await engine.exportClips(id, bodyFor(row));
-      return { ...row, jobId: job.id, startError: false };
-    } catch {
-      return { ...row, jobId: undefined, startError: true };
-    }
   }
 
   async function start() {
     if (!id || starting || blocked || !chosen.length || !(formats.size || (customOn && customOk))) return;
     setStarting(true);
-    if ((await seedActive(id)).length) { // jobs we had not heard of are running: wait for them instead
-      if (live.current) setStarting(false);
-      return;
-    }
-    cancelled.current = false;
-    setRows([]);
-    // the engine runs the jobs one after another, so every clip is queued at once
-    for (const [i, c] of chosen.entries()) {
-      if (!live.current || cancelled.current) break;
-      const row = await launch({ hid: c.highlight.id, title: c.highlight.title, number: i + 1 });
-      if (row.jobId && (cancelled.current || !live.current)) void engine.cancelJob(row.jobId).catch(() => undefined);
-      if (!live.current) return;
-      setRows((list) => (list ? [...list, row] : [row]));
-    }
-    if (live.current) setStarting(false);
-  }
-
-  async function retry(row: Row) {
-    if (retrying.current.has(row.hid)) return; // a double click must not start a second job for this clip
-    retrying.current.add(row.hid);
-    setBusy(new Set(retrying.current));
-    try {
-      const next = await launch(row);
-      if (live.current) setRows((list) => list && list.map((r) => (r.hid === row.hid ? next : r)));
-    } finally {
-      retrying.current.delete(row.hid);
-      if (live.current) setBusy(new Set(retrying.current));
-    }
+    const others = await seedActive(id); // jobs we had not heard of are running: wait for them instead
+    if (!live.current) return;
+    setStarting(false);
+    if (others.length) return;
+    startExports(id, chosen.map((c, i) => ({
+      hid: c.highlight.id, title: c.highlight.title, number: i + 1, body: bodyFor(c, i + 1),
+    })), web ? CLOUD_ACTIVE_JOBS : Infinity);
   }
 
   /** Stops the clips still waiting or rendering; the ones already finished stay. */
   async function cancel() {
-    cancelled.current = true;
+    if (!id) return;
+    dropWaiting(id);
     // ask the engine again: jobs this screen never heard of must be cancelled too, or they would still write the files
-    const fresh = id ? await seedActive(id) : [];
+    const fresh = await seedActive(id);
     const ids = new Set([...(rows ?? []).map((r) => r.jobId), ...oldJobs.map((j) => j.id), ...fresh.map((j) => j.id)]);
     await Promise.all([...ids].filter((j): j is string => !!j && (!jobs.get(j) || ACTIVE.includes(jobs.get(j)!.state))).map((j) => engine.cancelJob(j).catch(() => undefined)));
   }
@@ -328,15 +333,16 @@ export default function Export() {
         <h1 className="title">{t("export.title")}</h1>
         <p className="note-text" role="status">{t("export.none")}</p>
         <Link className="secondary inline" to={`/p/${project.id}/pick`}>{t("export.none.action")}</Link>
+        {web && <div className="settings"><FinishedExports pid={project.id} version={ended} /></div>}
       </Screen>
     );
   }
 
   if (rows) {
-    const states = rows.map((r) => (r.startError ? "failed" : jobs.get(r.jobId ?? "")?.state ?? "queued"));
+    const states = rows.map((r) => rowState(r, jobs.get(r.jobId ?? "")));
     const finished = states.filter((s) => s === "done").length;
     const bad = states.filter((s) => s === "failed" || s === "cancelled").length;
-    const over = !starting && finished + bad === rows.length;
+    const over = finished + bad === rows.length && !rows.some((r) => r.sending);
     const summary = !over
       ? t("export.summary.running", { done: finished + bad, n: rows.length })
       : bad
@@ -350,15 +356,18 @@ export default function Export() {
             <h2 aria-live="polite">{summary}</h2>
             {!web && <p className="set-note wrap-path" title={shownFolder}>{shownFolder}</p>}
             <ul className="q-list">
-              {rows.map((row) => <QueueRow key={row.hid} row={row} pid={project.id} desktop={desktop} busy={busy.has(row.hid)} onRetry={retry} />)}
+              {rows.map((row) => <QueueRow key={row.hid} row={row} pid={project.id} desktop={desktop} />)}
             </ul>
+            {web && rows.some((r) => r.waiting) && <p className="set-note">{t("export.queue.keep")}</p>}
             {web ? <p className="set-note">{t("export.download.note")}</p> : !desktop && <p className="set-note">{t("export.show.browser")}</p>}
           </section>
           <div className="row wrap">
+            {/* two buttons, never one that changes its meaning: a press on Cancel that lands as the last clip finishes
+                must not become "Change options", which would throw the results away */}
             {over ? (
-              <button type="button" className="secondary" onClick={() => setRows(null)}>{t("export.again")}</button>
+              <button key="again" type="button" className="secondary" onClick={() => clearExports(project.id)}>{t("export.again")}</button>
             ) : (
-              <button type="button" className="secondary" onClick={() => void cancel()}>{t("export.cancel")}</button>
+              <button key="cancel" type="button" className="secondary" onClick={() => void cancel()}>{t("export.cancel")}</button>
             )}
           </div>
         </div>
@@ -463,6 +472,8 @@ export default function Export() {
           </div>
           {!desktop && <p className="set-note">{t("export.folder.browser")}</p>}
         </section>}
+
+        {web && <FinishedExports pid={project.id} version={ended} />}
 
         {blocked && (
           <div className="set-sec" role="status">

@@ -297,7 +297,8 @@ export interface MockSyncHooks {
 export const MOCK_VIDEO_BYTES = 250 * 1024 ** 2;
 
 export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage, "getItem" | "setItem"> } = {}): MockEngine {
-  const tickMs = opts.tickMs ?? 120;
+  // test trigger: window.__veditMockTickMs slows every job down, for a test that has to act while one is running
+  const tickMs = (): number => (globalThis as { __veditMockTickMs?: number }).__veditMockTickMs ?? opts.tickMs ?? 120;
   // clip edits outlive a page reload, as the real engine's edit files do (the app's mock passes sessionStorage)
   const SAVED = "vedit.mock.edls";
   const saved = (): Record<string, Edl> => {
@@ -521,14 +522,25 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
       tick++;
       emit({ ...cur, state: "running", stage: name, pct: round((done + (share * tick) / TICKS) * 100), message: name });
       if (tick >= TICKS) { done += share; s++; tick = 0; }
-      timers.set(job.id, setTimeout(step, tickMs));
+      timers.set(job.id, setTimeout(step, tickMs()));
     };
-    timers.set(job.id, setTimeout(step, tickMs));
+    timers.set(job.id, setTimeout(step, tickMs()));
     return snapshot(job);
   }
 
   const newJob = (project_id: string, kind: Job["kind"]): Job =>
     ({ id: `job-${++seq}`, project_id, kind, state: "queued", stage: "", pct: 0, message: "", error: null, result: null });
+
+  /** The cloud's cap (scripts/cloud_projects.py check_cap): two jobs per account, where a running batch counts as one. */
+  function checkCap(): void {
+    if (!isWeb()) return;
+    const going = [...jobs.values()].filter((j) => j.state === "queued" || j.state === "running");
+    const busyBatches = [...batches.values()].filter((b) => b.items.some((it) => going.some((j) => j.project_id === it.project)));
+    const inBatch = new Set(busyBatches.flatMap((b) => b.items.map((it) => it.project)));
+    if (going.filter((j) => !inBatch.has(j.project_id)).length + busyBatches.length >= 2) {
+      throw new EngineError(409, "bad_request", "You already have 2 jobs running; wait for one to finish");
+    }
+  }
 
   const active = (): boolean => [...jobs.values()].some((j) => j.state === "queued" || j.state === "running");
 
@@ -580,8 +592,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
       auto.error = "no clips were found in this video";
       return;
     }
-    auto.job = "pending";
-    void api.exportClips(job.project_id, { ...auto.body, clips: kept }).then((j) => { auto.job = j.id; });
+    auto.job = queueExport(job.project_id, { ...auto.body, clips: kept }).id; // inside its batch's slot
   });
 
   function batchView(bid: string): Batch {
@@ -590,10 +601,83 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
     return snapshot({
       ...b, items: b.items.map((it) => {
         const auto = autoExport.get(it.project);
-        const job = !auto?.job || auto.job === "pending" ? null : auto.job;
+        const job = auto?.job ?? null;
         return { ...it, project: snapshot(project(it.project)), export: job, error: auto?.error ?? null };
       }),
     });
+  }
+
+  function queueAnalyze(pid: string, body?: AnalyzeBody): Job {
+    const p = project(pid); // the AI key in the body is deliberately never read or stored
+    if (body?.category) p.category = body.category;
+    const whole = p.type !== "clip";
+    const stages: [string, number][] = whole
+      ? [["proxy", 0.15], ["analyze", 0.85]]
+      : [["proxy", 0.1], ["analyze", 0.6], ["highlights", 0.15], ["framing", 0.15]];
+    // test trigger: a source file name containing "fail" makes the first analyze of that project fail halfway
+    const failing = /fail/i.test(p.source) && !failedOnce.has(pid);
+    if (failing) failedOnce.add(pid);
+    return run(newJob(pid, "analyze"), stages, (job) => {
+      const had = p.clips.length;
+      // test trigger: a source file name containing "silent" has no speech to find clips in
+      if (!had && /silent/i.test(p.source)) {
+        // test trigger: a "silent" file named "game" looks like gameplay until Game highlights is chosen
+        const game = /game/i.test(p.source) && p.category !== "game";
+        job.result = { clips: 0, new: 0, reason: "no_speech", suggestion: game ? "game" : null };
+        return;
+      }
+      if (whole) {
+        if (!had) p.clips = [wholeClip(pid, p.type as "vlog" | "reel", p.source)];
+        p.settings = { workdir: "C:/mock/work", proxy: p.source, filmstrip: "C:/mock/work/filmstrip.json" };
+        job.result = { clips: 1, new: had ? 0 : 1, reason: null };
+        return;
+      }
+      if (!had) {
+        p.clips = seedClips(pid);
+        p.settings = { workdir: "C:/mock/work", proxy: p.source, filmstrip: "C:/mock/work/filmstrip.json" };
+      } else if (body?.max_clips !== undefined && body.max_clips > had && had < ALL_CLIPS.length) {
+        // a larger max_clips finds six more; the existing clips and their edits stay
+        p.clips.push(...seedClips(pid, had, Math.min(had + 6, ALL_CLIPS.length)));
+      }
+      job.result = { clips: p.clips.length, new: p.clips.length - had, reason: null };
+    }, failing ? { afterTicks: 8, error: "Couldn't read the audio track in this file." } : undefined);
+  }
+
+  function queueExport(pid: string, body: ExportBody): Job {
+    const p = project(pid);
+    const formats = body.formats ?? ["9:16"];
+    if (!body.clips.length || !formats.length) throw new EngineError(400, "bad_request", "export needs at least one clip and one format");
+    for (const hid of body.clips) if (!p.clips.some((c) => c.highlight.id === hid)) throw notFound(`clip ${hid}`);
+    const plan: RenderPlanEntry[] = [];
+    const n = body.clips.length * formats.length;
+    const dir = body.out_dir ?? defaultOutputFolder(p.source);
+    const first = body.first_number ?? 1;
+    body.clips.forEach((hid, i) => formats.forEach((aspect) => {
+      const title = p.clips.find((c) => c.highlight.id === hid)!.highlight.title;
+      const name = `${String(first + i).padStart(2, "0")} ${title}${aspect === "9:16" ? "" : ` (${aspect.replace(":", "x")})`}.mp4`;
+      plan.push({ stage: `render ${plan.length + 1}/${n}`, hid, aspect, path: joinPath(dir, name) });
+    }));
+    const renders: RenderPlanEntry[] = plan.map((e) => ({ ...e }));
+    const withExtras = (list: RenderPlanEntry[]): string[] => list.flatMap((r) => [
+      r.path, ...(body.srt === false ? [] : [r.path.replace(/\.mp4$/, ".srt")]), ...(body.thumbnail ? [r.path.replace(/\.mp4$/, ".jpg")] : []),
+    ]);
+    const job = newJob(pid, "export");
+    job.result = { renders, files: [] };
+    // test trigger: window.__veditMockFail = ["h02"] makes the next export of that clip fail once, as a bad render would
+    const doomed = import.meta.env.VITE_ENGINE === "mock" ? (globalThis as { __veditMockFail?: string[] }).__veditMockFail : undefined;
+    const bad = doomed?.find((h) => body.clips.includes(h));
+    if (bad) doomed!.splice(doomed!.indexOf(bad), 1);
+    const failure = bad
+      ? { afterTicks: 2, error: "The render stopped: ffmpeg could not read this part of the video.", result: { renders, files: [], failed: { hid: bad, aspect: formats[0] } } }
+      : undefined;
+    return run(job, plan.map((e) => [e.stage, 1 / n] as [string, number]), (j) => {
+      const files = withExtras(renders);
+      if (isWeb()) {
+        const names = files.map(fileName);
+        exportNames.set(pid, [...new Set([...(exportNames.get(pid) ?? []), ...names])]);
+        j.result = { renders, files: linksFor(pid, names) };
+      } else j.result = { renders, files };
+    }, failure);
   }
 
   const api: MockEngine = {
@@ -623,6 +707,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
       const gone = st.scenes.findIndex((sc) => /missing/i.test(sc.media));
       if (gone >= 0) throw bad(`scene ${gone + 1}: ${fileName(st.scenes[gone].media)} was moved or deleted`);
       const name = `${st.title.replace(/[<>:"/\\|?*]/g, "").trim() || "Story"}${st.aspect === "9:16" ? "" : ` (${st.aspect.replace(":", "x")})`}.mp4`;
+      checkCap();
       if (isWeb()) { // the engine's check first: narration at 150 words a minute, a silent photo 3 s (a clip: 10 s here)
         const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
         const seconds = st.scenes.reduce((n, sc) => n + (words(sc.text) ? words(sc.text) / 2.5 : sc.kind === "image" ? 3 : 10), 0);
@@ -660,6 +745,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
         made = sources.map((source) => ({ source }));
       }
       if (body.export && !body.formats.length) throw bad("pick at least one format");
+      checkCap();
       const bid = `b${String(++seq).padStart(12, "0")}`;
       const items = [];
       for (const from of made) {
@@ -668,7 +754,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
         if (body.export) {
           autoExport.set(p.id, { body: { formats: body.formats, quality: body.quality, out_dir: body.out_dir, srt: body.srt, thumbnail: body.thumbnail } });
         }
-        const job = await api.analyze(p.id, { max_clips: body.max_clips });
+        const job = queueAnalyze(p.id, { max_clips: body.max_clips }); // the whole batch is one job toward the cap
         items.push({ project: p.id, source, analyze: job.id });
       }
       batches.set(bid, { id: bid, created: new Date().toISOString(), type: body.type, export: body.export, items });
@@ -677,6 +763,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
     async getBatch(bid) { return batchView(bid); },
     async zipBatch(bid) {
       if (!batches.has(bid)) throw notFound(`batch ${bid}`);
+      checkCap();
       return run(newJob(bid, "zip"), [["zip", 1]], (j) => {
         j.result = { files: [{ name: `Vedit batch ${bid}.zip`, url: `${origin()}/__mock-r2/zips/${encodeURIComponent(bid)}.zip?sig=${++linkSeq}` }] };
       });
@@ -750,39 +837,9 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
       return mockFilmstrip();
     },
     async analyze(pid, body?: AnalyzeBody) {
-      const p = project(pid); // the AI key in the body is deliberately never read or stored
-      if (body?.category) p.category = body.category;
-      const whole = p.type !== "clip";
-      const stages: [string, number][] = whole
-        ? [["proxy", 0.15], ["analyze", 0.85]]
-        : [["proxy", 0.1], ["analyze", 0.6], ["highlights", 0.15], ["framing", 0.15]];
-      // test trigger: a source file name containing "fail" makes the first analyze of that project fail halfway
-      const failing = /fail/i.test(p.source) && !failedOnce.has(pid);
-      if (failing) failedOnce.add(pid);
-      return run(newJob(pid, "analyze"), stages, (job) => {
-        const had = p.clips.length;
-        // test trigger: a source file name containing "silent" has no speech to find clips in
-        if (!had && /silent/i.test(p.source)) {
-          // test trigger: a "silent" file named "game" looks like gameplay until Game highlights is chosen
-          const game = /game/i.test(p.source) && p.category !== "game";
-          job.result = { clips: 0, new: 0, reason: "no_speech", suggestion: game ? "game" : null };
-          return;
-        }
-        if (whole) {
-          if (!had) p.clips = [wholeClip(pid, p.type as "vlog" | "reel", p.source)];
-          p.settings = { workdir: "C:/mock/work", proxy: p.source, filmstrip: "C:/mock/work/filmstrip.json" };
-          job.result = { clips: 1, new: had ? 0 : 1, reason: null };
-          return;
-        }
-        if (!had) {
-          p.clips = seedClips(pid);
-          p.settings = { workdir: "C:/mock/work", proxy: p.source, filmstrip: "C:/mock/work/filmstrip.json" };
-        } else if (body?.max_clips !== undefined && body.max_clips > had && had < ALL_CLIPS.length) {
-          // a larger max_clips finds six more; the existing clips and their edits stay
-          p.clips.push(...seedClips(pid, had, Math.min(had + 6, ALL_CLIPS.length)));
-        }
-        job.result = { clips: p.clips.length, new: p.clips.length - had, reason: null };
-      }, failing ? { afterTicks: 8, error: "Couldn't read the audio track in this file." } : undefined);
+      project(pid);
+      checkCap();
+      return queueAnalyze(pid, body);
     },
     async transcript(pid) {
       const p = project(pid);
@@ -824,40 +881,9 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
       return snapshot(p);
     },
     async exportClips(pid, body: ExportBody) {
-      const p = project(pid);
-      const formats = body.formats ?? ["9:16"];
-      if (!body.clips.length || !formats.length) throw new EngineError(400, "bad_request", "export needs at least one clip and one format");
-      for (const hid of body.clips) if (!p.clips.some((c) => c.highlight.id === hid)) throw notFound(`clip ${hid}`);
-      const plan: RenderPlanEntry[] = [];
-      const n = body.clips.length * formats.length;
-      const dir = body.out_dir ?? defaultOutputFolder(p.source);
-      const first = body.first_number ?? 1;
-      body.clips.forEach((hid, i) => formats.forEach((aspect) => {
-        const title = p.clips.find((c) => c.highlight.id === hid)!.highlight.title;
-        const name = `${String(first + i).padStart(2, "0")} ${title}${aspect === "9:16" ? "" : ` (${aspect.replace(":", "x")})`}.mp4`;
-        plan.push({ stage: `render ${plan.length + 1}/${n}`, hid, aspect, path: joinPath(dir, name) });
-      }));
-      const renders: RenderPlanEntry[] = plan.map((e) => ({ ...e }));
-      const withExtras = (list: RenderPlanEntry[]): string[] => list.flatMap((r) => [
-        r.path, ...(body.srt === false ? [] : [r.path.replace(/\.mp4$/, ".srt")]), ...(body.thumbnail ? [r.path.replace(/\.mp4$/, ".jpg")] : []),
-      ]);
-      const job = newJob(pid, "export");
-      job.result = { renders, files: [] };
-      // test trigger: window.__veditMockFail = ["h02"] makes the next export of that clip fail once, as a bad render would
-      const doomed = import.meta.env.VITE_ENGINE === "mock" ? (globalThis as { __veditMockFail?: string[] }).__veditMockFail : undefined;
-      const bad = doomed?.find((h) => body.clips.includes(h));
-      if (bad) doomed!.splice(doomed!.indexOf(bad), 1);
-      const failure = bad
-        ? { afterTicks: 2, error: "The render stopped: ffmpeg could not read this part of the video.", result: { renders, files: [], failed: { hid: bad, aspect: formats[0] } } }
-        : undefined;
-      return run(job, plan.map((e) => [e.stage, 1 / n] as [string, number]), (j) => {
-        const files = withExtras(renders);
-        if (isWeb()) {
-          const names = files.map(fileName);
-          exportNames.set(pid, [...new Set([...(exportNames.get(pid) ?? []), ...names])]);
-          j.result = { renders, files: linksFor(pid, names) };
-        } else j.result = { renders, files };
-      }, failure);
+      project(pid);
+      checkCap();
+      return queueExport(pid, body);
     },
     async getJob(id) {
       const j = jobs.get(id);
