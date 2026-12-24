@@ -25,6 +25,7 @@ from typing import Callable
 import cloud_assets
 import cloud_projects as cp
 import cloud_storage as cs
+import edl_check
 import studio_stories as stories
 from common import load_json, py_cmd
 from studio_projects import PLATFORM_FOR, _atomic_write_json, _home, create_project, load_project, save_project
@@ -35,6 +36,8 @@ CONTENT_TYPES = {".mp4": "video/mp4", ".srt": "application/x-subrip", ".jpg": "i
 TTS_ENV = {"openai": "OPENAI_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY"}
 STORY_TOO_LONG = "Stories can be up to 3 minutes"
 OUTSIDE = "This edit uses a file that is not in your library"
+MAX_EXPORT_SECONDS = cp.MAX_VIDEO_SECONDS  # one export's files, all together: as long as the longest video
+EXPORT_TOO_LONG = "One export can make up to 60 minutes of video in total. Export fewer clips or shapes at a time."
 
 _batch_file_lock = threading.Lock()
 
@@ -82,24 +85,41 @@ def publish_step(engine, cloud, job_id: str, files: Callable[[], list[tuple[Path
 
 # ---- exports ---------------------------------------------------------------------------------------------------
 
+def resolve_refs(edl: dict) -> None:
+    """Every `asset:<id>` in the edit becomes the path of the caller's own file. A file that is gone, another user's,
+    or one that only exists on the desktop (`local:<name>`) is refused by name."""
+    for box, key, what in edl_check.file_fields(edl):
+        ref = box[key]
+        if ref.startswith("asset:"):
+            try:
+                box[key] = str(cloud_assets.resolve(ref))
+            except ValueError:
+                raise ValueError(f"The {what} file {ref[:40]} is not in your library any more. "
+                                 "Remove it from the edit or choose another file.") from None
+        elif ref.startswith("local:"):
+            raise ValueError(f"The {what} file {ref[len('local:'):][:100]} is only on your computer. Upload it and "
+                             "choose it again, or export this in the desktop app.")
+
+
 def check_inside_home(edl: dict, wd: Path) -> None:
-    """Every file an edit names (sources, overlays, intro/outro, music, LUT) must be inside the caller's home."""
+    """Every file an edit names, in any shape, must be a file inside the caller's home; it is written back as the
+    absolute path that was checked, so the renderer opens that file and no other."""
     home = _home().resolve()
+    for box, key, what in edl_check.file_fields(edl):
+        p = Path(box[key]).expanduser()
+        p = (p if p.is_absolute() else wd / p).resolve()
+        if not p.is_relative_to(home):
+            raise ValueError(OUTSIDE)
+        if not p.is_file():
+            raise ValueError(f"The {what} file {p.name[:100]} is missing. Remove it from the edit or choose it again.")
+        box[key] = str(p)
 
-    def walk(x) -> None:
-        if isinstance(x, dict):
-            for k, v in x.items():
-                if k in ("path", "lut") and isinstance(v, str):
-                    p = Path(v) if Path(v).is_absolute() else wd / v
-                    if not p.resolve().is_relative_to(home):
-                        raise ValueError(OUTSIDE)
-                else:
-                    walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
 
-    walk(edl)
+def prepare_edl(edl: dict, wd: Path) -> None:
+    """The gate of every cloud render, before anything is charged: only known, bounded settings, only own files."""
+    edl_check.check(edl)
+    resolve_refs(edl)
+    check_inside_home(edl, wd)
 
 
 def start_export(engine, cloud, pid: str, body, *, in_batch: bool = False, job_id: str | None = None):
@@ -118,9 +138,11 @@ def start_export(engine, cloud, pid: str, body, *, in_batch: bool = False, job_i
             p.last_activity = cp.now_iso()  # retention counts from here
             save_project(p)
             out_dir = Path(p.source).parent / "exports"
-            steps, renders = h.plan_export(p, body, out_dir, safe_name, check_inside_home)
+            steps, renders = h.plan_export(p, body, out_dir, safe_name, prepare_edl, ("--strict",))
             try:
                 seconds = sum(h.export_seconds(Path(r["tmp"])) for r in renders)
+                if not seconds <= MAX_EXPORT_SECONDS:  # NaN is refused too
+                    raise ValueError(EXPORT_TOO_LONG)
                 job_id = job_id or cp.new_job_id()
 
                 def files() -> list[tuple[Path, str]]:
@@ -169,6 +191,7 @@ def _fresh_links(cloud, owner_id: str) -> list[dict]:
 def _story_seconds(doc: dict, probe) -> float:
     """Checks every reference (400 for a plain path or a foreign id, nothing read) and the 3-minute cap."""
     stories.check_buildable(doc, cloud_assets.resolve)
+    stories.clean_doc(doc["id"], {}, doc, cloud_assets.resolve)  # the saved story again: every value listed and bounded
     try:
         seconds = stories.estimate_seconds(doc, cloud_assets.resolve, probe)
     except ValueError:

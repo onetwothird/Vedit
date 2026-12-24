@@ -157,3 +157,117 @@ def test_unknown_kid_refetches_at_most_once_per_cooldown(monkeypatch):
         with pytest.raises(PermissionError):
             cloud_auth.user_id(tok(i), cfg)
     assert fake.fetches == 1
+
+
+def test_each_account_holds_a_few_event_sockets_and_the_oldest_makes_room(cfg):
+    """Every open page is one connection of the only API container: one account must not be able to use them all up."""
+    import contextlib
+
+    import studio_server
+
+    n = studio_server.MAX_EVENT_SOCKETS
+    assert n == 5
+    app = create_app(None, cloud=cfg)
+    with TestClient(app) as c, contextlib.ExitStack() as stack:
+        def open_page(uid):
+            return stack.enter_context(c.websocket_connect("/events?token=" + make_token(uid)))
+
+        other = open_page(UID_B)
+        pages = [open_page(UID_A) for _ in range(n + 1)]
+        with pytest.raises(WebSocketDisconnect) as gone:
+            pages[0].receive_json()
+        assert gone.value.code == 4429
+        clients = app.state.engine._clients
+        assert sum(h == cfg.data_root / "users" / UID_A for h in clients.values()) == n
+        assert sum(h == cfg.data_root / "users" / UID_B for h in clients.values()) == 1
+        app.state.engine._broadcast({"type": "hello"})  # everybody who is still connected hears it
+        assert all(p.receive_json() == {"type": "hello"} for p in [other, *pages[1:]])
+
+
+# ---- what the website can reach ----------------------------------------------------------------------------------
+
+CLOUD_ROUTES = """
+DELETE /assets/{asset_id}
+DELETE /sync/projects/{pid}/video
+GET /assets
+GET /batches/{bid}
+GET /brand
+GET /doctor
+GET /file
+GET /health
+GET /jobs
+GET /jobs/{job_id}
+GET /projects/recent
+GET /projects/{pid}
+GET /projects/{pid}/clips/{hid}
+GET /projects/{pid}/exports
+GET /projects/{pid}/filmstrip
+GET /projects/{pid}/filmstrip.jpg
+GET /projects/{pid}/media
+GET /projects/{pid}/transcript
+GET /stories
+GET /stories/voices
+GET /stories/{sid}
+GET /stories/{sid}/exports
+GET /stories/{sid}/file
+GET /sync/projects
+GET /sync/projects/{pid}
+GET /usage
+PATCH /projects/{pid}/clips/{hid}
+POST /ai/test
+POST /assets
+POST /batches
+POST /batches/{bid}/zip
+POST /internal/sweep
+POST /jobs/{job_id}/cancel
+POST /projects
+POST /projects/{pid}/analyze
+POST /projects/{pid}/clips/{hid}/broll
+POST /projects/{pid}/export
+POST /stories
+POST /stories/{sid}/build
+POST /sync/projects/{pid}/video
+POST /uploads
+PUT /brand
+PUT /projects/{pid}/clips/{hid}/kept
+PUT /stories/{sid}
+PUT /sync/projects/{pid}
+WS /events
+""".split("\n")[1:-1]
+
+
+def route_table(app):
+    """Every (method, path) once per registration, so a desktop handler left behind a cloud one shows up twice."""
+    out = []
+
+    def walk(routes):
+        for r in routes:
+            if hasattr(r, "path"):
+                out.extend(f"{m} {r.path}" for m in (sorted(set(r.methods or ()) - {"HEAD"}) if getattr(r, "methods", None)
+                                                     else ["WS"]))
+            inner = getattr(r, "original_router", None) or getattr(r, "router", None)
+            if inner is not None:
+                walk(inner.routes)
+    walk(app.routes)
+    return sorted(out)
+
+
+def test_the_cloud_has_exactly_these_routes(cfg):
+    """A new route must be added here on purpose: anyone with a free account can call it."""
+    app = create_app(None, cloud=cfg)
+    try:
+        assert route_table(app) == sorted(CLOUD_ROUTES)
+    finally:
+        app.state.engine.close()
+
+
+def test_a_visitor_cannot_touch_the_shared_speech_models(cfg, monkeypatch):
+    import studio_server
+    monkeypatch.setattr(studio_server.models, "delete", lambda name: pytest.fail("deleted"))
+    app = create_app(None, cloud=cfg)
+    with TestClient(app) as c:
+        h = auth(make_token(UID_A))
+        name = next(iter(studio_server.models.MODELS))
+        assert c.get("/models", headers=h).status_code == 404
+        assert c.post(f"/models/{name}/download", headers=h).status_code == 404
+        assert c.delete(f"/models/{name}", headers=h).status_code == 404

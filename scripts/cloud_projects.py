@@ -17,7 +17,7 @@ from typing import Callable
 
 import cloud_assets
 import sync_bundle
-from cloud_usage import Busy, LimitReached
+from cloud_usage import Busy, LimitReached, check_seconds
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from studio_projects import (PLATFORM_FOR, TYPES, Project, _home, create_project, load_project, save_project,
                             LANG_MODEL)
@@ -191,7 +191,9 @@ def new_job_id() -> str:
 
 
 def charge(engine, cloud, job_id: str, seconds: float) -> None:
-    """Charge the caller for a job about to be submitted; remembered so only charged jobs are ever refunded."""
+    """Charge the caller for a job about to be submitted; remembered so only charged jobs are ever refunded. Work that
+    costs nothing (a zip, a sync) never comes here: a length that is not above zero is a mistake, and stops the job."""
+    seconds = check_seconds(seconds)
     try:
         cloud.usage.charge(uid(), job_id, seconds)
     except LimitReached as e:
@@ -200,7 +202,7 @@ def charge(engine, cloud, job_id: str, seconds: float) -> None:
         raise StarletteHTTPException(503, BUSY_COPY) from None
     with engine._meta_lock:
         engine.charged.add(job_id)
-        engine.charged_seconds[job_id] = float(seconds)  # written in the job's file at submit (restart refunds)
+        engine.charged_seconds[job_id] = seconds  # written in the job's file at submit (restart refunds)
 
 
 def refund_charged(engine, cloud, job_id: str) -> None:

@@ -63,6 +63,12 @@ declare
   v_left float8;
   v_global float8;
 begin
+  -- only a finite length above zero: a negative or NaN one would give minutes instead of using them
+  -- (NaN sorts above every number here, Infinity included, so "< Infinity" refuses both)
+  if p_seconds is null or not (p_seconds > 0 and p_seconds < 'Infinity'::float8) then
+    raise exception 'p_seconds must be a finite number above zero' using errcode = '22023';
+  end if;
+
   -- serialise all charges/refunds so the per-user and global checks are atomic
   perform pg_advisory_xact_lock(hashtext('vedit_charge'));
 

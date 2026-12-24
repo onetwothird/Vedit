@@ -14,7 +14,7 @@ import { useJob } from "../engine/events";
 import type { AssetKind, Brand, CaptionTrack, Language, ModelStatus, Platform } from "../engine/types";
 import { CAPTION_FONTS, DEFAULT_CAPTION_FONT } from "../edit/captionFonts";
 import CaptionOverlay from "../preview/CaptionOverlay";
-import { t } from "../i18n/t";
+import { t, tw } from "../i18n/t";
 import { acceptFor, baseName, loadAiKey, pickFileNative, pickFilesWeb, pickFolderNative, removeAiKey, saveAiKey } from "../lib/native";
 import { rememberAssetInfo, useAssetNames } from "../lib/assetInfo";
 import { UploadError, kindOfName, uploadAsset } from "../lib/upload";
@@ -294,14 +294,14 @@ function AiSection() {
       setAiProvider(provider);
       setKey("");
       setSaved(true);
-      say(t("settings.ai.saved"));
+      say(tw("settings.ai.saved"));
     } catch {
       say(t("settings.ai.err.store"), true);
     }
   }
 
   async function remove() {
-    if (!saved) return say(t("settings.ai.nothing"), true);
+    if (!saved) return say(tw("settings.ai.nothing"), true);
     try {
       await removeAiKey(provider);
       setSaved(false);
@@ -329,14 +329,14 @@ function AiSection() {
       else if (res.error === "rejected" || res.error === "network") say(t(`settings.ai.err.${res.error}`), true);
       else say(t("settings.ai.err.generic", { code: res.error }), true);
     } catch {
-      say(t("settings.ai.err.engine"), true);
+      say(tw("settings.ai.err.engine"), true);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Section id="ai" title={t("settings.ai")} note={t("settings.ai.note")}>
+    <Section id="ai" title={t("settings.ai")} note={tw("settings.ai.note")}>
       <Seg<AiProvider>
         legend={t("settings.ai.provider")}
         name="provider"
@@ -368,13 +368,13 @@ function AiSection() {
         </div>
       </div>
       <div className="row wrap">
-        <button type="submit" className="primary">{t("settings.ai.save")}</button>
+        <button type="submit" className="primary">{tw("settings.ai.save")}</button>
         <button type="button" className="secondary" onClick={test} disabled={busy}>{t("settings.ai.test")}</button>
         <button type="button" className="secondary" onClick={remove}>{t("settings.ai.remove")}</button>
       </div>
       </form>
       <p className={status?.bad ? "error" : "set-note"} role="status">
-        {status?.text ?? (saved ? t("settings.ai.saved") : t("settings.ai.none"))}
+        {status?.text ?? (saved ? tw("settings.ai.saved") : tw("settings.ai.none"))}
       </p>
     </Section>
   );
@@ -946,7 +946,7 @@ export default function Settings() {
           <div className="set-banner" role="note">
             <span className="set-banner-kicker">{t("settings.banner.kicker")}</span>
             <strong>{t("settings.banner.title")}</strong>
-            <span>{t("settings.banner.text")}</span>
+            <span>{tw("settings.banner.text")}</span>
           </div>
         </div>
         <div className="set-layout">

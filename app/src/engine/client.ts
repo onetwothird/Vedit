@@ -5,7 +5,7 @@ import type {
   AiTestBody, AiTestResult, AnalyzeBody, Asset, Batch, BrollBody, BrollSuggestions, BatchBody, Brand, BuildStoryBody, Story, StoryBody, StoryVoice, ClipOp, ClipView, CloudApi, CloudBundle, CloudProject, Doctor, Engine, EngineInfo, ErrorBody, ExportBody, ExportLink, FilmstripInfo, Health, ImportBundleResult, Job, LocalSyncApi, ModelStatus,
   NewProjectBody, Project, ProjectBundle, PushResult, SyncState, Transcript, UploadTicket, Usage,
 } from "./types";
-import { getAccessToken } from "../auth/accessToken";
+import { claimPage, getAccessToken, signedInUserId } from "../auth/accessToken";
 import { isCloud, isTauri } from "./flavor";
 import { setMediaRefresher, setMediaToken } from "./mediaToken";
 import { mockEngine } from "./mock";
@@ -205,7 +205,9 @@ export async function fetchEngineInfo(): Promise<EngineInfo> {
     const base = ((import.meta.env.VITE_ENGINE_URL as string | undefined) ?? "").trim().replace(/\/+$/, "");
     if (!base) throw new Error("no engine: set VITE_ENGINE_URL to the cloud API address");
     const token = await getAccessToken(); // fetched per request: it is refreshed while the app is open
-    if (!token) throw new EngineError(401, "signin", "sign in to use Vedit");
+    const uid = signedInUserId();
+    // another tab signed in as someone else: this page still holds the first account's data and must not send it as them
+    if (!token || (uid && !claimPage(uid))) throw new EngineError(401, "signin", "sign in to use Vedit");
     return reached({ base, token, port: 0 });
   }
   const url = import.meta.env.VITE_ENGINE_URL as string | undefined;

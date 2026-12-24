@@ -28,10 +28,14 @@ test("every screen has a tour that points at it with the cursor, and Done ends i
   }
 });
 
-test("the sign-in screen has a tour too", async ({ page }) => {
+test("the sign-in screen has a tour that waits to be asked for", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("vedit.tours", "on"));
   await page.context().clearCookies();
   await page.goto("/#/signin");
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(tour(page)).toHaveCount(0); // never over the form by itself
+  await page.goto("/#/signin?tour=1");
   await expect(tour(page)).toContainText("Long videos in", { timeout: 6000 });
 });
 

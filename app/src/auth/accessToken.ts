@@ -23,6 +23,23 @@ const fresh = (s: Saved): boolean => typeof s.expires_at === "number" && s.expir
 
 let refreshing: Promise<void> | null = null;
 
+const listeners = new Set<() => void>();
+/** Hears when a refresh changed who is signed in: the session was refused and is gone, or another tab replaced it. */
+export function onSessionChecked(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+// The account everything in this page's memory belongs to (projects, edits, jobs, the brand kit). Set once: another
+// account gets a fresh page, never this one's state.
+let pageUid: string | null = null;
+
+/** Whether this page may act as `uid`. The first account to sign in takes the page. */
+export function claimPage(uid: string): boolean {
+  pageUid ??= uid;
+  return pageUid === uid;
+}
+
 function refresh(): Promise<void> {
   if (!refreshing) {
     const config = supabaseConfig();
@@ -30,6 +47,7 @@ function refresh(): Promise<void> {
       .then(() => undefined, () => undefined)
       .finally(() => {
         if (refreshing === p) refreshing = null;
+        listeners.forEach((fn) => fn());
       });
     refreshing = p;
   }

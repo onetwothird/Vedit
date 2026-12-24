@@ -46,12 +46,12 @@ import models  # noqa: E402
 import vedit  # noqa: E402
 from captions import caption_events  # noqa: E402
 from categories import resolve  # noqa: E402
-from common import ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
+from common import child_env, ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
 from edl import Timeline, parse_aspect  # noqa: E402
 from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, restore_words, trim  # noqa: E402
 from highlights_llm import HID_RE  # noqa: E402
 from suggest import suggestion_for  # noqa: E402
-from studio_jobs import Job, JobQueue  # noqa: E402
+from studio_jobs import Job, JobQueue, LocalRunner  # noqa: E402
 import studio_stories as stories  # noqa: E402
 from studio_projects import (LANG_MODEL, use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
                              create_project, list_recent, load_project, output_dir, output_name, save_project)
@@ -66,6 +66,7 @@ WHOLE_ID = "h01"
 PRESET_FOR = {"vlog": "youtube"}  # clip and reel projects use their platform's preset
 TERMINAL = ("done", "failed", "cancelled")
 WS_QUEUE_MAX = 256
+MAX_EVENT_SOCKETS = 5  # open pages (/events connections) per user, cloud only
 CLOUD_PARALLEL_JOBS = 4  # cloud: jobs of different users run side by side (each user is capped at 2)
 OVERLAP_DROP = 0.5  # a new highlight overlapping a kept clip by more than this share of the shorter one is dropped
 
@@ -443,7 +444,7 @@ class Engine:
             self.queue = JobQueue(self.on_event, max_parallel=CLOUD_PARALLEL_JOBS, runner=cloud.runner_factory(),
                                   persist=True)
         elif cloud is not None:
-            self.queue = JobQueue(self.on_event, persist=True)
+            self.queue = JobQueue(self.on_event, runner=LocalRunner(cloud=True), persist=True)
         else:
             self.queue = JobQueue(self.on_event)
         self._dispatcher = threading.Thread(target=self._dispatch, name="vedit-dispatch", daemon=True)
@@ -823,8 +824,19 @@ class Engine:
 
     # -- websocket fan-out --
     def add_client(self, client: tuple[asyncio.AbstractEventLoop, asyncio.Queue]) -> None:
+        """Cloud: a user keeps MAX_EVENT_SOCKETS connections; one more closes the oldest (None in its queue ends it)."""
+        home, extra = USER_HOME.get(), []
         with self._clients_lock:
-            self._clients[client] = USER_HOME.get()
+            self._clients[client] = home
+            if self.scoped:
+                extra = [c for c, h in self._clients.items() if h == home][:-MAX_EVENT_SOCKETS]
+                for old in extra:
+                    del self._clients[old]
+        for loop, q in extra:
+            try:
+                loop.call_soon_threadsafe(_offer, q, None)
+            except RuntimeError:  # loop already closed
+                pass
 
     def remove_client(self, client) -> None:
         with self._clients_lock:
@@ -867,8 +879,16 @@ def whole_highlight(wd: Path, source: str) -> dict:
 
 
 def export_seconds(edl_path: Path) -> float:
-    """Output length of one planned render (cloud charges the sum over an export)."""
-    return float(_timeline(edl_path).duration)
+    """Output length of one planned render, inserts included (cloud charges the sum over an export). An edit that
+    cannot be worked out, or an insert that cannot be read, is a ValueError."""
+    import render  # lazy: only the cloud asks before rendering
+
+    try:
+        tl = _timeline(edl_path)
+        return float(tl.duration + sum(p["dur"] for p in render.insert_plan(tl, probe=cached_probe, strict=True)))
+    except (LookupError, TypeError, ZeroDivisionError, OverflowError, OSError) as e:
+        print(f"vedit: could not work out the length of {edl_path.name}: {type(e).__name__}: {e}", file=sys.stderr)
+        raise ValueError("This edit could not be read. Undo the last change and try again.") from None
 
 
 def _check_export_body(body: ExportBody) -> None:
@@ -891,10 +911,11 @@ def submit_export(engine: "Engine", p: Project, body: ExportBody) -> Job:
     return engine.submit(p.id, "export", steps, renders=renders)
 
 
-def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=None) -> tuple[list, list[dict]]:
+def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=None,
+                render_args: tuple = ()) -> tuple[list, list[dict]]:
     """The render steps of an export and their plan; writes each render's edit file. `name` maps the output file
-    name and `check(edl, workdir)` vets each planned edit before anything is written (cloud). The caller holds the
-    project's lock."""
+    name and `check(edl, workdir)` vets each planned edit, and resolves its files, before anything is written
+    (cloud, which also passes `render_args`). The caller holds the project's lock."""
     _check_export_body(body)
     wd = workdir_for(p.source)
     plan = []
@@ -926,7 +947,7 @@ def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=No
         _atomic_write_json(tmp, e)
         stage = f"render {k}/{n}"
         share = 1.0 / n
-        steps.append((stage, py_cmd("render.py", str(tmp), *crf), share * (0.9 if body.thumbnail else 1.0)))
+        steps.append((stage, py_cmd("render.py", str(tmp), *crf, *render_args), share * (0.9 if body.thumbnail else 1.0)))
         if body.thumbnail:
             path.with_suffix(".jpg").unlink(missing_ok=True)  # an older thumbnail must not hide a new failure
             # its own stage, and the script never fails the job
@@ -1101,7 +1122,7 @@ def _ffmpeg_status() -> tuple[bool, bool]:
     exe = ffmpeg_bin("ffmpeg")
     try:
         r = subprocess.run([exe, "-hide_banner", "-filters"], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=15,
+                           errors="replace", timeout=15, env=child_env(),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired):
         return False, False
@@ -1192,6 +1213,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     if cloud is not None:
         import cloud_assets  # lazy: only the cloud needs these
         import cloud_outputs
+        import edl_check
 
         cloud_outputs.attach(engine, cloud, project=_project, story=_load_story, batch_path=_batch_path,
                              plan_export=plan_export, export_seconds=lambda path: export_seconds(path),
@@ -1321,24 +1343,25 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         ffmpeg, libass = _ffmpeg_status()
         return {"ffmpeg": ffmpeg, "libass": libass, "models": models.status(), "gpu": accel.gpu_ready()}
 
-    @app.get("/models")
-    def model_status():
-        return models.status()
+    if cloud is None:  # desktop only: in the cloud every user shares the models, and nobody may delete them
+        @app.get("/models")
+        def model_status():
+            return models.status()
 
-    @app.post("/models/{name}/download")
-    def model_download(name: str):
-        if name not in models.MODELS:
-            raise NotFound(f"model {name}")
-        return _job_dict(engine.submit("", "model", [("model", py_cmd("models.py", "download", name), 1.0)]))
+        @app.post("/models/{name}/download")
+        def model_download(name: str):
+            if name not in models.MODELS:
+                raise NotFound(f"model {name}")
+            return _job_dict(engine.submit("", "model", [("model", py_cmd("models.py", "download", name), 1.0)]))
 
-    @app.delete("/models/{name}")
-    def model_delete(name: str):
-        if name not in models.MODELS:
-            raise NotFound(f"model {name}")
-        if engine.active_jobs():
-            return _error(409, "busy", "a job is running; try again when it finishes")
-        models.delete(name)
-        return models.status()
+        @app.delete("/models/{name}")
+        def model_delete(name: str):
+            if name not in models.MODELS:
+                raise NotFound(f"model {name}")
+            if engine.active_jobs():
+                return _error(409, "busy", "a job is running; try again when it finishes")
+            models.delete(name)
+            return models.status()
 
     @app.post("/ai/test")
     def ai_test(body: AITestBody):
@@ -1346,7 +1369,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             return {"ok": False, "error": "empty"}
         return check_ai_key(body.provider, body.api_key.strip())
 
-    if cloud is not None:  # registered first, so they answer /brand in cloud mode
+    if cloud is not None:
         @app.get("/brand")
         def get_cloud_brand():
             return cloud_outputs.brand_view(read_brand())
@@ -1355,22 +1378,22 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         def put_cloud_brand(body: CloudBrandBody):
             """Every file of the kit is an asset reference of the caller's library, checked before anything is saved."""
             return cloud_outputs.put_brand(body, read_brand(), brand_file())
+    else:
+        @app.get("/brand")
+        def get_brand():
+            saved = read_brand()
+            return {k: saved.get(k) if isinstance(saved.get(k), str) else "" for k in BRAND_KEYS}
 
-    @app.get("/brand")
-    def get_brand():
-        saved = read_brand()
-        return {k: saved.get(k) if isinstance(saved.get(k), str) else "" for k in BRAND_KEYS}
-
-    @app.put("/brand")
-    def put_brand(body: BrandBody):
-        kit = read_brand()  # keys Settings does not edit (caption_style, replace, ...) survive
-        for k, v in body.model_dump().items():
-            if v.strip():
-                kit[k] = v
-            else:
-                kit.pop(k, None)
-        _atomic_write_json(brand_file(), kit)
-        return {k: kit[k] if isinstance(kit.get(k), str) else "" for k in BRAND_KEYS}
+        @app.put("/brand")
+        def put_brand(body: BrandBody):
+            kit = read_brand()  # keys Settings does not edit (caption_style, replace, ...) survive
+            for k, v in body.model_dump().items():
+                if v.strip():
+                    kit[k] = v
+                else:
+                    kit.pop(k, None)
+            _atomic_write_json(brand_file(), kit)
+            return {k: kit[k] if isinstance(kit.get(k), str) else "" for k in BRAND_KEYS}
 
     def project_doc_for(p: Project) -> dict:
         doc = _project_dict(p)
@@ -1484,6 +1507,8 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             wd = workdir_for(p.source)
             path = _edl_path(wd, _find_clip(p, hid))
             new = _apply_op(load_json(path), body)
+            if cloud is not None and body.get("op") in ("patch", "fix_word"):
+                edl_check.check_patch(new, str(body.get("section", "captions")))
             fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=wd)
             os.close(fd)
             tmp_path = Path(tmp)
@@ -1642,7 +1667,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
                           "error": auto.get("error") or it.get("error")})
         return {**data, "items": items}
 
-    if cloud is not None:  # registered first, so they answer these paths in cloud mode
+    if cloud is not None:
         @app.post("/batches")
         def new_cloud_batch(body: CloudBatchBody):
             return _batch_view(cloud_outputs.start_batch(engine, cloud, body))
@@ -1651,41 +1676,41 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         def zip_batch(bid: str):
             """Every exported file of the batch in one zip, built in a job; its result is a 24 h link."""
             return _job_dict(cloud_outputs.start_zip(engine, cloud, bid))
-
-    @app.post("/batches")
-    def new_batch(body: BatchBody):
-        if body.platform not in {"clip": ("reels", "shorts", "tiktok"), "reel": ("reels", "shorts", "tiktok"),
-                                 "vlog": ("youtube",)}[body.type]:
-            raise ValueError(f"unsupported platform for a {body.type} project: {body.platform}")
-        if len(set(body.sources)) != len(body.sources):
-            raise ValueError("the same video is in the batch twice")
-        bad = [f for f in body.formats if f not in FORMATS]
-        if body.export and (bad or not body.formats):
-            raise ValueError(f"unsupported formats: {bad}" if bad else "pick at least one format")
-        missing = [s for s in body.sources if not Path(s).is_file()]
-        if missing:
-            raise ValueError(f"video not found: {Path(missing[0]).name}")
-        if body.out_dir:
-            _safe_out_dir(body.out_dir)
-        analyze_body = AnalyzeBody(ai=body.ai, max_clips=body.max_clips)
-        items = []
-        for src in body.sources:
-            p = create_project(Path(src), body.language, body.platform, body.type)
-            with engine.lock_for(p.id):
-                p = _project(p.id)
-                if body.export:
-                    p.settings["auto_export"] = {"formats": body.formats, "quality": body.quality,
-                                                 "out_dir": body.out_dir, "srt": body.srt,
-                                                 "thumbnail": body.thumbnail}
-                else:
-                    p.settings.pop("auto_export", None)
-                save_project(p)
-            job = analyze(p.id, analyze_body)
-            items.append({"project": p.id, "source": p.source, "analyze": job["id"]})
-        bid = "b" + uuid.uuid4().hex[:12]
-        _atomic_write_json(_batch_path(bid), {"id": bid, "created": stories._now(), "type": body.type,
-                                              "export": body.export, "items": items})
-        return _batch_view(bid)
+    else:
+        @app.post("/batches")
+        def new_batch(body: BatchBody):
+            if body.platform not in {"clip": ("reels", "shorts", "tiktok"), "reel": ("reels", "shorts", "tiktok"),
+                                     "vlog": ("youtube",)}[body.type]:
+                raise ValueError(f"unsupported platform for a {body.type} project: {body.platform}")
+            if len(set(body.sources)) != len(body.sources):
+                raise ValueError("the same video is in the batch twice")
+            bad = [f for f in body.formats if f not in FORMATS]
+            if body.export and (bad or not body.formats):
+                raise ValueError(f"unsupported formats: {bad}" if bad else "pick at least one format")
+            missing = [s for s in body.sources if not Path(s).is_file()]
+            if missing:
+                raise ValueError(f"video not found: {Path(missing[0]).name}")
+            if body.out_dir:
+                _safe_out_dir(body.out_dir)
+            analyze_body = AnalyzeBody(ai=body.ai, max_clips=body.max_clips)
+            items = []
+            for src in body.sources:
+                p = create_project(Path(src), body.language, body.platform, body.type)
+                with engine.lock_for(p.id):
+                    p = _project(p.id)
+                    if body.export:
+                        p.settings["auto_export"] = {"formats": body.formats, "quality": body.quality,
+                                                     "out_dir": body.out_dir, "srt": body.srt,
+                                                     "thumbnail": body.thumbnail}
+                    else:
+                        p.settings.pop("auto_export", None)
+                    save_project(p)
+                job = analyze(p.id, analyze_body)
+                items.append({"project": p.id, "source": p.source, "analyze": job["id"]})
+            bid = "b" + uuid.uuid4().hex[:12]
+            _atomic_write_json(_batch_path(bid), {"id": bid, "created": stories._now(), "type": body.type,
+                                                  "export": body.export, "items": items})
+            return _batch_view(bid)
 
     @app.get("/batches/{bid}")
     def get_batch(bid: str):
@@ -1738,8 +1763,9 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             _offer(q, _event(job))
 
         async def pump():
-            while True:
-                await ws.send_json(await q.get())
+            while (msg := await q.get()) is not None:
+                await ws.send_json(msg)
+            await ws.close(code=4429, reason="Too many open pages")
 
         async def drain():
             while (await ws.receive())["type"] != "websocket.disconnect":
@@ -1752,7 +1778,10 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             engine.remove_client(client)
             for t in tasks:
                 t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.wait(tasks)  # not gather(): when the server cancels this too, gather swaps in its own cancel
+            for t in tasks:
+                if not t.cancelled():
+                    t.exception()  # seen: a page that left while a message was being sent is no error
 
     if cloud is None:  # desktop only: the sync client's side of the engine (the cloud has /sync/projects instead)
         @app.get("/projects/{pid}/bundle")

@@ -125,6 +125,22 @@ describe("Pick", () => {
     expect(host.querySelector("[role=alert]")!.textContent).toMatch(/couldn.t save/i);
   });
 
+  it("says the engine's own reason when a new analysis is refused, and a plain one when it cannot be reached", async () => {
+    const suggested = { clips: 1, new: 1, reason: null, suggestion: "game" };
+    fake.getProject.mockResolvedValue(project([clip("a", 0, 50)]));
+    fake.analyze.mockRejectedValue(new EngineError(400, "bad_request", "You have 0 min left this month"));
+    await mount({ analyze: suggested });
+    const said = () => host.querySelector("[role=alert]")?.textContent;
+    await act(async () => button("Find more clips").click());
+    expect(said()).toBe("You have 0 min left this month");
+    fake.analyze.mockRejectedValue(new EngineError(409, "bad_request", "You already have 2 jobs running; wait for one to finish"));
+    await act(async () => (host.querySelector(".pick-suggest button") as HTMLElement).click());
+    expect(said()).toBe("You already have 2 jobs running; wait for one to finish");
+    fake.analyze.mockRejectedValue(new EngineError(0, "network", "fetch failed"));
+    await act(async () => button("Find more clips").click());
+    expect(said()).toBe("Couldn't look for more clips. Try again in a moment.");
+  });
+
   it("opens the editor for the selected clip", async () => {
     fake.getProject.mockResolvedValue(project([clip("a", 0, 50), clip("b", 40, 90)]));
     await mount({ analyze: { clips: 2, new: 2 } });

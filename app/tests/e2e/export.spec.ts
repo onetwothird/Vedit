@@ -123,8 +123,11 @@ for (const scheme of ["dark", "light"] as const) {
 test("Cancel stops the clips still waiting; finished ones stay and can be retried one by one", async ({ page }) => {
   await page.goto(URL);
   await only(page, ["Nobody tells you this when you start", "The ₱500 mistake on my first gig", "Why I almost quit after a year"]);
+  // three mock renders take about 0.6 s, less than a click can take on a busy machine: slow them, so Cancel is always in time
+  await page.evaluate(() => { (window as unknown as { __veditMockTickMs?: number }).__veditMockTickMs = 5000; });
   await page.getByRole("button", { name: "Export 3 clips" }).click();
   await page.getByRole("button", { name: "Cancel export" }).click();
+  await page.evaluate(() => { delete (window as unknown as { __veditMockTickMs?: number }).__veditMockTickMs; });
   await expect(page.getByRole("heading", { name: /\d exported, \d failed/ })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Cancelled").first()).toBeVisible();
   const retry = page.getByRole("button", { name: "Try again" });

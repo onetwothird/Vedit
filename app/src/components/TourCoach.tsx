@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { t } from "../i18n/t";
+import { t, tw } from "../i18n/t";
 import type { GuideKey } from "../lib/guides";
 import { getTours } from "../lib/prefs";
 import { START_TOUR, dueTour, markTourSeen, tourSteps, type TourScreen } from "../lib/tour";
@@ -53,10 +53,13 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
   const [hovered, setHovered] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const [cardH, setCardH] = useState(170);
+  const cameFrom = useRef<Element | null>(null); // what had the keyboard before the card took it
 
   const stop = useCallback(() => {
     setSteps(null);
     setBox(null);
+    if (cameFrom.current instanceof HTMLElement && cameFrom.current.isConnected) cameFrom.current.focus({ preventScroll: true });
+    cameFrom.current = null;
     if (params.has("tour")) {
       const next = new URLSearchParams(params);
       next.delete("tour");
@@ -68,6 +71,7 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
     const list = resolveSteps(screen, guide);
     if (!list.length) return;
     markTourSeen(screen, guide);
+    if (!card.current?.contains(document.activeElement)) cameFrom.current = document.activeElement;
     setI(0);
     setPaused(false);
     setSteps(list);
@@ -79,10 +83,11 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
     return () => window.removeEventListener(START_TOUR, begin);
   }, [begin]);
 
-  // by itself: the first time this screen opens with tours on, or when the guide page sent the person here
+  // by itself: the first time this screen opens with tours on, or when the guide page sent the person here. Never over
+  // the sign-in form: someone is typing there
   const asked = params.get("tour") === "1";
   useEffect(() => {
-    if (!asked && !(getTours() && dueTour(screen, guide))) return;
+    if (!asked && (screen === "signin" || !(getTours() && dueTour(screen, guide)))) return;
     const id = window.setTimeout(begin, asked ? 500 : 1200); // let the screen settle first
     return () => window.clearTimeout(id);
   }, [asked, screen, guide, begin]);
@@ -129,7 +134,7 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
 
   const step = steps?.[i];
   const last = steps ? i === steps.length - 1 : false;
-  const words = step ? t(step.textKey).split(" ").length : 0;
+  const words = step ? tw(step.textKey).split(" ").length : 0;
   const dwell = Math.min(6000, 3200 + words * 90); // long enough to read once
   const holding = paused || hovered;
   const arrived = box !== null;
@@ -151,15 +156,15 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
     <div className="tour" aria-live="polite">
       {box && <div className="tour-ring" aria-hidden="true" style={{ left: box.x - 6, top: box.y - 6, width: box.w + 12, height: box.h + 12 }} />}
       <div className="tour-cursor" aria-hidden="true" style={{ transform: `translate(${tipX}px, ${tipY}px)` }}><PixelCursor /></div>
-      <div ref={card} className="tour-card" role="dialog" aria-label={`${t("tour.label")}: ${t(step.titleKey)}`}
+      <div ref={card} className="tour-card" role="dialog" aria-label={`${t("tour.label")}: ${tw(step.titleKey)}`}
         style={{ left: where.x, top: where.y, width: Math.min(CARD_W, vw - 32) }}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
         <span className="tour-bar" aria-hidden="true">
           <span key={`${i}-${arrived ? "go" : "wait"}`}
             style={{ animation: arrived && !last ? `tour-progress ${dwell}ms linear forwards` : "none", animationPlayState: holding ? "paused" : "running", transform: arrived ? undefined : "scaleX(0)" }} />
         </span>
-        <h2 className="tour-title">{t(step.titleKey)}</h2>
-        <p className="tour-text">{t(step.textKey)}</p>
+        <h2 className="tour-title">{tw(step.titleKey)}</h2>
+        <p className="tour-text">{tw(step.textKey)}</p>
         <div className="tour-nav">
           <span className="tour-count">{t("tour.of", { n: i + 1, total: steps.length })}</span>
           <button type="button" className="tour-link" onClick={stop}>{last ? t("tour.close") : t("tour.skip")}</button>

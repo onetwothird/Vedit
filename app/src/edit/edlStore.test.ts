@@ -369,27 +369,75 @@ describe("clip store", () => {
     expect(s().saving).toBe(false);
   });
 
-  it("loading another clip drops the old clip's pending ops and ignores its in-flight reply", async () => {
+  it("loading another clip still sends the old clip's edits, to the old clip, and ignores their replies", async () => {
     const { s, srv, idle } = await setup(E0, true);
     s().apply({ op: "cut", w0: 0, w1: 1 });
     s().apply({ op: "cut", w0: 5, w1: 6 });
     await vi.waitFor(() => expect(srv.held).toHaveLength(1));
-    const loaded = s().load("p", "h2");
-    expect(s().view).toBeNull();
-    expect(s().saving).toBe(false);
-    srv.held.shift()!.ok();
-    await loaded;
-    await idle();
-    expect(srv.sent).toHaveLength(1); // the queued cut never went out
+    await s().load("p", "h2"); // does not wait for the old clip's slow saves
     expect(s().hid).toBe("h2");
     expect(s().past).toEqual([]);
-    expect(s().view!.edl).toEqual(srv.edl()); // the fresh load, not the stale reply
+    expect(s().saving).toBe(false);
+    const shown = s().view;
+    srv.held.shift()!.ok();
+    await vi.waitFor(() => expect(srv.held).toHaveLength(1));
+    srv.held.shift()!.ok();
+    await s().settled();
+    expect(srv.engine.patchClip.mock.calls.map((c) => [c[1], (c[2] as { w0: number }).w0])).toEqual([["h", 0], ["h", 5]]);
+    expect(s().view).toBe(shown); // not the old clip's reply
+    expect(s().lost).toBeNull();
     s().apply({ op: "cut", w0: 12, w1: 13 }); // the new clip is editable
     await vi.waitFor(() => expect(srv.held).toHaveLength(1));
     srv.held.shift()!.ok();
     await idle();
-    expect(s().saving).toBe(false);
-    expect(srv.sent).toHaveLength(2);
+    expect(srv.engine.patchClip.mock.lastCall![1]).toBe("h2");
+  });
+
+  it("coming straight back to a clip loads it with its last edits in", async () => {
+    const { s, srv } = await setup(E0, true);
+    s().apply({ op: "cut", w0: 0, w1: 1 });
+    await vi.waitFor(() => expect(srv.held).toHaveLength(1));
+    await s().load("p", "h2");
+    const back = s().load("p", "h");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s().view).toBeNull(); // waits: what the server has now is without the cut
+    srv.held.shift()!.ok();
+    await back;
+    expect(s().view!.edl).toEqual(srv.edl());
+    expect(s().view!.edl.clips).toEqual([{ src: "main", words: [2, 13] }]);
+  });
+
+  it("an edit that fails after its clip was left is reported, with the clip it belongs to", async () => {
+    const { s, srv } = await setup(E0, true);
+    s().setWatched(true);
+    s().apply({ op: "cut", w0: 0, w1: 1 });
+    s().apply({ op: "cut", w0: 5, w1: 6 });
+    await vi.waitFor(() => expect(srv.held).toHaveLength(1));
+    await s().load("p", "h2");
+    srv.held.shift()!.fail("no connection");
+    await s().settled();
+    expect(srv.sent).toHaveLength(1); // the second cut was made on top of the first
+    expect(s().lost).toEqual({ pid: "p", hid: "h", message: "no connection" });
+    expect(s().error).toBeUndefined(); // the clip on screen is fine
+    s().dismissLost();
+    expect(s().lost).toBeNull();
+  });
+
+  it("an edit that fails after the editor was closed is reported; one that fails in the editor is shown there", async () => {
+    const { s, srv } = await setup(E0, true);
+    s().setWatched(true);
+    s().apply({ op: "cut", w0: 0, w1: 1 });
+    await vi.waitFor(() => expect(srv.held).toHaveLength(1));
+    srv.held.shift()!.fail("first");
+    await s().settled();
+    expect(s().error).toBe("first");
+    expect(s().lost).toBeNull();
+    s().apply({ op: "cut", w0: 0, w1: 1 });
+    s().setWatched(false); // on to Pick or Export
+    await vi.waitFor(() => expect(srv.held).toHaveLength(1));
+    srv.held.shift()!.fail("second");
+    await s().settled();
+    expect(s().lost).toMatchObject({ hid: "h", message: "second" });
   });
 
   it("does not queue an op the local port rejects", async () => {

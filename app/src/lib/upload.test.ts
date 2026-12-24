@@ -126,6 +126,24 @@ describe("uploadFile", () => {
     await expect(p).rejects.toMatchObject({ code: "failed" });
   });
 
+  it("the browser asks before leaving while a file is on its way, and only then", async () => {
+    const leave = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(leave()).toBe(false);
+    const p = uploadFile(file("a.mp4", "video/mp4"), "video", () => undefined);
+    await started();
+    expect(leave()).toBe(true);
+    FakeXHR.last!.status = 200;
+    FakeXHR.last!.onload?.();
+    await p;
+    expect(leave()).toBe(false);
+    const stopped = uploadFile(file("b.mp4", "video/mp4"), "video", () => undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(api.createUpload).toHaveBeenCalledTimes(2));
+    await started();
+    FakeXHR.last!.onerror?.();
+    await stopped;
+    expect(leave()).toBe(false);
+  });
+
   it("rejects when the network drops", async () => {
     const p = uploadFile(file("a.mp4", "video/mp4"), "video", () => undefined);
     await started();
@@ -134,8 +152,21 @@ describe("uploadFile", () => {
   });
 
   it("passes the engine's refusal of the request through", async () => {
-    api.createUpload.mockRejectedValue(new EngineError(400, "bad_request", "Not enough storage"));
-    await expect(uploadFile(file("a.mp4", "video/mp4"), "video", () => undefined)).rejects.toMatchObject({ message: "Not enough storage" });
+    api.createUpload.mockRejectedValue(new EngineError(400, "bad_request", "the file is empty"));
+    await expect(uploadFile(file("a.mp4", "video/mp4"), "video", () => undefined)).rejects.toMatchObject({ message: "the file is empty" });
+  });
+
+  it("does not tell people to delete files, which the website has no button for, when storage is full", async () => {
+    const full = new EngineError(400, "bad_request", "Not enough storage: the 10 GB limit would be exceeded. Delete some files first.");
+    api.createUpload.mockRejectedValue(full);
+    api.commitAsset.mockRejectedValue(full);
+    for (const refused of [uploadFile(file("a.mp4", "video/mp4"), "video", () => undefined), commitAsset("u/abc")]) {
+      const e = (await refused.catch((x) => x)) as EngineError;
+      expect(e).toBeInstanceOf(EngineError);
+      expect(e.message).toMatch(/^Not enough storage/);
+      expect(e.message).toMatch(/7 days/);
+      expect(e.message).not.toMatch(/delete some files/i);
+    }
   });
 });
 

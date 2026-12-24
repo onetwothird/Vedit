@@ -38,10 +38,10 @@ image = (
     .run_commands(f"pip install -e '{REPO}[studio,cloud]'")
     .pip_install("faster-whisper", "ctranslate2", "nvidia-cublas-cu12", "nvidia-cudnn-cu12")
     .add_local_dir(ROOT / "fonts", f"{REPO}/fonts")
-    .add_local_dir(ROOT / "templates", f"{REPO}/templates")
 )
 
 volume = modal.Volume.from_name("vedit-data", create_if_missing=True)
+# only for the API and the sweep: the step functions run ffmpeg on what visitors upload, so they get no secrets at all
 secrets = [modal.Secret.from_name("vedit-cloud")]
 # step output lines, one partition per job id (partitions expire on their own a day after their last put)
 lines_queue = modal.Queue.from_name("vedit-step-lines", create_if_missing=True)
@@ -68,18 +68,18 @@ def _step(job_id: str, stage: str, argv: list[str], env: dict[str, str], home: s
                                      commit=volume.commit, reload=volume.reload)
 
 
-@app.function(image=image, gpu=GPU, timeout=3600, volumes={DATA: volume}, secrets=secrets)
+@app.function(image=image, gpu=GPU, timeout=3600, volumes={DATA: volume})
 def step_gpu(job_id: str, stage: str, argv: list[str], env: dict[str, str], home: str | None) -> dict:
     _nvidia_library_path()
     return _step(job_id, stage, argv, env, home)
 
 
-@app.function(image=image, cpu=4, timeout=3600, volumes={DATA: volume}, secrets=secrets)
+@app.function(image=image, cpu=4, timeout=3600, volumes={DATA: volume})
 def step_cpu(job_id: str, stage: str, argv: list[str], env: dict[str, str], home: str | None) -> dict:
     return _step(job_id, stage, argv, env, home)
 
 
-@app.function(image=image, timeout=3600, volumes={DATA: volume}, secrets=secrets)
+@app.function(image=image, timeout=3600, volumes={DATA: volume})
 def download_models() -> None:
     """Admin: fetch every Whisper model the cloud uses into /data/models (VEDIT_MODELS)."""
     import subprocess
@@ -147,7 +147,7 @@ def _keep_warm_while_busy(engine, web_state, interval: float = 60.0) -> None:
 
 @app.function(image=image, volumes={DATA: volume}, secrets=secrets, max_containers=1, scaledown_window=300,
               timeout=3600)
-@modal.concurrent(max_inputs=100)
+@modal.concurrent(max_inputs=1000)  # every open page holds one for as long as it is open (its /events socket)
 @modal.asgi_app()
 def api():
     sys.path.insert(0, f"{REPO}/scripts")

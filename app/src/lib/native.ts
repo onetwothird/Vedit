@@ -4,6 +4,7 @@ import { isMock, isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import type { AnalyzeBody } from "../engine/types";
 import { t } from "../i18n/t";
+import { aiKeys } from "./aiKeys";
 import { assetName, isAssetRef, rememberAssetInfo } from "./assetInfo";
 import { rememberAsset } from "./overlayMedia";
 import { getAiProvider, type AiProvider } from "./prefs";
@@ -122,21 +123,14 @@ export function listenNativeDrop(h: DropHandlers): () => void {
   };
 }
 
-/** The analyze body with the user's AI key, only inside the desktop app and only when one is saved. Never logged. */
+/** The analyze body with the user's AI key, when one is set. Never logged. */
 export async function analyzeBody(): Promise<AnalyzeBody> {
-  const provider = getAiProvider();
-  if (!provider || !isTauri()) return {};
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const key = await invoke<string | null>("get_ai_key", { provider });
-    return key ? { ai: { provider, api_key: key } } : {};
-  } catch {
-    return {};
-  }
+  const ai = await aiOptions();
+  return ai ? { ai } : {};
 }
 
-/** The user's AI provider and key, when both are set in Settings (the desktop app's Credential Manager, or the mock
-    build's memory). Never logged. */
+/** The user's AI provider and key, when both are set in Settings (the desktop app's Credential Manager, elsewhere the
+    tab's memory). Never logged. */
 export async function aiOptions(): Promise<AnalyzeBody["ai"] | undefined> {
   const provider = getAiProvider();
   if (!provider) return undefined;
@@ -163,10 +157,9 @@ export async function pickFolderNative(): Promise<string | null> {
   return typeof res === "string" ? res : null;
 }
 
-// ---- the AI key: Credential Manager in the desktop app; in the mock build, memory only (never storage) ----------
+// ---- the AI key: Credential Manager in the desktop app; anywhere else, memory only (aiKeys.ts) -------------------
 
-const memoryKeys = new Map<string, string>();
-if (isMock() && typeof window !== "undefined") (window as unknown as { __veditMockKeys: Map<string, string> }).__veditMockKeys = memoryKeys;
+if (isMock() && typeof window !== "undefined") (window as unknown as { __veditMockKeys: Map<string, string> }).__veditMockKeys = aiKeys;
 
 async function keyCommand<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -175,17 +168,17 @@ async function keyCommand<T>(cmd: string, args: Record<string, unknown>): Promis
 
 export async function saveAiKey(provider: AiProvider, key: string): Promise<void> {
   if (isTauri()) await keyCommand("set_ai_key", { provider, key });
-  else memoryKeys.set(provider, key);
+  else aiKeys.set(provider, key);
 }
 
 export async function loadAiKey(provider: AiProvider): Promise<string | null> {
   if (isTauri()) return (await keyCommand<string | null>("get_ai_key", { provider })) || null;
-  return memoryKeys.get(provider) ?? null;
+  return aiKeys.get(provider) ?? null;
 }
 
 export async function removeAiKey(provider: AiProvider): Promise<void> {
   if (isTauri()) await keyCommand("delete_ai_key", { provider });
-  else memoryKeys.delete(provider);
+  else aiKeys.delete(provider);
 }
 
 /** Opens Explorer with the file selected. Desktop app only; throws if the file is gone. */

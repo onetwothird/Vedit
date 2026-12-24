@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -615,6 +616,9 @@ def main():
     if a.cmd == "voices":
         return
     edl = build_edl(story, root, build)
+    if os.environ.get("VEDIT_CLOUD") == "1":  # the website: only known, bounded settings reach ffmpeg
+        import edl_check
+        edl_check.check(edl)
     ep = build / "edl.json"
     save_json(edl, ep)
     print(f"[story] {len(edl['clips'])} clips -> {ep}")

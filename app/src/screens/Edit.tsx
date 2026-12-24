@@ -101,6 +101,10 @@ export default function Edit() {
     setLayer(null);
     void useClipStore.getState().load(id, hid);
   }, [id, hid]);
+  useEffect(() => {
+    useClipStore.getState().setWatched(true);
+    return () => useClipStore.getState().setWatched(false); // from here on a failed save is reported on the next screen
+  }, []);
 
   // the player fits the stage as the window resizes
   useEffect(() => {

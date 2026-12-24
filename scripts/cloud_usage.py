@@ -1,6 +1,7 @@
 """Usage metering for cloud mode: monthly processed-seconds limits (UTC), Supabase-backed or in-memory."""
 from __future__ import annotations
 
+import math
 import threading
 from datetime import datetime, timezone
 from typing import Any, Callable, Protocol
@@ -28,6 +29,13 @@ class Usage(Protocol):
     def status(self, uid: str) -> dict[str, float]: ...
     def charge(self, uid: str, job_id: str, seconds: float) -> None: ...
     def refund(self, job_id: str) -> None: ...
+
+
+def check_seconds(seconds) -> float:
+    """The length a job is charged: a finite number above zero. A negative or NaN one would add minutes, not use them."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("The length of this job could not be worked out, so it was not started")
+    return float(seconds)
 
 
 def _utc_now() -> datetime:
@@ -71,6 +79,7 @@ class MemoryUsage:
                     "seconds_limit": float(self._limits.get(uid, self.default_limit))}
 
     def charge(self, uid: str, job_id: str, seconds: float) -> None:
+        seconds = check_seconds(seconds)
         with self._lock:
             if job_id in self._charges:
                 return
@@ -167,6 +176,7 @@ class SupabaseUsage:
         return {"seconds_used": float(used), "seconds_limit": float(limit)}
 
     def charge(self, uid: str, job_id: str, seconds: float) -> None:
+        seconds = check_seconds(seconds)
         out = self._rpc(
             "vedit_charge",
             {

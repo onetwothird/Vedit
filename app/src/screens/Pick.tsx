@@ -9,7 +9,7 @@ import TourCoach from "../components/TourCoach";
 import { tourKey } from "../lib/tour";
 import { engine } from "../engine/client";
 import { useJob } from "../engine/events";
-import type { Aspect, AnalyzeResult, ClipView, Project, Transcript } from "../engine/types";
+import { EngineError, type Aspect, type AnalyzeResult, type ClipView, type Project, type Transcript } from "../engine/types";
 import { t } from "../i18n/t";
 import { isWhole, projectHome } from "../lib/projectKind";
 import { keptCount, sortClips, type ClipSort } from "../lib/clips";
@@ -31,6 +31,9 @@ const ASPECTS: Aspect[] = ["9:16", "1:1", "4:5", "16:9"];
 
 const plural = (key: string, n: number, vars: Record<string, string | number> = {}) =>
   t(`${key}.${n === 1 ? "one" : "other"}`, { n, ...vars });
+
+/** Why the engine refused (no minutes left, two jobs running), or `plain` when it could not be reached. */
+const reason = (e: unknown, plain: string): string => (e instanceof EngineError && e.status !== 0 ? e.message : plain);
 
 function lastAnalyze(p: Project): AnalyzeResult | undefined {
   const j = p.last_job;
@@ -159,8 +162,8 @@ export default function Pick() {
     try {
       await engine.analyze(id, { ...(await analyzeBody()), category: suggestion });
       navigate(`/p/${id}/import`); // Import follows the running analysis and returns here when it is done
-    } catch {
-      setError(t("pick.suggest.error"));
+    } catch (e) {
+      setError(reason(e, t("pick.suggest.error")));
     } finally {
       setStarting(false);
     }
@@ -204,8 +207,8 @@ export default function Pick() {
     try {
       const started = await engine.analyze(id, { ...(await analyzeBody()), max_clips: Math.min(clips.length + MORE_CLIPS, MAX_CLIPS) });
       setJobId(started.id);
-    } catch {
-      setError(t("pick.error.more"));
+    } catch (e) {
+      setError(reason(e, t("pick.error.more")));
     } finally {
       setStarting(false);
     }

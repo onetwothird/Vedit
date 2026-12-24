@@ -4,6 +4,7 @@
 import { engine } from "../engine/client";
 import { EngineError, type Asset, type AssetKind, type Usage } from "../engine/types";
 import { t } from "../i18n/t";
+import { holdPage } from "./unload";
 
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
@@ -56,6 +57,12 @@ export function tooLargeMessage(kind: AssetKind): string {
   return t("upload.toolarge", { what: t(`upload.kind.${kind}`), limit: sizeLabel(KIND_LIMITS[kind]) });
 }
 
+/** The engine's "not enough storage" ends with "Delete some files first", which nothing on the website can do yet: say
+    what really frees space. Any other error is passed on as it is. */
+function explained(e: unknown): unknown {
+  return e instanceof EngineError && /not enough storage/i.test(e.message) ? new EngineError(e.status, e.code, t("upload.storagefull")) : e;
+}
+
 const aborted = (): UploadError => new UploadError("aborted", t("upload.cancelled"));
 
 function put(url: string, file: File, contentType: string, onProgress: (pct: number) => void, signal?: AbortSignal): Promise<void> {
@@ -94,16 +101,21 @@ export async function uploadFile(
   if (signal?.aborted) throw aborted();
   if (file.size > KIND_LIMITS[kind]) throw new UploadError("too_large", tooLargeMessage(kind));
   const type = contentTypeOf(file, kind);
-  let ticket;
+  const release = holdPage(); // closing or reloading the tab now would lose what has been sent
   try {
-    ticket = await engine.createUpload({ kind, name: file.name, size: file.size, content_type: type });
-  } catch (e) {
+    let ticket;
+    try {
+      ticket = await engine.createUpload({ kind, name: file.name, size: file.size, content_type: type });
+    } catch (e) {
+      if (signal?.aborted) throw aborted();
+      throw explained(e); // the engine's own words (storage full, wrong file type, sign in)
+    }
     if (signal?.aborted) throw aborted();
-    throw e; // the engine's own words (storage full, wrong file type, sign in)
+    await put(ticket.url, file, type, onProgress, signal);
+    return { upload_key: ticket.upload_key };
+  } finally {
+    release();
   }
-  if (signal?.aborted) throw aborted();
-  await put(ticket.url, file, type, onProgress, signal);
-  return { upload_key: ticket.upload_key };
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -118,7 +130,7 @@ export async function commitAsset(uploadKey: string): Promise<Asset> {
         await sleep(500 * (attempt + 1));
         continue;
       }
-      throw e;
+      throw explained(e);
     }
   }
 }

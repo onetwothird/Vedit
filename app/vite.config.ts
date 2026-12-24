@@ -1,6 +1,7 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import type { Plugin } from "vite";
 
 const version = (JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf-8")) as { version: string }).version;
@@ -14,6 +15,31 @@ function dropLocalMedia(): Plugin {
     apply: "build",
     enforce: "pre",
     load: (id) => (local.test(id.split("?")[0]) ? "export default \"\";" : null),
+  };
+}
+
+/** Everything in public/ goes into a build except public/mock, which only the mock engine reads and which can hold
+    third-party footage on a developer's computer. Vite's own copy takes the whole folder, so it is switched off: what
+    is not wanted is never written, and the source files are not touched. */
+function publicFiles(): Plugin {
+  let dir = "";
+  let mock = false;
+  return {
+    name: "public-files",
+    apply: "build",
+    config: () => ({ build: { copyPublicDir: false } }),
+    configResolved(c) {
+      dir = c.publicDir;
+      mock = c.env.VITE_ENGINE === "mock";
+    },
+    generateBundle() {
+      for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+        if (!f.isFile()) continue;
+        const path = join(f.parentPath, f.name);
+        const fileName = relative(dir, path).replaceAll("\\", "/");
+        if (mock || !fileName.startsWith("mock/")) this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
+      }
+    },
   };
 }
 
@@ -39,7 +65,7 @@ function mockStorage(): Plugin {
 export default defineConfig({
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(version) },
-  plugins: [dropLocalMedia(), mockStorage(), react()],
+  plugins: [dropLocalMedia(), publicFiles(), mockStorage(), react()],
   // 5173: the engine allows this dev origin. src-tauri/target churns during tauri dev; Vite must not watch it.
   server: { port: 5173, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   clearScreen: false,
