@@ -210,6 +210,19 @@ def test_not_a_video_is_400_and_cleaned(client, storage, cfg, usage):
     assert used(usage) == 0
 
 
+@pytest.mark.parametrize("body", [
+    b"#EXTM3U\n#EXTINF:2.0,\n/data/users/someone/work/x/source.mp4\n",
+    b"ID3\x04\x00\x00\x00\x00\x00\x0a" + bytes(10) + b"#EXTM3U\n#EXTINF:2.0,\n/data/x.mp4\n",  # ffmpeg steps over the tag
+    b"ffconcat version 1.0\nfile source.mp4\n",
+])
+def test_a_playlist_named_mp4_is_refused_before_anything_reads_it(client, storage, cfg, usage, monkeypatch, body):
+    monkeypatch.setattr(studio_server, "cached_probe", lambda path: pytest.fail("ffprobe would open the files it names"))
+    r = make_project(client, storage, body)
+    assert r.status_code == 400 and "playlist" in r.json()["detail"]
+    assert_nothing_left(cfg, storage)
+    assert used(usage) == 0
+
+
 # ---- analyse ---------------------------------------------------------------------------------------------------
 
 def test_analyze_charges_duration_and_runs_cloud_steps(client, storage, usage, runner, cfg):
