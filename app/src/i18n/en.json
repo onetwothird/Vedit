@@ -155,6 +155,8 @@
   "edit.clips.keys": "↑ ↓ to switch",
   "edit.error.keep": "Couldn't save that change. Check that Vedit is still running, then try again.",
   "edit.error.save": "Couldn't save the last edit, so it was undone: {msg}",
+  "edit.lost": "Your last changes to a clip were not saved: {msg}",
+  "edit.lost.open": "Open the clip",
   "edit.error.load": "Couldn't load this clip. Check that Vedit is still running, then try again.",
   "edit.error.transcript": "Couldn't load the transcript, so words, captions and the timeline can't be shown. Try again in a moment.",
   "edit.error.ranges": "This clip's edit doesn't match its transcript, so the timeline can't be placed: {msg}",

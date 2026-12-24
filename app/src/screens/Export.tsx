@@ -11,6 +11,7 @@ import type { Aspect, ExportBody, ExportLink, ExportResult, Job, Project, Projec
 import { t } from "../i18n/t";
 import { frameSize, parseAspect, RESOLUTIONS, type Resolution } from "../lib/frame";
 import { defaultFormat, isWhole } from "../lib/projectKind";
+import { useClipStore } from "../edit/edlStore";
 import { sortClips } from "../lib/clips";
 import { CLOUD_ACTIVE_JOBS, clearExports, dropWaiting, retryExport, rowState, startExports, useExportQueue, type ExportRow } from "../lib/exportQueue";
 import { baseName, pickFolderNative, showInFolder } from "../lib/native";
@@ -282,6 +283,15 @@ export default function Export() {
   async function start() {
     if (!id || starting || blocked || !chosen.length || !(formats.size || (customOn && customOk))) return;
     setStarting(true);
+    // an edit made a moment ago may still be on its way: the export must have it. If it cannot be saved the notice says
+    // so, and the person decides whether to export without it
+    const before = useClipStore.getState().lost;
+    await useClipStore.getState().settled();
+    const lost = useClipStore.getState().lost;
+    if (lost && lost !== before && lost.pid === id) {
+      if (live.current) setStarting(false);
+      return;
+    }
     const others = await seedActive(id); // jobs we had not heard of are running: wait for them instead
     if (!live.current) return;
     setStarting(false);

@@ -3,10 +3,15 @@
 // Ops are applied to the local view at once (timeline.ts) and sent to the engine one at a time; the rest wait in a queue.
 // Each server reply reconciles `view`. A failed op rolls the view and history back to the last server-confirmed state,
 // drops the failed entry and everything queued behind it, and sets `error`. undo/redo ride the same queue.
+//
+// Every clip has a line of its own. Opening another clip leaves the old line running until its edits are sent; the new
+// clip loads meanwhile. An edit that fails when nobody is looking at its clip any more is reported in `lost`.
 
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { engine as defaultEngine } from "../engine/client";
+import { isWeb } from "../engine/flavor";
 import type { ClipOp, ClipView, Engine, Transcript } from "../engine/types";
+import { holdPage } from "../lib/unload";
 import { withInverse, type HistoryEntry } from "./inverse";
 import { applyLocal, type Op } from "./timeline";
 
@@ -22,17 +27,38 @@ export interface ClipState {
   future: HistoryEntry[];
   saving: boolean;
   error?: string;
+  /** Edits that could not be saved after their clip was left (or the editor was), until dismissed. */
+  lost: LostEdits | null;
   load: (pid: string, hid: string) => Promise<void>;
   apply: (op: Op) => void;
   undo: () => void;
   redo: () => void;
+  /** The editor is on screen, so a failed edit is shown there. */
+  setWatched: (on: boolean) => void;
+  /** Resolves when every edit made so far has been saved or has failed. */
+  settled: () => Promise<void>;
+  dismissLost: () => void;
+}
+
+export interface LostEdits {
+  pid: string;
+  hid: string;
+  message: string;
 }
 
 type ClipEngine = Pick<Engine, "clip" | "patchClip" | "transcript">;
 
 type Job =
-  | { kind: "ops"; gen: number; ops: Op[]; past: HistoryEntry[]; future: HistoryEntry[] } // past/future: history once confirmed
-  | { kind: "load"; gen: number; pid: string; hid: string };
+  | { kind: "ops"; ops: Op[]; past: HistoryEntry[]; future: HistoryEntry[] } // past/future: history once confirmed
+  | { kind: "load" };
+
+/** One clip's work with the engine (ops, loads), run one at a time in order. */
+interface Line {
+  pid: string;
+  hid: string;
+  queue: Job[];
+  running: Promise<void> | null;
+}
 
 /** The wire form of an op: the store's own `prev` bookkeeping stays local. */
 function wire(op: Op): ClipOp {
@@ -44,89 +70,103 @@ function wire(op: Op): ClipOp {
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function createClipStore(eng: ClipEngine): UseBoundStore<StoreApi<ClipState>> {
-  let generation = 0; // bumped when a different clip is loaded: work for the old clip is dropped
+  let line: Line | null = null; // the clip on screen
+  const leaving = new Map<string, Promise<void>>(); // clips left while their edits were still being sent
   let transcript: Transcript | null = null;
-  let queue: Job[] = []; // everything that talks to the engine (ops, loads) runs here, one at a time
-  let running = false;
   let rollingBack = false;
   let deferred: (() => void)[] = []; // edits made during a rollback wait for it
   let confirmed: { view: ClipView; past: HistoryEntry[]; future: HistoryEntry[] } | null = null;
+  let watched = false;
+  let release: (() => void) | null = null; // the website: the browser asks before a reload would drop an edit
+
+  const keyOf = (l: { pid: string; hid: string }): string => `${l.pid}/${l.hid}`;
+  const hasOps = (l: Line | null): boolean => !!l && l.queue.some((j) => j.kind === "ops");
 
   return create<ClipState>()((set, get) => {
-    const hasOps = () => queue.some((j) => j.kind === "ops");
-    const sync = () => set({ saving: hasOps() || rollingBack });
+    const sync = () => set({ saving: hasOps(line) || rollingBack });
+    const report = (l: Line, e: unknown) => set({ lost: { pid: l.pid, hid: l.hid, message: message(e) } });
 
-    async function runLoad(job: Extract<Job, { kind: "load" }>): Promise<void> {
+    function hold(): void {
+      const busy = hasOps(line) || leaving.size > 0;
+      if (busy && !release && isWeb()) release = holdPage();
+      else if (!busy && release) {
+        release();
+        release = null;
+      }
+    }
+
+    async function runLoad(l: Line): Promise<void> {
       try {
-        const [view, tr] = await Promise.all([eng.clip(job.pid, job.hid), eng.transcript(job.pid).catch(() => null)]);
-        if (job.gen !== generation) return;
+        await leaving.get(keyOf(l)); // back on a clip whose last edits are still being sent: load it with them in
+        const [view, tr] = await Promise.all([eng.clip(l.pid, l.hid), eng.transcript(l.pid).catch(() => null)]);
+        if (l !== line) return;
         transcript = tr;
         confirmed = { view, past: confirmed?.past ?? [], future: confirmed?.future ?? [] };
         set({ view, error: undefined }); // a load that works clears an earlier load failure
       } catch (e) {
-        if (job.gen === generation) set({ error: message(e) });
+        if (l === line) set({ error: message(e) });
       }
     }
 
-    async function runOps(job: Extract<Job, { kind: "ops" }>): Promise<void> {
-      const { pid, hid } = get();
+    async function runOps(l: Line, job: Extract<Job, { kind: "ops" }>): Promise<void> {
       let sent = 0;
       try {
         let reply: ClipView | undefined;
         for (const op of job.ops) {
-          reply = await eng.patchClip(pid!, hid!, wire(op));
+          reply = await eng.patchClip(l.pid, l.hid, wire(op));
           sent++;
         }
-        if (job.gen !== generation) return;
-        queue.shift();
+        l.queue.shift();
+        if (l !== line) return; // saved, and another clip is on screen
         confirmed = { view: reply!, past: job.past, future: job.future };
         // while ops are still queued the optimistic view is ahead of this reply, so keep it
-        set((s) => ({ view: hasOps() ? s.view : reply! }));
+        set((s) => ({ view: hasOps(l) ? s.view : reply! }));
       } catch (e) {
-        if (job.gen !== generation) return;
+        l.queue = []; // the failed op and everything queued behind it
+        if (l !== line) return report(l, e);
         rollingBack = true;
-        queue = []; // the failed op and everything queued behind it
         set({ saving: true });
         let { view, past, future } = confirmed!;
         if (sent > 0) {
           // a half-sent multi-op undo: show what the server really has, and start the history over
-          view = await eng.clip(pid!, hid!).catch(() => view);
+          view = await eng.clip(l.pid, l.hid).catch(() => view);
           past = [];
           future = [];
         }
-        if (job.gen !== generation) return; // another clip was loaded meanwhile
+        if (l !== line) return report(l, e); // another clip was opened meanwhile
         confirmed = { view, past, future };
         rollingBack = false;
         set({ view, past, future, saving: false, error: message(e) });
+        if (!watched) report(l, e);
         const waiting = deferred;
         deferred = [];
         waiting.forEach((fn) => fn());
       }
     }
 
-    async function pump(): Promise<void> {
-      if (running) return;
-      running = true;
+    async function drain(l: Line): Promise<void> {
       try {
-        while (queue.length) {
-          const job = queue[0];
-          if (job.gen !== generation) { queue.shift(); continue; }
-          if (job.kind === "load") {
-            await runLoad(job);
-            if (queue[0] === job) queue.shift();
-          } else {
-            await runOps(job);
+        while (l.queue.length) {
+          const job = l.queue[0];
+          if (job.kind === "ops") await runOps(l, job);
+          else {
+            if (l === line) await runLoad(l);
+            if (l.queue[0] === job) l.queue.shift();
           }
         }
       } finally {
-        running = false;
-        if (!rollingBack) sync();
+        l.running = null;
+        if (l === line && !rollingBack) sync();
+        hold();
       }
     }
+    const pump = (l: Line): void => {
+      if (!l.running) l.running = drain(l);
+    };
 
     function enqueue(ops: Op[], past: HistoryEntry[], future: HistoryEntry[]): void {
       const { view } = get();
-      if (!view) return;
+      if (!view || !line) return;
       let next: ClipView;
       try {
         next = applyLocal(view, ops, transcript);
@@ -134,9 +174,10 @@ export function createClipStore(eng: ClipEngine): UseBoundStore<StoreApi<ClipSta
         set({ error: message(e) });
         return;
       }
-      queue.push({ kind: "ops", gen: generation, ops, past, future });
+      line.queue.push({ kind: "ops", ops, past, future });
       set({ view: next, past, future, saving: true, error: undefined });
-      void pump();
+      hold();
+      pump(line);
     }
 
     const whenSettled = (fn: () => void): void => {
@@ -145,26 +186,36 @@ export function createClipStore(eng: ClipEngine): UseBoundStore<StoreApi<ClipSta
     };
 
     return {
-      pid: null, hid: null, view: null, past: [], future: [], saving: false, error: undefined,
+      pid: null, hid: null, view: null, past: [], future: [], saving: false, error: undefined, lost: null,
 
       load(pid, hid) {
-        const same = get().pid === pid && get().hid === hid;
-        const job: Job = { kind: "load", gen: same ? generation : ++generation, pid, hid };
-        if (same) {
-          queue.push(job); // a refresh behind this clip's pending edits
+        const job: Job = { kind: "load" };
+        if (line && line.pid === pid && line.hid === hid) {
+          line.queue.push(job); // a refresh behind this clip's pending edits
         } else {
-          queue = [job]; // the old clip's pending ops are dropped
+          const old = line;
+          if (old?.running && (hasOps(old) || rollingBack)) {
+            // the old clip's edits go on being sent, to the old clip
+            const key = keyOf(old);
+            const done: Promise<void> = old.running.finally(() => {
+              if (leaving.get(key) === done) leaving.delete(key);
+              hold();
+            });
+            leaving.set(key, done);
+          }
+          line = { pid, hid, queue: [job], running: null };
           deferred = [];
           rollingBack = false;
           transcript = null;
           confirmed = null;
           set({ pid, hid, view: null, past: [], future: [], saving: false, error: undefined });
         }
+        const l = line;
         const done = new Promise<void>((resolve) => {
-          const poll = () => (queue.includes(job) ? setTimeout(poll, 0) : resolve());
+          const poll = () => (l.queue.includes(job) ? setTimeout(poll, 0) : resolve());
           poll();
         });
-        void pump();
+        pump(l);
         return done;
       },
 
@@ -199,6 +250,16 @@ export function createClipStore(eng: ClipEngine): UseBoundStore<StoreApi<ClipSta
           if (entry) enqueue([entry.op], [...past, entry], rest);
         });
       },
+
+      setWatched(on) {
+        watched = on;
+      },
+
+      async settled() {
+        while (line?.running || leaving.size) await Promise.all([line?.running, ...leaving.values()]);
+      },
+
+      dismissLost: () => set({ lost: null }),
     };
   });
 }

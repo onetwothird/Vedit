@@ -16,13 +16,15 @@ const exportJob = (id: string, state: Job["state"]): Job => ({
   id, project_id: "p1", kind: "export", state, stage: "render 1/1", pct: 0, message: "", error: null, result: null,
 });
 
-const fake = vi.hoisted(() => ({ getProject: vi.fn(), activeJobs: vi.fn(), cancelJob: vi.fn(), exportClips: vi.fn(), getJob: vi.fn(), projectExports: vi.fn() }));
+const fake = vi.hoisted(() => ({ getProject: vi.fn(), activeJobs: vi.fn(), cancelJob: vi.fn(), exportClips: vi.fn(), getJob: vi.fn(), projectExports: vi.fn(),
+  clip: vi.fn(), transcript: vi.fn(), patchClip: vi.fn() }));
 vi.mock("../engine/client", () => ({
   engine: fake, isTauri: () => false, isMock: () => true, fetchEngineInfo: vi.fn(), onJobResult: () => () => undefined,
 }));
 
 import { jobStore } from "../engine/events";
 import Export from "./Export";
+import { useClipStore } from "../edit/edlStore";
 
 let host: HTMLElement;
 let root: Root;
@@ -113,6 +115,43 @@ describe("Export actions", () => {
     await act(async () => { cancel.click(); }); // the button the person was pressing
     await flush();
     expect(host.textContent).toContain("1 clip exported");
+  });
+});
+
+describe("Export right after an edit", () => {
+  const edit = async (answer: Promise<unknown>) => {
+    fake.clip.mockResolvedValue({ edl: { clips: [{ src: "main", words: [0, 9] }] }, kept_ranges: [], captions: { events: [] } });
+    fake.transcript.mockResolvedValue(null);
+    fake.patchClip.mockReturnValue(answer);
+    await act(async () => { await useClipStore.getState().load("p1", `h${Math.random()}`); });
+    await act(async () => { useClipStore.getState().apply({ op: "cut", w0: 0, w1: 1 }); });
+  };
+
+  it("waits until the edit is saved, so the file has it", async () => {
+    let saved!: (v: unknown) => void;
+    await edit(new Promise((r) => (saved = r)));
+    fake.exportClips.mockResolvedValue(exportJob("after", "running"));
+    await act(async () => { button(/^Export 1 clip$/).click(); });
+    await flush();
+    expect(fake.exportClips).not.toHaveBeenCalled();
+    await act(async () => { saved({ edl: { clips: [{ src: "main", words: [2, 9] }] }, kept_ranges: [], captions: { events: [] } }); });
+    await flush();
+    expect(fake.exportClips).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not export when the edit could not be saved, and says so", async () => {
+    let refuse!: (e: Error) => void;
+    await edit(new Promise((_, j) => (refuse = j)));
+    fake.exportClips.mockResolvedValue(exportJob("without", "running"));
+    await act(async () => { button(/^Export 1 clip$/).click(); });
+    await act(async () => { refuse(new Error("no connection")); });
+    await flush();
+    expect(fake.exportClips).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Your last changes to a clip were not saved: no connection");
+    await act(async () => { button(/^Export 1 clip$/).click(); }); // told once: the person's choice now
+    await flush();
+    expect(fake.exportClips).toHaveBeenCalledTimes(1);
+    act(() => useClipStore.getState().dismissLost());
   });
 });
 
