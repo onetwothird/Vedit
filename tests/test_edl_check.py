@@ -28,6 +28,7 @@ def layer(**over):
 
 
 BAD = [
+    base(color={"brightness": 10 ** 400}), base(output={"crf": -10 ** 400}),
     base(color={"brightness": READ}), base(color={"contrast": READ}), base(color={"saturation": NAN}),
     base(color={"gamma": INF}), base(color={"brightness": True}), base(color={"hue": 1}), base(color=[1]),
     base(audio={"target_lufs": READ}), base(audio={"target_lufs": NAN}), base(audio={"target_lufs": 3}),
@@ -155,3 +156,9 @@ def test_a_patch_is_checked_for_its_own_section_only():
     with pytest.raises(ValueError):
         edl_check.check_patch(edl, "captions")
     assert math.isfinite(edl["color"]["brightness"])
+
+
+@pytest.mark.parametrize("typed, name", [
+    ("Anton, sans-serif", "Anton"), ("'DM Serif Display', serif", "DM Serif Display"), (" Poppins ", "Poppins"), ("", "")])
+def test_the_first_font_of_a_list_is_the_one_meant(typed, name):
+    assert edl_check.font_name(typed) == name
