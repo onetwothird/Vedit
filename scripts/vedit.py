@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ffmpeg_bin, py_cmd  # noqa: E402
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 HERE = Path(__file__).resolve().parent
 CMDS = {
     "auto": "auto.py", "thumbs": "thumbs.py", "analyze": "analyze.py", "autocut": "autocut.py",

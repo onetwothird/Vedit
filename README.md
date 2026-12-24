@@ -324,8 +324,11 @@ rights; it installs for the current user.
 
 Updates are signed. The private updater key lives outside the repo (`%USERPROFILE%\.tauri\vedit-updater.key`, made
 with `npx tauri signer generate`); only its public half is in `tauri.conf.json`. Keep a backup of the private key:
-without it, installed copies can't be updated. A release uploads the setup `.exe`, its `.sig` and a `latest.json` to
-GitHub Releases, where the app checks for updates.
+without it, installed copies can't be updated.
+
+`python packaging/release_files.py` then puts everything a release needs in `dist_release/<version>/`: the setup `.exe`,
+its `.sig`, `latest.json`, the command line and the Claude Code skill. Upload all of them to GitHub Releases. Installed
+apps read `latest.json` to find an update, so a release without it leaves them on their old version.
 
 FFmpeg is a separate program under its own license, shipped beside the app with its license file.
 
@@ -356,7 +359,7 @@ To put it online, follow [`cloud/README.md`](cloud/README.md): the accounts, key
 
 ## Languages
 
-> New since 0.3.0: the command line and the drag-and-drop files have this now, and the Windows app gets it with its next release.
+> New in 0.4.0, in the Windows app, on the command line and in the drag-and-drop files.
 
 **Speech and captions: 100 languages**, plus Taglish (mixed English and Filipino). Choose the one you speak, or let Vedit
 listen to the start and find it. English uses a small, fast speech model; every other language uses the most accurate one,

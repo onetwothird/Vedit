@@ -1,6 +1,8 @@
 import subprocess
 
-from captions import TEXT_FONT, ass_time, srt_time
+import pytest
+
+from captions import TEXT_FONT, ass_time, merge_fast, srt_time
 from common import ffmpeg_bin, filter_path, hex_to_ass, parse_time, ts
 from render import atempo_chain
 from transcribe import build
@@ -58,3 +60,17 @@ def test_a_quote_in_a_path_reaches_ffmpeg_whole(tmp_path):
     r = subprocess.run([ffmpeg_bin("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64:d=0.1", "-vf", vf,
                         "-f", "null", "-"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("before", [[], ["sunrise."], ["We left before", "sunrise."]])
+def test_a_short_last_caption_joins_the_one_before_it(before):
+    """Every word is shown once: joining the last two captions must not touch the ones before them."""
+    t, groups = 0.0, []
+    for text in [*before, "The sea was calm", "all."]:
+        words = text.split()
+        step = (0.3 if text == "all." else 0.9) / len(words)
+        groups.append([{"text": w, "ostart": t + k * step, "oend": t + (k + 1) * step, "clip": len(groups) if text in before else 9}
+                       for k, w in enumerate(words)])
+        t += 1.0 if text in before else 0.9
+    joined = [" ".join(w["text"] for w in g) for g in merge_fast(groups, max_words=4, max_chars=20, min_show=0.7)]
+    assert joined == [*before, "The sea was calm all."]

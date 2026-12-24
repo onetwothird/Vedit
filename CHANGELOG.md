@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-24
 
 **New**
 - **About 100 languages**: speech, captions and clip picking work in 100 languages plus Taglish, chosen from a searchable
@@ -23,6 +23,8 @@
 - The website keeps its built files in the browser between visits, and its script no longer carries the demo engine
 
 **Fixed**
+- A short last caption could replace the caption before it and show the last line twice, or stop the export of a very short
+  clip (`merge_fast`)
 - A video in a folder with a quote in its name ("Lito's videos") exports. Joining the clips, titles and colour looks all failed
 - A photo story in Japanese, Chinese, Thai or another language written without spaces shows its real length
 
@@ -33,7 +35,7 @@
 **Removed**
 - The Fact Reels starter kit. `vedit reels build` still builds a kit you already have; `vedit reels new` says so
 
-**Earlier in this version**
+**Also**
 - Game and event scoring decodes with all CPU threads and runs its motion and scene passes side by side: a 40 s 1080p120
   clip went from 23 s to 13 s. A 1 hour 720p30 recording is scored in about 3.5 minutes
 - **Automatic chapters** for a whole video of 6 minutes or more (a vlog, tutorial or long talk): split at the longest pauses,
