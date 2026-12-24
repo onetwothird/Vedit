@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-25
 
 **New**
 - **Gameplay stays whole in a vertical clip**: the recording fits the width with a blurred copy behind it, so the minimap, the
