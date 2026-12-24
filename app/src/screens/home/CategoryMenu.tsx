@@ -61,17 +61,18 @@ export default function CategoryMenu() {
           const { key, to, isNew } = card;
           return (
             <li key={key} className={`cat-item cat-${key}`}>
-              <Link className="cat-card" to={to} data-tile aria-labelledby={`cat-${key}-t`} aria-describedby={`cat-${key}-d`}>
+              <div className="cat-card">
                 <Art card={card} />
+                {isNew && <span className="cat-new">{t("home.menu.new")}</span>}
                 <span className="cat-text">
-                  <span className="cat-title">
-                    <span id={`cat-${key}-t`}>{t(`home.tile.${key}.title`)}</span>
-                    {isNew && <span className="cat-new">{t("home.menu.new")}</span>}
-                  </span>
+                  <span id={`cat-${key}-t`} className="cat-title">{t(`home.tile.${key}.title`)}</span>
                   <span id={`cat-${key}-d`} className="cat-desc">{t(`home.tile.${key}.desc`)}</span>
-                  <span className="cat-cta">{t(`home.tile.${key}.cta`)}</span>
+                  {/* its ::after covers the whole card, so a click anywhere opens it */}
+                  <Link id={`cat-${key}-c`} className="cat-cta" to={to} data-tile aria-labelledby={`cat-${key}-t cat-${key}-c`} aria-describedby={`cat-${key}-d`}>
+                    {t(`home.tile.${key}.cta`)}
+                  </Link>
                 </span>
-              </Link>
+              </div>
               <Link className="cat-tour" to={guidePath(key)} aria-describedby={`cat-${key}-t`}>{t("home.menu.tour")}</Link>
             </li>
           );
