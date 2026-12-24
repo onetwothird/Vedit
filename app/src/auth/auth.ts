@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import { isMock } from "../engine/client";
+import { isWeb } from "../engine/flavor";
+import { reloadPage } from "../lib/unload";
+import { claimPage, onSessionChecked } from "./accessToken";
 import { AuthError, checkCredentials, read, write, type Account, type AuthErrorCode, type AuthProvider } from "./core";
 import { desktopHandoff } from "./desktopLink";
 import { supabaseConfig, supabaseProvider } from "./supabase";
@@ -11,6 +14,7 @@ export * from "./core";
    neither answers "not_configured" while the app stays usable without signing in. */
 
 const SESSION = "vedit.account";
+const STORED = [SESSION, "vedit.session"]; // where the demo and the Supabase provider keep who is signed in
 const USERS = "vedit.demo.users";
 export const SKIPPED = "vedit.signin.skipped";
 
@@ -66,14 +70,24 @@ interface AuthState {
 }
 
 export function createAuthStore(provider: AuthProvider) {
+  /** Whether `account` may use this page. On the website a page belongs to one account: for another one it is loaded
+      again, so nothing of the first (projects, edits, brand kit) can be shown to or saved into the second. */
+  const mayStay = (account: Account | null): boolean => {
+    if (!account || !isWeb() || claimPage(account.id)) return true;
+    reloadPage();
+    return false;
+  };
+  const first = provider.restore();
+  mayStay(first);
   const store = create<AuthState>((set) => ({
-    account: provider.restore(),
+    account: first,
     busy: false,
     error: null,
     async run(task) {
       set({ busy: true, error: null });
       try {
         const account = await task(provider);
+        if (!mayStay(account)) return true; // the page is loading again, as the new account
         set({ account, busy: false });
         return true;
       } catch (e) {
@@ -90,9 +104,23 @@ export function createAuthStore(provider: AuthProvider) {
   if (provider.resume) {
     store.setState({ busy: true });
     provider.resume().then(
-      (account) => store.setState({ account, busy: false }),
+      (account) => void (mayStay(account) && store.setState({ account, busy: false })),
       (e) => store.setState({ busy: false, error: e instanceof AuthError ? e.code : "unknown" }),
     );
+  }
+
+  /** The saved session changed behind this page's back: another tab signed in or out, or a refresh was refused. */
+  const reread = (): void => {
+    const saved = provider.restore();
+    const shown = store.getState().account;
+    if (!mayStay(saved)) return store.setState({ account: null }); // nothing more to do or see here until it has loaded
+    if (JSON.stringify(saved) !== JSON.stringify(shown)) store.setState({ account: saved });
+  };
+  onSessionChecked(reread);
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", (e) => {
+      if (e.key === null || STORED.includes(e.key)) reread();
+    });
   }
   return store;
 }

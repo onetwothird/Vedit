@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ token: "tok-1", calls: 0 }));
 vi.mock("../auth/accessToken", () => ({
+  signedInUserId: () => null, claimPage: () => true,
   getAccessToken: async () => {
     session.calls++;
     return session.token;

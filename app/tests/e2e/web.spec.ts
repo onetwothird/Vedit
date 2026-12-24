@@ -496,3 +496,19 @@ test.describe("usage meter", () => {
     await expect(page.getByText("Save finished clips")).toHaveCount(0);
   });
 });
+
+test.describe("two tabs", () => {
+  test("a different account signed in elsewhere loads this page again as that account; signing out there ends here too", async ({ context, page }) => {
+    await page.goto("/#/settings");
+    await expect(page.locator(".who-email")).toHaveText("demo.creator@gmail.com");
+    const tab = await context.newPage();
+    await tab.goto("/#/terms");
+    await page.evaluate(() => { (window as unknown as { __first?: boolean }).__first = true; });
+    await tab.evaluate(() => localStorage.setItem("vedit.account", JSON.stringify(
+      { id: "someone-else", name: "Someone Else", email: "someone-else@example.com", provider: "email", plan: "free" })));
+    await expect(page.locator(".who-email")).toHaveText("someone-else@example.com");
+    expect(await page.evaluate(() => (window as unknown as { __first?: boolean }).__first)).toBeUndefined(); // a new page: nothing kept
+    await tab.evaluate(() => localStorage.removeItem("vedit.account"));
+    await expect(page).toHaveURL(/#\/signin$/);
+  });
+});
