@@ -141,3 +141,12 @@ def test_open_file_probe(smoke, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(smoke, "probe_volume", ProbeVolume(smoke, broken=True))
     smoke.report_open_file(smoke.volume_open_file_probe())
     assert smoke.results[-1][1] is False
+
+
+def test_the_render_check_is_reported(smoke, capsys):
+    smoke.render_checks(lambda: {"ok": True, "ffmpeg": "ffmpeg version 7.1", "problems": []})
+    smoke.render_checks(lambda: {"ok": False, "ffmpeg": "x", "problems": ["the captions are not drawn"]})
+    smoke.render_checks()  # nothing deployed: the stand-in has no Function
+    assert [ok for _, ok, _ in smoke.results] == [True, False, False]
+    out = capsys.readouterr().out
+    assert "PASS  export with text and captions: ffmpeg version 7.1" in out and "the captions are not drawn" in out

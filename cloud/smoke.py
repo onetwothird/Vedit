@@ -4,8 +4,9 @@ deploy"):
 
     modal run cloud/smoke.py
 
-It checks the API (/health, /doctor, /usage, a tiny image upload that is committed, listed and deleted again) and
-the Modal behaviour the engine relies on but that could not be tested offline:
+It checks the API (/health, /doctor, /usage, a tiny image upload that is committed, listed and deleted again), makes a
+3-second export with a text layer, captions and a crossfade in the deployed image, and checks the Modal behaviour the
+engine relies on but that could not be tested offline:
   - Volume.reload() with uncommitted writes in the container: it must not raise or drop them
   - Volume.reload() with a file open: it may raise, and must work again once the file is closed (the engine retries)
   - Function.update_autoscaler() called from inside a running function
@@ -149,6 +150,16 @@ def upload_round_trip(base: str, token: str, request: Http = http) -> None:
         report("upload cleanup", status == 200, "test image deleted" if status == 200 else _why(status, raw))
 
 
+def render_checks(render: Callable[[], dict] | None = None) -> None:
+    """The deployed image's own ffmpeg, fonts and render script (modal_app.py's render_check)."""
+    name = "export with text and captions"
+    try:
+        out = (render or modal.Function.from_name("vedit-engine", "render_check").remote)()
+        report(name, out["ok"], out["ffmpeg"] if out["ok"] else "; ".join(out["problems"])[:400])
+    except Exception as e:  # noqa: BLE001 - not deployed, or its container failed
+        report(name, False, f"could not run: {type(e).__name__}")
+
+
 # ---- Modal behaviour (runs in this temporary app's own CPU containers) -------------------------------------------
 
 @app.function(image=image, volumes={PROBE: probe_volume}, timeout=120)
@@ -290,6 +301,7 @@ def main() -> None:
     print(f"Vedit smoke test against {urlsplit(base).netloc}")
     try:
         api_checks(base, token)
+        render_checks()
         modal_checks()
     finally:
         delete_probe_volume()
