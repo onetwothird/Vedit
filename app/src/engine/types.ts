@@ -229,9 +229,16 @@ export interface ClipView {
 
 export type EditSection = "captions" | "audio" | "color" | "framing" | "output" | "overlays" | "transition";
 
+/** Where a separate piece of the edit started (its first word), and what it had that the piece beside it did not. */
+export interface ClipPiece {
+  w: number;
+  zoom?: number;
+  punchin?: boolean;
+}
+
 export type ClipOp =
   | { op: "cut"; w0: number; w1: number }
-  | { op: "restore"; w0: number; w1: number }
+  | { op: "restore"; w0: number; w1: number; pieces?: ClipPiece[] }
   | { op: "trim"; w_first: number; w_last: number }
   | { op: "fix_word"; wrong: string; right: string }
   | { op: "patch"; section: EditSection; patch: Record<string, unknown> };
@@ -396,6 +403,8 @@ export interface StoryVoice {
   /** The person, and the country where a language has voices from several: "Dalia (Mexico)". */
   name: string;
   language: Language;
+  /** The voice speaks a related language: nobody reads this one natively, so expect an accent. */
+  borrowed?: boolean;
 }
 
 export interface StoryResult {
