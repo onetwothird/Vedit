@@ -177,6 +177,9 @@ export function fixWord(edl: Edl, wrong: string, right: string): Edl {
   return e;
 }
 
+/** How the whole picture sits in the frame: settings of the edit, not of each clip (edl_ops.FIT_KEYS). */
+export const FIT_KEYS: readonly string[] = ["fit", "fit_size", "fit_x", "fit_y"];
+
 export function patchSection(edl: Edl, section: EditSection, patch: Record<string, unknown>): Edl {
   const e = copy(edl);
   if (section === "captions" || section === "audio" || section === "color") {
@@ -186,22 +189,23 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
       else sec[k] = copy(v);
     }
   } else if (section === "framing") {
-    const bad = Object.keys(patch).filter((k) => !["crop_x", "crop_y", "zoom", "fit", "speed"].includes(k));
+    const bad = Object.keys(patch).filter((k) => !["crop_x", "crop_y", "zoom", "speed", ...FIT_KEYS].includes(k));
     if (bad.length) throw new Error(`unknown framing keys: ${bad.sort().join(", ")}`);
-    for (const k of ["crop_x", "crop_y"] as const) {
+    for (const k of ["crop_x", "crop_y", ...FIT_KEYS.slice(1)]) {
       const v = patch[k];
       if (v !== undefined && v !== null && !(v === "auto" && k === "crop_x") && !(typeof v === "number" && v >= 0 && v <= 1)) {
         throw new Error(`${k} must be a number from 0 to 1`);
       }
     }
     if (typeof patch.zoom === "number" && (patch.zoom < 1 || patch.zoom > 3)) throw new Error("zoom must be from 1 to 3");
-    if ("fit" in patch) {
-      if (patch.fit === null) delete e.fit;
-      else e.fit = patch.fit;
+    for (const k of FIT_KEYS) {
+      if (!(k in patch)) continue;
+      if (patch[k] === null) delete e[k];
+      else e[k] = patch[k];
     }
     for (const c of e.clips) {
       for (const [k, v] of Object.entries(patch)) {
-        if (k === "fit") continue;
+        if (FIT_KEYS.includes(k)) continue;
         if (v === null) delete c[k];
         else c[k] = v;
       }
