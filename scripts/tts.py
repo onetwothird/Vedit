@@ -36,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import die, ffmpeg_bin, ffprobe, run
+from voices import speech
 
 
 def _has(mod: str) -> bool:
@@ -98,13 +99,15 @@ def _edge(text, cfg, out_wav):
 
     import edge_tts  # type: ignore
 
+    voice, say = speech(cfg.get("voice", "en-US-AndrewNeural"), text)
+
     async def go(mp3):
-        kw = dict(voice=cfg.get("voice", "en-US-AndrewNeural"), rate=cfg.get("rate", "+0%"),
+        kw = dict(voice=voice, rate=cfg.get("rate", "+0%"),
                   pitch=cfg.get("pitch", "+0Hz"), volume=cfg.get("volume", "+0%"))
         try:
-            com = edge_tts.Communicate(text, boundary="WordBoundary", receive_timeout=EDGE_SILENCE, **kw)
+            com = edge_tts.Communicate(say, boundary="WordBoundary", receive_timeout=EDGE_SILENCE, **kw)
         except TypeError:  # edge-tts < 7
-            com = edge_tts.Communicate(text, **kw)
+            com = edge_tts.Communicate(say, **kw)
         words = []
         with open(mp3, "wb") as f:
             async for ch in com.stream():
@@ -123,13 +126,35 @@ def _edge(text, cfg, out_wav):
                 break
             except Exception as e:
                 if not left:
-                    die(f"The voice \"{cfg.get('voice', 'en-US-AndrewNeural')}\" is not answering right now. Pick another voice, "
+                    die(f"The voice \"{voice}\" is not answering right now. Pick another voice, "
                         "or try again later." if type(e).__name__ == "NoAudioReceived" else
                         "Couldn't reach the voice service. Check your internet connection and try again.")
                 print(f"[tts] the voice service did not answer ({type(e).__name__}), trying again", file=sys.stderr)
                 time.sleep(EDGE_TRIES - left)
         to_wav(mp3, out_wav)
+    if words and say != text:
+        words = _as_written(text, say, words)
     return _attach_punct(text, words) if words else estimate_words(text, out_wav)
+
+
+def _core(word: str) -> str:
+    return re.sub(r"[^\w']", "", word.lower())
+
+
+def _as_written(text: str, say: str, words: list[dict]) -> list[dict]:
+    """The words the service reports in the letters it was given, back in the letters of the script. Empty when they
+    can't all be matched: the caller then spreads the script over the sound instead."""
+    spoken, written = say.split(), text.split()
+    if len(spoken) != len(written):
+        return []
+    j, out = 0, []
+    for w in words:
+        k = next((k for k in range(j, min(j + 4, len(spoken))) if _core(spoken[k]) == _core(w["text"])), None)
+        if k is None:
+            return []
+        out.append(w | {"text": written[k]})
+        j = k + 1
+    return out
 
 
 def _attach_punct(text: str, words: list[dict]) -> list[dict]:
@@ -137,9 +162,9 @@ def _attach_punct(text: str, words: list[dict]) -> list[dict]:
     toks = text.split()
     j = 0
     for w in words:
-        core = re.sub(r"[^\w']", "", w["text"].lower())
+        core = _core(w["text"])
         for k in range(j, min(j + 4, len(toks))):
-            if re.sub(r"[^\w']", "", toks[k].lower()) == core:
+            if _core(toks[k]) == core:
                 w["text"], j = toks[k], k + 1
                 break
     return words
