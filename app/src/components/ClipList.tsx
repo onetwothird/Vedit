@@ -23,9 +23,15 @@ export default function ClipList({ clips, currentId, sort, film, onSort, onSelec
   const mains = useRef(new Map<string, HTMLButtonElement>());
   const tabbable = sorted.some((c) => c.highlight.id === currentId) ? currentId : sorted[0]?.highlight.id;
 
-  // a clip picked elsewhere (the video timeline) scrolls into view in the list
+  // A clip picked elsewhere (the video timeline) scrolls into view in the list. Only the list moves: scrollIntoView
+  // would also move the page on a phone, where the list sits below the video.
   useEffect(() => {
-    if (currentId) mains.current.get(currentId)?.scrollIntoView?.({ block: "nearest" });
+    const row = currentId ? mains.current.get(currentId)?.closest("li") : null;
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    const r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
+    if (r.top < l.top) list.scrollTop -= l.top - r.top;
+    else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
   }, [currentId]);
 
   function onKeyDown(e: KeyboardEvent<HTMLUListElement>) {
