@@ -6,12 +6,12 @@ labels: bug
 
 **What happened**
 
-**Command you ran** (or what you asked Claude Code)
+**Where it happened** (the screen in Vedit Studio, the command you ran, or what you asked Claude Code)
 ```
 vedit ...
 ```
 
-**Output of `vedit doctor`**
+**Output of `vedit doctor`** (command line only)
 ```
 ```
 
@@ -19,4 +19,5 @@ vedit ...
 ```
 ```
 
-**Environment**: OS, Python version, `ffmpeg -version` first line
+**Environment**: OS and Vedit version (Settings > Updates in the app). For the command line, also the Python version and the
+first line of `ffmpeg -version`
