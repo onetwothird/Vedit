@@ -33,7 +33,7 @@
 .signin-social { display: flex; flex-direction: column; gap: 8px; }
 .social {
   display: flex; align-items: center; justify-content: center; gap: 10px; height: 44px; border-radius: var(--r-control);
-  border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); font: 500 14px var(--sans);
+  border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font: 500 14px var(--sans);
   transition: background-color .15s, border-color .15s;
 }
 .social svg { width: 18px; height: 18px; }
@@ -49,7 +49,7 @@
 .field-text > span { font: 500 12.5px var(--sans); color: var(--body); }
 .field-text input {
   height: 42px; padding: 0 12px; border-radius: var(--r-control); border: 1px solid var(--line-2);
-  background: var(--bg); color: var(--ink); font: 400 14px var(--sans); transition: border-color .15s;
+  background: var(--panel); color: var(--ink); font: 400 14px var(--sans); transition: border-color .15s;
 }
 .field-text input:hover { border-color: color-mix(in srgb, var(--ink) 25%, var(--line-2)); }
 .field-text input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
@@ -66,7 +66,7 @@
 .signin-submit { justify-content: center; height: 44px; margin-top: 4px; font-size: 14px; }
 
 /* The way past sign in sits just outside the frame: not part of the form. */
-.signin-skip, .signin-alt { margin-top: 16px; padding: 0; font: 500 13px/20px var(--sans); color: var(--body); }
+.signin-skip, .signin-alt { margin-top: 14px; padding: 0; font: 500 13px/24px var(--sans); color: var(--body); }
 .signin-skip:hover, .signin-alt:hover { color: var(--ink); }
 .signin-skip:focus-visible, .signin-alt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .signin-forgot { align-self: flex-start; margin-top: -8px; }
@@ -101,15 +101,23 @@
   .signin-strip { display: block; padding: 0; margin-bottom: 16px; }
   .signin-strip .signin-brand { display: flex; }
   .signin-card { justify-content: flex-start; }
+  .signin-title { min-height: 0; }
 }
 @media (max-width: 1240px) {
   .signin-show { padding: 36px 40px 40px; }
   .signin-line { font-size: 28px; }
 }
 @media (max-width: 480px) {
-  .signin-card { padding: 28px 20px; }
+  .signin-card { padding: 20px 0 28px; }
   .signin-title { font-size: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .name-slot { transition: none; }
+}
+@media (pointer: coarse), (max-width: 520px) {
+  .signin-modes .seg-tab { height: 44px; }
+  .field-text input { height: 48px; font-size: 16px; }
+  .social, .signin-submit { height: 48px; }
+  .signin-skip, .signin-alt { margin-top: 4px; line-height: 44px; }
+  .signin-forgot { margin-top: -14px; }
 }
