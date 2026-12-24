@@ -7,9 +7,14 @@ import CaptionOverlay from "./CaptionOverlay";
 import InsertStage from "./InsertStage";
 import OverlayLayer, { dueInsert, insertsOf, type Insert } from "./OverlayLayer";
 import {
-  advance, captionClock, clipFraming, cropStyle, exportOnly, fitPlace, locate, outputLength, outputStart, safeZoneBands, shapesDiffer, speedOf,
-  viewRanges, type Range,
+  advance, captionClock, clipFraming, cropStyle, exportOnly, fitPlace, locate, mirrored, outputLength, outputStart, safeZoneBands, shapesDiffer, speedOf,
+  toOutputTime, viewRanges, type Range,
 } from "./playback";
+import { colorLook, type Look } from "../edit/looks";
+import { playSound } from "../lib/sfx";
+import { effectsAt, fadeAt, needsSvg } from "./effects";
+import { FxFilter, LookPrimitives } from "./filters";
+import { CUTS, cutInto, ON_TOP } from "./transitions";
 
 export interface PlayerHandle {
   play(): void;
@@ -63,6 +68,10 @@ const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
 export default function Player({ view, src, onMediaError, aspect, fit = { width: 360, height: 420 }, onTime, poster, ref }: PlayerProps) {
   const video = useRef<HTMLVideoElement>(null);
   const blurBox = useRef<HTMLCanvasElement>(null);
+  const inBox = useRef<HTMLDivElement>(null);
+  const stillBox = useRef<HTMLCanvasElement>(null);
+  const veilBox = useRef<HTMLDivElement>(null);
+  const playCut = useRef<(idx: number) => void>(() => undefined);
   const paintBlur = useRef<() => void>(() => undefined);
   const ranges = useMemo(() => viewRanges(view), [view]);
   // overlays are saved in real source time; the mock plays a sample shifted by sample_offset
@@ -167,10 +176,12 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
       const a = advance(R, idxRef.current, srcT);
       if (a.kind === "stay") publish(a.out);
       else if (a.kind === "jump") {
+        if (!v.paused || v.ended) playCut.current(a.idx); // a piece that runs to the end of the file has already stopped it
         idxRef.current = a.idx;
         atEnd.current = false;
         v.playbackRate = speedOf(R[a.idx]);
-        v.currentTime = a.srcT;
+        // a split that nothing was cut out at plays straight on: seeking there would only stutter
+        if (Math.abs(a.srcT - v.currentTime) > 0.1 || v.ended) v.currentTime = a.srcT;
         publish(outputStart(R, a.idx));
         return true;
       } else {
@@ -229,6 +240,41 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
     c.getContext("2d")?.drawImage(v, (vw - w) / 2, (vh - h) / 2, w, h, 0, 0, c.width, c.height);
   };
   useEffect(() => paintBlur.current(), [blurred, ready, A]);
+  // a cut with a transition: a still of the outgoing picture, drawn just as it was, leaves over the incoming one
+  playCut.current = (idx) => {
+    const cut = cutInto(view.edl, idx);
+    const v = video.current, c = stillBox.current, box = inBox.current, g = c?.getContext("2d");
+    if (!cut || !v || !c || !box || !g || v.readyState < 2 || typeof c.animate !== "function") return;
+    c.width = fw;
+    c.height = fh;
+    const put = (el: HTMLVideoElement | HTMLCanvasElement) => {
+      const cs = getComputedStyle(el);
+      const [x, y, w, h] = [cs.left, cs.top, cs.width, cs.height].map((n) => parseFloat(n) || 0);
+      g.save();
+      if (el instanceof HTMLCanvasElement) g.filter = cs.filter.replace(/url\([^)]*\)/g, "").trim() || "none"; // its blur; the colour goes on the whole still
+      if (cs.transform.startsWith("matrix(-1")) {
+        g.translate(2 * x + w, 0);
+        g.scale(-1, 1);
+      }
+      g.drawImage(el, x, y, w, h);
+      g.restore();
+    };
+    if (blurred && blurBox.current) put(blurBox.current);
+    put(v);
+    const m = CUTS[cut.type];
+    const timing = { duration: cut.duration * 1000, easing: "linear", fill: "none" } as const;
+    c.hidden = false;
+    c.style.zIndex = ON_TOP.has(cut.type) ? "0" : "1";
+    c.style.filter = look.filter ? `url(#${filterId})` : "";
+    box.style.zIndex = ON_TOP.has(cut.type) ? "1" : "0";
+    const a = c.animate(m.out, timing);
+    a.onfinish = a.oncancel = () => { c.hidden = true; };
+    if (m.in) box.animate(m.in, timing);
+    if (m.veil && veilBox.current) {
+      veilBox.current.style.background = m.veil.color;
+      veilBox.current.animate(m.veil.frames, timing);
+    }
+  };
 
   // Space plays and pauses, the arrows skip
   useEffect(() => {
@@ -253,8 +299,31 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
   const blurPx = (25 * fw) / frameSize(aspect, 1080)[0]; // as strong as the export's
   // the export's zoom for this clip when the engine sent it (punch-ins capped to stay sharp), else the edit's own
   const zoom = view.zooms?.length === view.edl.clips.length ? view.zooms[idx] ?? framing.zoom : framing.zoom;
+  const placed = size ? cropStyle(aspect, size.w, size.h, cropX, zoom, framing.cropY, fitMode, fitPlace(view.edl)) : {};
+  const flip = view.edl.clips[idx]?.flip === true;
+  // a piece's own volume; the browser stops at full, the export can go louder
+  const loud = view.edl.clips[idx]?.mute === true ? 0 : Math.min(1, Math.max(0, Number(view.edl.clips[idx]?.volume ?? 1)));
+  useEffect(() => {
+    if (video.current) video.current.volume = loud;
+  }, [loud, ready]);
   const bands = safeZoneBands(aspect);
   const only = exportOnly(view.edl);
+  const overlays = (view.edl.overlays as Overlay[] | undefined) ?? [];
+  const fx = effectsAt(overlays, ovRanges, out);
+  const fxId = `pv-fx-${useId().replace(/:/g, "")}`;
+  const dark = fadeAt(view.edl.transition, out, total);
+  // sounds start as the playhead passes them
+  const heard = useRef(0);
+  useEffect(() => {
+    const from = heard.current;
+    heard.current = out;
+    if (!playing || out <= from || out - from > 0.5) return;
+    for (const o of overlays) {
+      const at = o.type === "sound" ? toOutputTime(ovRanges, o.at.t) : null;
+      if (o.type === "sound" && at !== null && at > from - 1e-6 && at <= out) playSound(o.sound, o.volume ?? 0.8);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [out, playing]);
   const look = previewColor(view.edl.color);
   const filterId = `pv-color-${useId().replace(/:/g, "")}`;
   const shown = ready && !failed;
@@ -263,10 +332,14 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
     <div className="pv" role="group" aria-label={t("player.label")}>
       <div className="pv-frame" style={{ width: fw, height: fh }}>
         {!shown && poster && <div className="pv-poster">{poster({ width: fw, height: fh })}</div>}
+        <div className="pv-fx" ref={inBox} style={{
+          transform: fx.zoom !== 1 || fx.dx || fx.dy ? `translate(${(fx.dx * fw).toFixed(2)}px, ${(fx.dy * fh).toFixed(2)}px) scale(${fx.zoom.toFixed(4)})` : undefined,
+          filter: [needsSvg(fx) ? `url(#${fxId})` : "", fx.blur ? `blur(${(fx.blur * fw).toFixed(2)}px)` : ""].join(" ").trim() || undefined,
+        }}>
         {blurred && !failed && (
           <canvas
             ref={blurBox} className="pv-blur" aria-hidden="true" width={90} height={Math.round(90 / A)}
-            style={{ inset: -2 * blurPx, width: fw + 4 * blurPx, height: fh + 4 * blurPx,
+            style={{ inset: -2 * blurPx, transform: flip ? "scaleX(-1)" : undefined, width: fw + 4 * blurPx, height: fh + 4 * blurPx,
               filter: `blur(${blurPx.toFixed(1)}px) brightness(0.86)${look.filter ? ` url(#${filterId})` : ""}` }}
           />
         )}
@@ -277,7 +350,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
             preload="auto"
             playsInline
             style={{
-              ...(size ? cropStyle(aspect, size.w, size.h, cropX, zoom, framing.cropY, fitMode, fitPlace(view.edl)) : { position: "absolute", inset: 0 }),
+              ...(size ? (flip ? mirrored(placed, fitMode === "crop" || !shapesDiffer(size.w / size.h, A)) : placed) : { position: "absolute", inset: 0 }),
               opacity: shown ? 1 : 0,
               filter: look.filter ? `url(#${filterId})` : undefined,
             }}
@@ -294,9 +367,14 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
             }}
           />
         )}
+        </div>
+        <canvas ref={stillBox} className="pv-still" aria-hidden="true" hidden />
+        <div ref={veilBox} className="pv-veil" aria-hidden="true" />
+        {needsSvg(fx) && <FxFilter id={fxId} fx={fx} width={fw} />}
         {look.filter && (
           <svg className="pv-filter" aria-hidden="true">
             <filter id={filterId} colorInterpolationFilters="sRGB">
+              {look.look && <LookPrimitives look={look.look} />}
               <feComponentTransfer>
                 {(["R", "G", "B"] as const).map((ch) => {
                   const F = `feFunc${ch}` as const;
@@ -308,11 +386,16 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
           </svg>
         )}
         {shown && look.vignette && <div className="pv-vignette" aria-hidden="true" />}
+        {shown && fx.edges > 0 && <div className="pv-vignette" aria-hidden="true" style={{ opacity: Math.min(1, 0.6 + fx.edges * 0.6) }} />}
+        {shown && fx.grain > 0 && <div className="pv-grain" aria-hidden="true" style={{ opacity: Math.min(0.8, fx.grain), backgroundPosition: `${(out * 7919) % 160}px ${(out * 6101) % 160}px` }} />}
+        {shown && fx.lines > 0 && <div className="pv-lines" aria-hidden="true" style={{ opacity: fx.lines }} />}
+        {shown && fx.bars > 0 && <div className="pv-bars" aria-hidden="true" style={{ borderWidth: `${(fx.bars * fh).toFixed(1)}px 0` }} />}
         {shown && insertNow && <InsertStage key={insertNow.o.id} insert={insertNow} onDone={finishInsert} />}
         {shown && !insertNow && (
-          <OverlayLayer overlays={(view.edl.overlays as Overlay[] | undefined) ?? []} ranges={ovRanges} out={out} frameWidth={fw} frameHeight={fh} playing={playing} />
+          <OverlayLayer overlays={overlays} ranges={ovRanges} out={out} frameWidth={fw} frameHeight={fh} playing={playing} />
         )}
         {shown && !insertNow && <CaptionOverlay track={view.captions} outT={captionClock(view.captions, out)} frameHeight={fh} />}
+        {shown && dark > 0 && <div className="pv-dark" aria-hidden="true" style={{ opacity: dark }} />}
         {shown && safe && (
           <div className="pv-safe" aria-hidden="true">
             <i style={{ height: `${bands.top * 100}%` }} />
@@ -363,9 +446,10 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
 
 /** The export's colour settings (ffmpeg eq: contrast around mid grey, brightness as an offset, then saturation) as the
     numbers the preview's SVG filter takes. */
-export function previewColor(color: unknown): { filter: boolean; brightness: number; contrast: number; saturation: number; vignette: boolean } {
+export function previewColor(color: unknown): { look: Look | null; filter: boolean; brightness: number; contrast: number; saturation: number; vignette: boolean } {
   const c = (color && typeof color === "object" ? color : {}) as Record<string, unknown>;
   const n = (k: string, d: number) => (typeof c[k] === "number" ? (c[k] as number) : d);
   const brightness = n("brightness", 0), contrast = n("contrast", 1), saturation = n("saturation", 1);
-  return { filter: brightness !== 0 || contrast !== 1 || saturation !== 1, brightness, contrast, saturation, vignette: c.vignette === true };
+  const look = colorLook(typeof c.filter === "string" ? c.filter : undefined, n("filter_strength", 1), n("warmth", 0));
+  return { look, filter: look !== null || brightness !== 0 || contrast !== 1 || saturation !== 1, brightness, contrast, saturation, vignette: c.vignette === true };
 }
