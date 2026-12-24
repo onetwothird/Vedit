@@ -221,3 +221,99 @@ def test_import_resets_output_path(desk, tmp_path_factory):
         sync_bundle.import_bundle(b, other / "s.mp4")
         edl = json.loads((workdir_for(other / "s.mp4") / "clip-h01.edl.json").read_text(encoding="utf-8"))
     assert edl["output"]["path"] == ""
+
+
+def _travel(desk, tmp_path_factory, change=lambda bundle: None, cloud_id="c1"):
+    """Export the desktop project, change the bundle, import it in another home: (project there, its home)."""
+    p, _src, tmp = desk
+    home = tmp / "desk home"
+    with use_home(home):
+        bundle = sync_bundle.export_bundle(load_project(p.id))
+    bundle = json.loads(json.dumps({**bundle, "id": cloud_id}))
+    change(bundle)
+    there = tmp_path_factory.mktemp("web") / "users" / "u1"
+    with use_home(there):
+        return sync_bundle.import_bundle(bundle, None), there
+
+
+@pytest.mark.parametrize("sent, kept", [("game", "game"), ("webinar", "webinar"), ("nonsense", "talk"), (7, "talk"),
+                                        ("tutorial", "talk")])  # tutorial edits a whole video: not a clip project
+def test_the_category_travels_and_a_wrong_one_becomes_the_default(desk, tmp_path_factory, sent, kept):
+    p, _src, tmp = desk
+    home = tmp / "desk home"
+    with use_home(home):
+        q = load_project(p.id)
+        q.category = "event"
+        save_project(q)
+
+    def send(bundle):
+        assert bundle["project"]["category"] == "event"
+        bundle["project"]["category"] = sent
+
+    made, there = _travel(desk, tmp_path_factory, send)
+    with use_home(there):
+        assert load_project(made.id).category == kept
+
+
+def test_a_bundle_from_an_older_app_does_not_change_the_category(desk, tmp_path_factory):
+    made, there = _travel(desk, tmp_path_factory, lambda b: b["project"].update(category="game"))
+    p, _src, tmp = desk
+    home = tmp / "desk home"
+    with use_home(home):
+        older = sync_bundle.export_bundle(load_project(p.id))
+    older["project"].pop("category", None)
+    with use_home(there):
+        assert sync_bundle.import_bundle({**older, "id": "c1", "rev": 3}, None).category == "game"
+
+
+def test_every_kind_of_edit_survives_the_trip(desk, tmp_path_factory):
+    """What the editor can save: inserts, chapters, own frame sizes, transitions, text that looks like a path."""
+    p, _src, tmp = desk
+    home = tmp / "desk home"
+    extra = {"overlays": [{"id": "a", "type": "video", "path": "asset:aabcdef012345", "mode": "insert", "at": 1.5,
+                           "duration": 2.0, "src_in": 0.5},
+                          {"id": "t", "type": "text", "text": "/hi/there and C:", "at": {"word": ["main", 0]}, "duration": 1}],
+             "chapters": [{"at": 0, "title": "/start/here"}, {"at": {"word": ["main", 0]}, "title": "B"}],
+             "transition": {"type": "crossfade", "duration": 0.4}, "music_note": None}
+    output = {"width": 1234, "height": 876, "resolution": "4k", "fps": 50, "aspect": "4:5"}
+    with use_home(home):
+        q = load_project(p.id)
+        wd = workdir_for(q.source)
+        name = q.clips[0].edl_file
+        edl = json.loads((wd / name).read_text(encoding="utf-8"))
+        (wd / name).write_text(json.dumps({**edl, **extra, "output": {**edl.get("output", {}), **output}}), encoding="utf-8")
+    made, there = _travel(desk, tmp_path_factory)
+    with use_home(there):
+        got = json.loads((workdir_for(made.source) / name).read_text(encoding="utf-8"))
+    assert {k: got[k] for k in extra} == extra
+    assert {k: got["output"][k] for k in output} == output
+
+
+def test_a_sources_transcript_never_comes_back_as_the_video(desk, tmp_path_factory):
+    """sources.<name>.transcript is a file of the project folder. It used to travel as "source:", the video itself."""
+    p, _src, tmp = desk
+    home = tmp / "desk home"
+    with use_home(home):
+        q = load_project(p.id)
+        wd = workdir_for(q.source)
+        name = q.clips[0].edl_file
+        edl = json.loads((wd / name).read_text(encoding="utf-8"))
+        edl["sources"] = {"main": {"path": q.source, "transcript": str(wd / "transcript.main.json")}}
+        (wd / name).write_text(json.dumps(edl), encoding="utf-8")
+        bundle = sync_bundle.export_bundle(q)
+        assert bundle["files"][name]["sources"]["main"] == {"path": "source:", "transcript": "local:transcript.main.json"}
+
+    def main_of(project, there):
+        with use_home(there):
+            folder = workdir_for(project.source)
+            return json.loads((folder / name).read_text(encoding="utf-8"))["sources"]["main"], folder
+
+    made, there = _travel(desk, tmp_path_factory)
+    main, folder = main_of(made, there)
+    assert main == {"path": made.source, "transcript": str(folder / "transcript.main.json")}
+
+    def as_before(b):
+        b["files"][name]["sources"]["main"]["transcript"] = "source:"
+
+    made, there = _travel(desk, tmp_path_factory, as_before, cloud_id="c2")  # pushed by an older app
+    assert main_of(made, there)[0] == {"path": made.source}  # the renderer finds transcript.main.json by itself
