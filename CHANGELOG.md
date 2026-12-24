@@ -22,6 +22,10 @@
 - A vlog filmed upright keeps its upright shape
 - The website keeps its built files in the browser between visits, and its script no longer carries the demo engine
 
+**Fixed**
+- A video in a folder with a quote in its name ("Lito's videos") exports. Joining the clips, titles and colour looks all failed
+- A photo story in Japanese, Chinese, Thai or another language written without spaces shows its real length
+
 **Fixed on the website's engine**
 - An upload that is really a playlist is refused: FFmpeg would have opened the files it names
 - With too many pages open, a page that lost its live updates waits its turn instead of taking another page's place
