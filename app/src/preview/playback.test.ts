@@ -233,6 +233,13 @@ describe("framing: vertical position and fit", () => {
     const s = cropStyle("9:16", 1920, 1080, 0.5, 2, 0.5, "pad");
     expect(s).toMatchObject({ width: "100%", height: "31.6406%", left: "0%", top: "34.1797%" });
   });
+  it("sizes and places the whole picture like the export (fit_box)", () => {
+    expect(cropStyle("9:16", 1920, 1080, 0.5, 1, 0.5, "blur", { size: 0, x: 0.5, y: 0 })).toMatchObject({ height: "31.6406%", top: "0%" });
+    expect(cropStyle("9:16", 1920, 1080, 0.5, 1, 0.5, "blur", { size: 1, x: 0, y: 0.5 }))
+      .toMatchObject({ width: "316.0494%", height: "100%", left: "0%", top: "0%" });
+    expect(cropStyle("9:16", 1920, 1080, 0.5, 1, 0.5, "blur", { size: 1, x: 1, y: 0.5 })).toMatchObject({ left: "-216.0494%" });
+    expect(cropStyle("16:9", 1080, 1920, 0.5, 1, 0.5, "pad", { size: 0, x: 1, y: 0.5 })).toMatchObject({ width: "31.6406%", left: "68.3594%" });
+  });
   it("fit with bars is the plain fill when the shapes already match", () => {
     expect(cropStyle("16:9", 1920, 1080, 0.5, 1, 0.5, "blur")).toMatchObject({ width: "100%", height: "100%", top: "0%" });
   });
