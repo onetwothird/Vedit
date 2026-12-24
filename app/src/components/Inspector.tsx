@@ -8,6 +8,7 @@ import { BrollTool, TextTool, type LayerToolProps } from "./LayerTools";
 import { CAPTION_FONTS, DEFAULT_CAPTION_FONT, LOOK_KEYS, cssFont } from "../edit/captionFonts";
 import { t } from "../i18n/t";
 import { AUDIO_ACCEPT, baseName, pickAudioNative } from "../lib/native";
+import { fitBox, fitPlace, shapesDiffer } from "../preview/playback";
 
 export type InspectorTab = "transcript" | "captions" | "text" | "broll" | "sound" | "framing" | "color" | "speed" | "transition";
 export const TABS: InspectorTab[] = ["transcript", "captions", "text", "broll", "sound", "framing", "color", "speed", "transition"];
@@ -38,6 +39,8 @@ export interface InspectorProps {
   aspect: Aspect;
   /** How far a zoom stays sharp on this video (ClipView.sharp_zoom). */
   sharpZoom?: number;
+  /** [width, height] of the main video. */
+  sourceSize?: [number, number];
 }
 
 type Rec = Record<string, unknown>;
@@ -286,7 +289,41 @@ function CustomShape({ aspect, onPatch }: { aspect: string; onPatch: InspectorPr
   );
 }
 
-function Framing({ edl, onPatch, aspect, sharpZoom = Infinity }: Pick<InspectorProps, "edl" | "onPatch" | "aspect" | "sharpZoom">) {
+/** The size and place of a picture that keeps its shape inside the frame. A slider that would move nothing is left out. */
+function FitControls({ edl, onPatch, aspect, sourceSize }: Pick<InspectorProps, "edl" | "onPatch" | "aspect" | "sourceSize">) {
+  const place = fitPlace(edl);
+  const [aw, ah] = parseAspect(aspect) ?? [9, 16];
+  const [sw, sh] = sourceSize?.[0] && sourceSize[1] ? sourceSize : [16, 9];
+  if (!shapesDiffer(sw / sh, aw / ah)) return null; // the video has the frame's shape already
+  const box = fitBox(sw / sh, aw / ah, place);
+  const percent = (v: number) => `${Math.round(v * 100)}%`;
+  const cents = (v: number) => Math.round(v * 100) / 100;
+  return (
+    <>
+      <Slider
+        label={t("edit.frame.size")} value={place.size} min={0} max={1} step={0.01}
+        format={(v) => (v < 0.005 ? t("edit.frame.size.whole") : v > 0.995 ? t("edit.frame.size.full") : percent(v))}
+        onCommit={(v) => onPatch("framing", { fit_size: cents(v) })}
+      />
+      <p className="hint">{t("edit.frame.size.hint")}</p>
+      {Math.abs(box.w - 1) > 0.01 && (
+        <Slider label={t("edit.frame.x")} value={place.x} min={0} max={1} step={0.01} format={percent}
+          onCommit={(v) => onPatch("framing", { fit_x: cents(v) })} />
+      )}
+      {Math.abs(box.h - 1) > 0.01 && (
+        <Slider label={t("edit.frame.y")} value={place.y} min={0} max={1} step={0.01} format={percent}
+          onCommit={(v) => onPatch("framing", { fit_y: cents(v) })} />
+      )}
+      {(place.size !== 0 || place.x !== 0.5 || place.y !== 0.5) && (
+        <button type="button" className="secondary" onClick={() => onPatch("framing", { fit_size: null, fit_x: null, fit_y: null })}>
+          {t("edit.frame.size.reset")}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Framing({ edl, onPatch, aspect, sharpZoom = Infinity, sourceSize }: Pick<InspectorProps, "edl" | "onPatch" | "aspect" | "sharpZoom" | "sourceSize">) {
   const clip = rec(edl.clips[0]);
   const cx = clip.crop_x;
   const face = cx === "auto";
@@ -326,6 +363,7 @@ function Framing({ edl, onPatch, aspect, sharpZoom = Infinity }: Pick<InspectorP
         hint={t(`edit.frame.fit.${fit}.hint`)}
         onChange={(v) => onPatch("framing", { fit: v })}
       />
+      {fit !== "crop" && <FitControls edl={edl} onPatch={onPatch} aspect={aspect} sourceSize={sourceSize} />}
       {fit === "crop" && (
         <>
           <Choice
@@ -527,7 +565,7 @@ function TransitionTool({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch"
 
 /** The right pane: one rail with every tool (transcript, captions, text, b-roll, sound, framing, colour, speed, transition) and
     the chosen tool's settings. Every setting is one `patch` op on the clip. */
-export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers, aspect, sharpZoom }: InspectorProps) {
+export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers, aspect, sharpZoom, sourceSize }: InspectorProps) {
   const id = useId();
   const tabs = useRef(new Map<InspectorTab, HTMLButtonElement>());
 
@@ -582,7 +620,7 @@ export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers
             {k === "text" && <TextTool {...layers} />}
             {k === "broll" && <BrollTool {...layers} />}
             {k === "sound" && <Sound edl={edl} onPatch={onPatch} />}
-            {k === "framing" && <Framing edl={edl} onPatch={onPatch} aspect={aspect} sharpZoom={sharpZoom} />}
+            {k === "framing" && <Framing edl={edl} onPatch={onPatch} aspect={aspect} sharpZoom={sharpZoom} sourceSize={sourceSize} />}
             {k === "color" && <ColorTool edl={edl} onPatch={onPatch} />}
             {k === "speed" && <SpeedTool edl={edl} onPatch={onPatch} />}
             {k === "transition" && <TransitionTool edl={edl} onPatch={onPatch} />}
