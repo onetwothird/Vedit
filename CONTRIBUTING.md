@@ -76,7 +76,7 @@ New screens get a guided tour: add the steps to `app/src/lib/tour.ts` and their 
 
 ## Good first issues
 
-- More caption styles (karaoke fill, emoji emphasis)
-- Crossfade transitions between clips
-- Auto b-roll suggestions from the transcript
+- Filler words, hook words and goodbyes for a language you speak (`scripts/languages.py`)
+- A check of the narrator voice for a language you speak, above all the borrowed ones (`scripts/voices.py`)
+- The app's words in your language (`app/src/i18n/en.json`)
 - Speaker diarization for single-mic podcasts
