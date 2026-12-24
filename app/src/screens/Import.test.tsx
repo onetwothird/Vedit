@@ -39,7 +39,7 @@ import Import from "./Import";
 
 function Probe() {
   const loc = useLocation();
-  return <output data-testid="loc">{loc.pathname}|{JSON.stringify(loc.state)}</output>;
+  return <output data-testid="loc" data-search={loc.search}>{loc.pathname}|{JSON.stringify(loc.state)}</output>;
 }
 
 let host: HTMLElement;
@@ -118,6 +118,20 @@ describe("Import with a category", () => {
 
   it("a game project is a clip project with the game category", async () => {
     expect(await startWith("/p/new/import?category=game")).toMatchObject({ type: "clip", category: "game", platform: "reels" });
+  });
+  it("choosing another video for a project keeps its category, and leaves a project without one alone", async () => {
+    const search = () => host.querySelector<HTMLElement>("[data-testid=loc]")!.dataset.search;
+    const failed = job({ id: "j-failed", state: "failed", error: "no" });
+    fake.getProject.mockResolvedValue({ ...project(failed), category: "game" });
+    expect(await startWith("/p/p1/import")).toMatchObject({ type: "clip", category: "game" });
+    expect(search()).toBe("?category=game");
+    act(() => root.unmount());
+    root = createRoot(host);
+    fake.getProject.mockResolvedValue({ ...project(failed), type: "vlog", platform: "youtube", category: "talk" });
+    const body = await startWith("/p/p1/import");
+    expect(body).toMatchObject({ type: "vlog" });
+    expect(body).not.toHaveProperty("category");
+    expect(search()).toBe("?type=vlog");
   });
   it("a tutorial is a vlog on youtube", async () => {
     expect(await startWith("/p/new/import?category=tutorial")).toMatchObject({ type: "vlog", category: "tutorial", platform: "youtube" });

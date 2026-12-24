@@ -109,7 +109,11 @@ export function createAuthStore(provider: AuthProvider) {
     store.setState({ busy: true });
     provider.resume().then(
       (account) => void (mayStay(account) && store.setState({ account, busy: false })),
-      (e) => store.setState({ busy: false, error: e instanceof AuthError ? e.code : "unknown" }),
+      (e) => {
+        store.setState({ busy: false, error: e instanceof AuthError ? e.code : "unknown" });
+        // the provider sends people back to the plain address, which is Home: the reason is on the sign-in page
+        if (!store.getState().account && typeof window !== "undefined") window.location.hash = "#/signin";
+      },
     );
   }
 
@@ -124,6 +128,10 @@ export function createAuthStore(provider: AuthProvider) {
   if (typeof window !== "undefined") {
     window.addEventListener("storage", (e) => {
       if (e.key === null || STORED.includes(e.key)) reread();
+    });
+    // Back from Google or Facebook can bring this very page back as it was left: still waiting to be taken there
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) store.setState({ busy: false });
     });
   }
   return store;

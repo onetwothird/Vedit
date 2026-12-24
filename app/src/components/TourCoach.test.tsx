@@ -38,6 +38,35 @@ const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const dlg = () => document.querySelector("[role=dialog]");
 
 describe("TourCoach", () => {
+  it("gives the keyboard back to where it was when it ends", async () => {
+    setTours(true);
+    const field = document.createElement("input");
+    host.before(field);
+    field.focus();
+    await mount();
+    await wait(1300);
+    expect(document.activeElement).toBe(btn("Next"));
+    await act(async () => btn("Skip").click());
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it("never covers the sign-in form by itself, but can still be asked for", async () => {
+    setTours(true);
+    const form = document.createElement("form");
+    form.className = "signin-form";
+    form.getClientRects = () => [{}] as unknown as DOMRectList;
+    document.body.appendChild(form);
+    const signin = (path: string) => act(async () => root.render(<MemoryRouter key={path} initialEntries={[path]}><TourCoach screen="signin" /></MemoryRouter>));
+    await signin("/signin");
+    await wait(3000);
+    expect(dlg()).toBeNull();
+    await signin("/signin?tour=1");
+    await wait(600);
+    expect(dlg()).not.toBeNull();
+    form.remove();
+  });
+
   it("plays by itself the first time, then never again until replayed", async () => {
     setTours(true);
     await mount();

@@ -535,3 +535,18 @@ test.describe("AI key", () => {
     await expect(ai.getByRole("status")).toHaveText("No key set.");
   });
 });
+
+test("the Settings banner and tour describe the website, not the desktop app", async ({ page }) => {
+  await page.goto("/#/settings");
+  await expect(page.locator(".set-banner")).not.toContainText("speech models");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Tour", exact: true }).click();
+  const tour = page.getByRole("dialog", { name: /^Tour/ });
+  const said: string[] = [];
+  for (let n = 1; n <= 4; n++) {
+    await expect(tour).toContainText(`${n} of 4`);
+    said.push(await tour.innerText());
+    await page.keyboard.press("ArrowRight");
+  }
+  expect(said.join(" ")).not.toMatch(/this computer|where files are saved|speech models|Models and updates/);
+});

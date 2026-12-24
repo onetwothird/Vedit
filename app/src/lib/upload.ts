@@ -4,6 +4,7 @@
 import { engine } from "../engine/client";
 import { EngineError, type Asset, type AssetKind, type Usage } from "../engine/types";
 import { t } from "../i18n/t";
+import { holdPage } from "./unload";
 
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
@@ -100,16 +101,21 @@ export async function uploadFile(
   if (signal?.aborted) throw aborted();
   if (file.size > KIND_LIMITS[kind]) throw new UploadError("too_large", tooLargeMessage(kind));
   const type = contentTypeOf(file, kind);
-  let ticket;
+  const release = holdPage(); // closing or reloading the tab now would lose what has been sent
   try {
-    ticket = await engine.createUpload({ kind, name: file.name, size: file.size, content_type: type });
-  } catch (e) {
+    let ticket;
+    try {
+      ticket = await engine.createUpload({ kind, name: file.name, size: file.size, content_type: type });
+    } catch (e) {
+      if (signal?.aborted) throw aborted();
+      throw explained(e); // the engine's own words (storage full, wrong file type, sign in)
+    }
     if (signal?.aborted) throw aborted();
-    throw explained(e); // the engine's own words (storage full, wrong file type, sign in)
+    await put(ticket.url, file, type, onProgress, signal);
+    return { upload_key: ticket.upload_key };
+  } finally {
+    release();
   }
-  if (signal?.aborted) throw aborted();
-  await put(ticket.url, file, type, onProgress, signal);
-  return { upload_key: ticket.upload_key };
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

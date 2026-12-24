@@ -126,6 +126,24 @@ describe("uploadFile", () => {
     await expect(p).rejects.toMatchObject({ code: "failed" });
   });
 
+  it("the browser asks before leaving while a file is on its way, and only then", async () => {
+    const leave = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(leave()).toBe(false);
+    const p = uploadFile(file("a.mp4", "video/mp4"), "video", () => undefined);
+    await started();
+    expect(leave()).toBe(true);
+    FakeXHR.last!.status = 200;
+    FakeXHR.last!.onload?.();
+    await p;
+    expect(leave()).toBe(false);
+    const stopped = uploadFile(file("b.mp4", "video/mp4"), "video", () => undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(api.createUpload).toHaveBeenCalledTimes(2));
+    await started();
+    FakeXHR.last!.onerror?.();
+    await stopped;
+    expect(leave()).toBe(false);
+  });
+
   it("rejects when the network drops", async () => {
     const p = uploadFile(file("a.mp4", "video/mp4"), "video", () => undefined);
     await started();

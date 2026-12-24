@@ -137,3 +137,30 @@ describe("a website page belongs to one account", () => {
     expect(reloadPage).not.toHaveBeenCalled();
   });
 });
+
+describe("Google and Facebook on the website", () => {
+  it("a sign in that failed is shown on the sign-in page, not left behind on Home", async () => {
+    history.replaceState(null, "", "/?error=server_error&error_code=unexpected_failure");
+    const use = await load();
+    expect(use.getState().error).toBe("social_failed");
+    expect(location.hash).toBe("#/signin");
+    history.replaceState(null, "", "/");
+  });
+
+  it("someone who is signed in already stays where they are", async () => {
+    save("a");
+    history.replaceState(null, "", "/?error=access_denied#/settings");
+    const use = await load();
+    expect(use.getState().account).toMatchObject({ id: "a" });
+    expect(location.hash).toBe("#/settings");
+    history.replaceState(null, "", "/");
+  });
+
+  it("the buttons work again after Back from the provider's page", async () => {
+    const use = await load();
+    void use.getState().run(() => new Promise(() => undefined)); // the window is on its way out
+    expect(use.getState().busy).toBe(true);
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); // the same page, back from the browser's cache
+    expect(use.getState().busy).toBe(false);
+  });
+});

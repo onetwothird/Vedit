@@ -8,13 +8,13 @@ import { useAuth } from "../auth/auth";
 import { engine, isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import { useJob } from "../engine/events";
-import { EngineError, type Language, type NewProjectBody, type Platform, type ProjectType } from "../engine/types";
+import { EngineError, type Category, type Language, type NewProjectBody, type Platform, type ProjectType } from "../engine/types";
 import { t } from "../i18n/t";
 import {
   VIDEO_ACCEPT, VIDEO_EXTENSIONS, acceptFor, analyzeBody, baseName, isVideoName, listenNativeDrop, pickVideoNative, toPicked, type PickedFile,
 } from "../lib/native";
 import { getLanguage, getPlatform } from "../lib/prefs";
-import { PLATFORMS_FOR, isWhole, newImport, parseCategory, parseType, platformFor, projectHome, typeForCategory } from "../lib/projectKind";
+import { PLATFORMS_FOR, importFor, isWhole, newImport, parseCategory, parseType, platformFor, projectHome, typeForCategory } from "../lib/projectKind";
 import { tourKey } from "../lib/tour";
 import { hasModelStep } from "../lib/modelSeen";
 import { secondsLeft, stageRows } from "../lib/progress";
@@ -93,8 +93,10 @@ export default function Import() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
 
-  const category = params.has("category") ? parseCategory(params.get("category")) : undefined; // none: an older link
-  const typeParam = category ? typeForCategory(category) : parseType(params.get("type"));
+  const chosen = params.has("category") ? parseCategory(params.get("category")) : undefined; // none: an older link
+  const typeParam = chosen ? typeForCategory(chosen) : parseType(params.get("type"));
+  const [projectCategory, setProjectCategory] = useState<Category | undefined>(); // a project's address does not name it
+  const category = chosen ?? projectCategory;
   const [kind, setKind] = useState<ProjectType>(() => typeParam);
   const [file, setFile] = useState<PickedFile | null>(null);
   const [language, setLanguage] = useState<Language>(getLanguage);
@@ -153,6 +155,7 @@ export default function Import() {
         if (!live) return;
         setPid(p.id);
         setKind(p.type);
+        setProjectCategory(p.category);
         setFile(toPicked(p.source));
         setLanguage(p.language);
         setPlatform(p.platform);
@@ -222,7 +225,8 @@ export default function Import() {
       ownedId.current = null;
       setPid(null);
       setJobId(undefined);
-      navigate(newImport(kind), { replace: true });
+      setProjectCategory(undefined); // from here on it is in the address
+      navigate(category && category !== "talk" ? importFor(category) : newImport(kind), { replace: true });
     }
   }
 
@@ -302,6 +306,7 @@ export default function Import() {
         project = p.id;
         ownedId.current = p.id;
         setPid(p.id);
+        setProjectCategory(category);
         navigate(`/p/${p.id}/import`, { replace: true });
       }
       const started = await engine.analyze(project, await analyzeBody());

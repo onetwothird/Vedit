@@ -946,7 +946,7 @@ export default function Settings() {
           <div className="set-banner" role="note">
             <span className="set-banner-kicker">{t("settings.banner.kicker")}</span>
             <strong>{t("settings.banner.title")}</strong>
-            <span>{t("settings.banner.text")}</span>
+            <span>{tw("settings.banner.text")}</span>
           </div>
         </div>
         <div className="set-layout">
