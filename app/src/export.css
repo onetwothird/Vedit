@@ -41,6 +41,7 @@
 .q-state { font-size: 12px; color: var(--body); flex: none; }
 .q-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .q-file { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.q-file .secondary { height: 32px; margin-top: 0; }
 .q-name { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
 .q-fail { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .q-fail .error { flex: 1; min-width: 160px; }
