@@ -242,6 +242,20 @@ def test_story_outputs_follow_the_story_docs_updated_time(root, storage):
     assert cloud_cleanup.sweep(root, storage, NOW)["story_outputs"] == 0
 
 
+def test_a_synced_project_that_never_had_a_video_is_not_expired(root, storage):
+    """Pushed from the desktop without its video: there is nothing to expire, and "Video expired" would be wrong. Its
+    exports (made while a video was attached, then removed) still go."""
+    p, folder, wd = make(root)
+    (folder / "source.mp4").unlink()
+    put_exports(storage, UID_A, p.id)
+    for _ in range(2):
+        counts = cloud_cleanup.sweep(root, storage, NOW)
+        assert counts["projects_expired"] == 0 and counts["errors"] == 0
+    assert not settings_of(root, p.id).get("expired")
+    assert cs.export_key(UID_A, p.id, "out.mp4") not in storage.objects and not (folder / "exports").exists()
+    assert (wd / "clip-h01.edl.json").is_file()
+
+
 def test_an_old_storys_build_folder_goes_and_a_recent_ones_stays(root, storage):
     for sid, days, kept in (("s00000000000a", 8, False), ("s00000000000b", 6, True)):
         folder = make_story(root, sid, (NOW - timedelta(days=days)).isoformat())

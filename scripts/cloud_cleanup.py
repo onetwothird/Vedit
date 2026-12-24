@@ -128,12 +128,13 @@ def _expire_projects(home: Path, uid: str, storage, now: datetime, days: int, co
                 todo = [m for m in fresh if not m[0].settings.get("expired")]
                 for _p, _f, pid in todo:
                     storage.delete_prefix(cs.exports_prefix(uid, pid))
-                for f in folder.glob("source.*"):
-                    if f.is_file():
-                        f.unlink(missing_ok=True)
+                videos = [f for f in folder.glob("source.*") if f.is_file()]
+                for f in videos:
+                    f.unlink(missing_ok=True)
                 drop_derived(folder / "source.edit")
                 shutil.rmtree(folder / "exports", ignore_errors=True)
-                for p, f, _pid in todo:
+                # synced from the desktop without its video (or it was removed): nothing of it has expired
+                for p, f, _pid in todo if videos else ():
                     p.settings["expired"] = True
                     _atomic_write_json(f, project_doc(p))
                     counts["projects_expired"] += 1
