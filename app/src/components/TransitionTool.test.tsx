@@ -20,7 +20,7 @@ describe("transition patch (the local port of edl_ops)", () => {
   });
 
   it("refuses what the engine refuses", () => {
-    expect(() => patchSection(EDL, "transition", { type: "dissolve" })).toThrow(/type/);
+    expect(() => patchSection(EDL, "transition", { type: "teleport" })).toThrow(/type/);
     expect(() => patchSection(EDL, "transition", { type: "whip", duration: 3 })).toThrow(/duration/);
     expect(() => patchSection(EDL, "transition", { style: "fast" })).toThrow(/unknown transition keys/);
   });
@@ -45,6 +45,8 @@ afterEach(() => {
   host.remove();
 });
 
+const tile = (label: string) => [...host.querySelectorAll<HTMLElement>('button[role="radio"]')].find((b) => b.textContent === label)!;
+const picked = (label: string) => tile(label).getAttribute("aria-checked") === "true";
 const radio = (label: string) => [...host.querySelectorAll("label")].find((l) => l.textContent === label)!.querySelector("input")!;
 
 function show(edl: Edl, onPatch = vi.fn()) {
@@ -58,23 +60,23 @@ function show(edl: Edl, onPatch = vi.fn()) {
 describe("Transition tool", () => {
   it("starts on a hard cut, with no length to pick", () => {
     show(EDL);
-    expect(radio("Cut").checked).toBe(true);
+    expect(picked("Cut")).toBe(true);
     expect(host.textContent).not.toContain("0.4 s");
   });
 
   it("sends the type the engine takes through the patch op", () => {
     const onPatch = show(EDL);
-    act(() => radio("Whip").click());
+    act(() => tile("Whip").click());
     expect(onPatch).toHaveBeenCalledWith("transition", { type: "whip" });
   });
 
   it("shows the length once a transition is on, and going back to Cut clears the type", () => {
     const onPatch = show({ ...EDL, transition: { type: "crossfade" } } as Edl);
-    expect(radio("Crossfade").checked).toBe(true);
+    expect(picked("Crossfade")).toBe(true);
     expect(radio("0.4 s").checked).toBe(true); // the engine's default length
     act(() => radio("0.8 s").click());
-    expect(onPatch).toHaveBeenCalledWith("transition", { duration: 0.8 });
-    act(() => radio("Cut").click());
+    expect(onPatch).toHaveBeenCalledWith("transition", { type: "crossfade", duration: 0.8 });
+    act(() => tile("Cut").click());
     expect(onPatch).toHaveBeenCalledWith("transition", { type: null });
   });
 });
