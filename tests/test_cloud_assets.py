@@ -141,6 +141,14 @@ def test_commit_size_mismatch_deletes_object(client, storage):
     assert client.get("/assets", headers=A).json() == []
 
 
+def test_a_playlist_named_mp3_is_refused_and_not_kept(client, cfg, storage):
+    playlist = b"#EXTM3U\n#EXTINF:2.0,\n/data/users/someone/assets/a1.mp3\n"
+    _, r = finish(client, storage, data=playlist, kind="audio", name="song.mp3", content_type="audio/mpeg")
+    assert r.status_code == 400 and "playlist" in r.json()["detail"]
+    assert client.get("/assets", headers=A).json() == [] and not storage.objects
+    assert not [f for f in cfg.data_root.rglob("*") if f.suffix in (".mp3", ".part")]
+
+
 def test_other_users_upload_key_is_404(client, storage):
     key = start(client, A, size=5).json()["upload_key"]
     storage.objects[key] = b"12345"
