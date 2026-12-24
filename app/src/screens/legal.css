@@ -8,8 +8,8 @@
 .legal-top nav a { color: var(--body); }
 .legal-top nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; }
 .legal-body { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; line-height: 1.6; }
-.legal-body h1 { font-size: 28px; margin: 16px 0 8px; }
-.legal-body h2 { font-size: 16px; margin: 28px 0 6px; }
+.legal-body h1 { font: 720 40px/1.05 var(--display); letter-spacing: -.035em; margin: 16px 0 12px; }
+.legal-body h2 { font: 720 20px/1.2 var(--display); letter-spacing: -.02em; margin: 32px 0 6px; }
 .legal-draft { padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); color: var(--body); font-size: 13px; }
 .legal-draft strong { color: var(--ink); }
 .legal-missing { font-family: var(--mono); font-size: 13px; color: var(--muted); }

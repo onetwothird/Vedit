@@ -2,11 +2,12 @@ export type Theme = "dark" | "light";
 
 const KEY = "vedit.theme";
 
+/** Light until someone picks dark (public/theme-init.js makes the same choice before the first paint). */
 export function getTheme(): Theme {
   try {
-    return localStorage.getItem(KEY) === "light" ? "light" : "dark";
+    return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
   } catch {
-    return "dark";
+    return "light";
   }
 }
 

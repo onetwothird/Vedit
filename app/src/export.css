@@ -1,4 +1,34 @@
-/* ---------- Export ---------- */
+/* ---------- Export ----------
+   What goes out on the left, as pictures you switch on or off; how it goes out on the right, with the one button. */
+.ex-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 40px 48px; align-items: start; }
+.ex-grid h2, .set-sec > h2 { font: 720 22px/1.2 var(--display); letter-spacing: -.03em; color: var(--ink); }
+.ex-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.ex-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 20px 16px; }
+.ex-clip { position: relative; display: block; cursor: pointer; }
+.ex-frame { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-media); background: #18181b; }
+.ex-frame .film-frame.none { width: 100% !important; height: 100% !important; background: var(--chip); }
+.ex-len { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: var(--r-chip); background: #000000b3; color: #fff; font-size: 12px; }
+.ex-clip .keep { position: absolute; top: 8px; left: 8px; }
+.ex-clip .keep .box { width: 24px; height: 24px; background: #ffffffe0; border-color: #18181b52; }
+.ex-clip .keep .box svg { width: 14px; height: 14px; }
+.ex-clip .keep input:checked + .box { background: var(--keep); border-color: transparent; }
+.ex-title { display: block; margin-top: 8px; font: 500 13.5px/1.35 var(--sans); color: var(--ink); }
+.ex-clip:hover .ex-frame { box-shadow: 0 0 0 2px var(--ink); }
+.ex-clip.off .film-frame { opacity: .35; }
+.ex-clip.off .ex-title { color: var(--muted); }
+.ex-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 24px; padding: 22px; border-radius: var(--r-surface); background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+.ex-options { display: flex; flex-direction: column; gap: 22px; }
+.ex-options .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ex-options .seg:has([name="quality"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ex-options .seg-opt span { text-align: center; padding: 7px 4px; }
+.ex-options .set-note { margin-top: 8px; }
+.ex-folder, .ex-busy { display: flex; flex-direction: column; gap: 10px; padding-top: 22px; border-top: 1px solid var(--line); }
+.ex-folder h2 { font: 600 13px/1.4 var(--sans); letter-spacing: 0; }
+.ex-go { width: 100%; height: 46px; font-size: 15px; }
+@media (max-width: 960px) {
+  .ex-grid { grid-template-columns: minmax(0, 1fr); }
+  .ex-side { position: static; }
+}
 .opt { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; min-width: 0; color: var(--ink); font-size: 14px; }
 .opt-text { min-width: 0; overflow-wrap: anywhere; }
 .opt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

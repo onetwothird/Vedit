@@ -2,7 +2,7 @@
    over it; the waveform under it is its timeline. Settings and Start sit in a narrow column beside it. */
 
 .imp { display: flex; flex-direction: column; }
-.imp-title { font: 400 44px/1.1 var(--pixel); font-synthesis: none; letter-spacing: 0; margin-bottom: 28px; }
+.imp-title { font: 720 clamp(30px, 4vw, 44px)/1.05 var(--display); letter-spacing: -.035em; margin-bottom: 24px; }
 
 .imp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; }
 
@@ -36,7 +36,7 @@
   gap: 10px; padding: 24px; text-align: center;
   background: radial-gradient(ellipse 60% 55% at 50% 45%, #ffffff0d, transparent 70%);
 }
-.vf-empty-title { font: 400 30px/1.15 var(--pixel); font-synthesis: none; color: #f2f2f0; }
+.vf-empty-title { font: 720 30px/1.1 var(--display); letter-spacing: -.03em; color: #f6f6f7; }
 .vf-empty-hint { font-size: 12.5px; color: #ffffff8c; }
 .vf-choose {
   margin-top: 10px; height: 38px; padding: 0 18px; border-radius: var(--r-control); border: 0; cursor: pointer;
@@ -72,7 +72,7 @@
   position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center;
   justify-content: space-between; gap: 16px; padding: 0 16px; background: #0d0d0e; border-top: 1px solid #ffffff14;
 }
-.vf-tc { flex: none; white-space: nowrap; font: 400 17px var(--pixel); font-synthesis: none; color: var(--accent); letter-spacing: .02em; }
+.vf-tc { flex: none; white-space: nowrap; font: 600 15px var(--sans); font-variant-numeric: tabular-nums; color: var(--accent); }
 .viewer:not(.has-file) .vf-tc { color: #ffffff4d; }
 .vf-file { display: flex; align-items: baseline; justify-content: flex-end; gap: 12px; flex: 1 1 0; min-width: 0; font-size: 12.5px; color: #f2f2f0; }
 .vf-file .file-name { color: #f2f2f0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -80,6 +80,21 @@
 .vf-file-empty { color: #ffffff59; }
 
 .viewer :is(.vf-choose, .vf-swap):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* With no video yet it is a bright drop area, not a black screen; the monitor turns black when there is a picture. */
+.viewer:not(.has-file) {
+  --accent: var(--ink); --accent-ink: var(--panel);
+  background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2);
+}
+.viewer:not(.has-file).over { background: var(--keep-soft); box-shadow: 0 0 0 3px var(--keep), 0 0 0 4px var(--keep-edge); }
+.viewer:not(.has-file) .vf-marks i { border-color: color-mix(in srgb, var(--ink) 38%, transparent); }
+.viewer:not(.has-file) .vf-empty { background: none; }
+.viewer:not(.has-file) .vf-empty-title { color: var(--ink); }
+.viewer:not(.has-file) .vf-empty-hint { color: var(--body); font-size: 14px; }
+.viewer:not(.has-file) .vf-choose { height: 44px; padding: 0 22px; background: var(--ink); color: var(--panel); font-size: 14px; }
+.viewer:not(.has-file) .vf-choose:hover { background: color-mix(in srgb, var(--ink) 86%, var(--panel)); }
+.viewer:not(.has-file) .vf-bar { background: none; border-top-color: var(--line); }
+.viewer:not(.has-file) :is(.vf-tc, .vf-file-empty) { color: var(--muted); }
 
 /* the waveform under the viewer is its timeline; the playhead sweeps it while a file is dragged over */
 .imp-monitor > .drop-wave { position: relative; display: block; height: 34px; margin: 0 6px; color: var(--line-2); pointer-events: none; }
@@ -100,7 +115,7 @@
 .imp-fields .seg { display: flex; width: 100%; }
 .imp-fields .seg-opt { flex: 1; text-align: center; }
 
-.imp-next-h { font: 500 12px var(--sans); color: var(--body); margin-bottom: 12px; }
+.imp-next-h { font: 600 13px var(--sans); color: var(--ink); margin-bottom: 12px; }
 .imp-steps { list-style: none; padding: 0; margin: 0; counter-reset: step; display: flex; flex-direction: column; }
 .imp-steps li {
   counter-increment: step; position: relative; padding: 0 0 16px 34px; font-size: 13px; line-height: 20px; color: var(--ink);
@@ -108,7 +123,7 @@
 .imp-steps li:last-child { padding-bottom: 0; }
 .imp-steps li::before {
   content: counter(step); position: absolute; left: 0; top: 0; width: 20px; height: 20px; display: grid; place-items: center;
-  border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel); font: 500 11px var(--mono); color: var(--body);
+  border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel); font: 600 11px var(--sans); color: var(--body);
 }
 /* the line joining the steps */
 .imp-steps li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 22px; bottom: 2px; width: 1px; background: var(--line-2); }
@@ -123,7 +138,7 @@
   .imp-slate { max-width: 520px; }
 }
 @media (max-width: 560px) {
-  .imp-title { font-size: 28px; margin-bottom: 16px; }
+  .imp-title { margin-bottom: 16px; }
   .vf-empty-title { font-size: 20px; }
   .vf-empty-hint { display: none; }
   .vf-marks { display: none; }
@@ -151,7 +166,7 @@
   position: absolute; z-index: 3; inset: 0 0 44px; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 6px; text-align: center; padding: 20px;
 }
-.vf-work-pct { font: 400 64px/1 var(--pixel); font-synthesis: none; color: #f2f2f0; font-variant-numeric: tabular-nums; }
+.vf-work-pct { font: 720 76px/1 var(--display); letter-spacing: -.04em; color: #f6f6f7; font-variant-numeric: tabular-nums; }
 .vf-work-stage::after { content: attr(data-stage); font-size: 13.5px; color: #ffffffb3; }
 .viewer.working .vf-tc { color: var(--accent); font: 500 12.5px var(--sans); letter-spacing: 0; }
 

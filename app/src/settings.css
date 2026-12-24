@@ -37,7 +37,7 @@
 .set-head { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 12px; row-gap: 4px; align-items: center; }
 .set-icon { display: none; }
 .settings .set-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.set-head h2 { font: 400 24px/1.2 var(--pixel); font-synthesis: none; color: var(--ink); }
+.set-head h2 { font: 720 26px/1.15 var(--display); letter-spacing: -.03em; color: var(--ink); }
 .set-head .set-note { grid-column: 1; }
 .set-head .set-note { grid-column: 2; }
 .set-note { font-size: 13px; color: var(--body); }
@@ -93,7 +93,7 @@
 .cap-preview .cap-frame { margin: 12px 12px 0; width: auto; border-radius: 6px; outline-color: #ffffff1f; }
 .cap-preview figcaption {
   display: flex; align-items: center; height: 36px; padding: 0 12px; margin-top: 12px; background: #0d0d0e;
-  border-top: 1px solid #ffffff14; font: 400 13px var(--pixel); font-synthesis: none; color: var(--accent);
+  border-top: 1px solid #ffffff14; font: 500 12.5px var(--sans); color: #f6f6f7;
 }
 .cap-frame {
   position: relative; width: 168px; aspect-ratio: 9 / 16; overflow: hidden;
@@ -108,7 +108,7 @@
 .cap-styles .seg-opt:hover span, .cap-styles .seg-opt input:checked + span { color: #fff; }
 .cap-styles .seg-opt input:checked + span { background: #ffffff24; }
 
-.set-version { font: 400 30px/1.2 var(--pixel); font-synthesis: none; color: var(--ink); }
+.set-version { font: 720 34px/1.1 var(--display); letter-spacing: -.035em; color: var(--ink); }
 .set-version:empty { display: none; }
 
 .set-sec :is(.ed-input, .ed-color, .secondary, .primary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

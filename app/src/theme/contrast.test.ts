@@ -46,43 +46,41 @@ describe.each([
   }
 });
 
-describe("Bryl dark tokens (no accent colour)", () => {
-  it("uses the spec's dark palette", () => {
-    expect(dark.bg.toLowerCase()).toBe("#0c0c0f");
-    expect(dark.panel.toLowerCase()).toBe("#18181b");
-    expect(dark.ink.toLowerCase()).toBe("#f4f4f5");
-    expect(dark.body.toLowerCase()).toBe("#a0a0a8");
-    expect(dark.muted.toLowerCase()).toBe("#8a8a92");
+describe("the two colours that carry meaning", () => {
+  it.each([["dark", dark], ["light", light]])("%s: words on the kept yellow are easy to read", (_name, tokens) => {
+    expect(ratio(tokens["keep-ink"], tokens.keep)).toBeGreaterThanOrEqual(7);
   });
-  it("dark accent is ink and its text is readable on it", () => {
-    expect(dark.accent.toLowerCase()).toBe("#f4f4f5");
-    expect(ratio(dark["accent-ink"], dark.accent)).toBeGreaterThanOrEqual(7);
+  it.each([["dark", dark], ["light", light]])("%s: the edge of a kept part stands out from the panel (3:1)", (_name, tokens) => {
+    expect(ratio(tokens["keep-edge"], tokens.panel)).toBeGreaterThanOrEqual(3);
+  });
+  it.each([["dark", dark], ["light", light]])("%s: the cut red and error text stand out from the panel", (_name, tokens) => {
+    expect(ratio(tokens.cut, tokens.panel)).toBeGreaterThanOrEqual(3);
+    expect(ratio(tokens.danger, tokens.panel)).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each([["dark", dark], ["light", light]])("%s: button text is readable on the button", (_name, tokens) => {
+    expect(ratio(tokens["accent-ink"], tokens.accent)).toBeGreaterThanOrEqual(7);
   });
   it("keeps a visible focus ring", () => {
     expect(css).toMatch(/:focus-visible[^}]*outline:\s*2px solid var\(--accent\)/s);
   });
 });
 
-/* The only places the old green may stay: the sample-caption art that shows how an exported
-   caption looks (a highlighted word). Everything else is interface and follows the theme. */
-const GREEN_OK = ["screens/home/home.css"];
-
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? files(`${dir}/${d.name}`) : /\.(css|tsx|ts)$/.test(d.name) && !/\.test\./.test(d.name) ? [`${dir}/${d.name}`] : []);
 }
 
-describe("no leftover green in the interface", () => {
-  it("only the caption art uses #4ade80", () => {
-    const bad = files("src").filter((f) => !GREEN_OK.some((ok) => f.endsWith(ok)) && /4ade80/i.test(readFileSync(f, "utf8")));
+describe("retired looks stay retired", () => {
+  it("no green accent and no pixel font anywhere", () => {
+    const bad = files("src").filter((f) => /4ade80|Geist ?Pixel|--pixel/i.test(readFileSync(f, "utf8")));
     expect(bad).toEqual([]);
   });
 });
 
 describe("always-dark surfaces keep a light accent in the light theme", () => {
-  it(".viewer pins the light accent so its timecode, marks and focus rings stay visible", () => {
-    expect(css).toMatch(/\.viewer\s*\{[^}]*--accent:\s*#f4f4f5/);
-    expect(css).toMatch(/\.viewer\s*\{[^}]*--accent-ink:\s*#0c0c0f/);
+  it(".viewer uses the kept yellow, so its time, crop frame and focus rings stay visible on black", () => {
+    expect(css).toMatch(/\.viewer\s*\{[^}]*--accent:\s*var\(--keep\)/);
+    expect(ratio(light.keep, "#000000")).toBeGreaterThanOrEqual(7);
   });
   it("the installed-model glyph (on black) uses the light accent in both themes", () => {
     expect(readFileSync("src/settings.css", "utf8")).toMatch(/\.model-row\.installed \.model-glyph\s*\{[^}]*fill:\s*#f4f4f5/);

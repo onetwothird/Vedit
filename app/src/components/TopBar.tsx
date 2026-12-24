@@ -36,7 +36,7 @@ export default function TopBar({ fileName, saved, step, editHid, whole, primary,
         {fileName && <span className="proj" title={fileName}>{fileName}</span>}
         {saved && <span className="saved">{t("topbar.saved")}</span>}
       </div>
-      {steps ? <Steps current={step} editHid={editHid} whole={whole} /> : <span className="steps-gap" aria-hidden="true" />}
+      {steps && step ? <Steps current={step} editHid={editHid} whole={whole} /> : <span className="steps-gap" aria-hidden="true" />}
       <div className="actions">
         {project && project !== "new" && !isWeb() && <WebVideoSwitch pid={project} />}
         <button type="button" className="tour-btn" onClick={() => window.dispatchEvent(new Event(START_TOUR))} title={t("tour.button.title")}>{t("tour.button")}</button>

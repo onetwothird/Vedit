@@ -56,9 +56,9 @@ export default function CaptionOverlay({ track, outT, frameHeight }: { track: Ca
         color: "transparent", WebkitBackgroundClip: "text", backgroundClip: "text",
         backgroundImage: `linear-gradient(90deg, ${hl} ${fill}%, ${track.color} ${fill}%)`,
       };
-    } else if (active) {
-      style.display = "inline-block";
-      if (track.active_scale !== 100) style.transform = `scale(${track.active_scale / 100})`;
+    } else if (active && track.active_scale !== 100) {
+      // a bigger font, not a transform: the export makes room for the bigger word, so the spaces around it stay
+      style.fontSize = `${track.active_scale / 100}em`;
     }
     return (
       <span key={i}>

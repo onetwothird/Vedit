@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import FilmFrame from "../components/FilmFrame";
 import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
@@ -7,12 +8,15 @@ import { tourKey } from "../lib/tour";
 import { engine, isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import { jobStore, useJob, useJobs } from "../engine/events";
-import type { Aspect, ExportBody, ExportLink, ExportResult, Job, Project, ProjectClip } from "../engine/types";
+import type { Aspect, ExportBody, ExportLink, ExportResult, FilmstripInfo, Job, Project, ProjectClip } from "../engine/types";
 import { t } from "../i18n/t";
 import { frameSize, parseAspect, RESOLUTIONS, type Resolution } from "../lib/frame";
 import { defaultFormat, isWhole } from "../lib/projectKind";
 import { useClipStore } from "../edit/edlStore";
 import { sortClips } from "../lib/clips";
+import { useBoxWidth } from "../lib/useBoxWidth";
+import { useFilmstrip } from "../lib/useFilmstrip";
+import { formatClock } from "../lib/time";
 import { CLOUD_ACTIVE_JOBS, clearExports, dropWaiting, retryExport, rowState, startExports, useExportQueue, type ExportRow } from "../lib/exportQueue";
 import { baseName, pickFolderNative, showInFolder } from "../lib/native";
 import { defaultOutputFolder } from "../lib/outputFolder";
@@ -57,6 +61,29 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange(v: 
         </span>
       </span>
       <span className="opt-text">{children}</span>
+    </label>
+  );
+}
+
+/** One kept clip as its own first frame: click anywhere on it to leave it out of this export. */
+function ClipPick({ clip, film, checked, onChange }: { clip: ProjectClip; film: FilmstripInfo | null; checked: boolean; onChange(v: boolean): void }) {
+  const [box, w] = useBoxWidth<HTMLSpanElement>(200);
+  const h = clip.highlight;
+  return (
+    <label className={`ex-clip${checked ? "" : " off"}`}>
+      <span className="ex-frame" ref={box}>
+        <FilmFrame film={film} t={h.start} fit={{ width: w, height: Math.round((w * 9) / 16) }} />
+        <span className="ex-len mono" aria-hidden="true">{formatClock(h.end - h.start)}</span>
+      </span>
+      <span className="keep">
+        <input type="checkbox" className="sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <span className="box" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        </span>
+      </span>
+      <span className="ex-title">{h.title}</span>
     </label>
   );
 }
@@ -218,6 +245,7 @@ export default function Export() {
   const rows = useExportQueue((q) => (id ? q.queues[id] : undefined)) ?? null;
   const [starting, setStarting] = useState(false);
   const jobs = useJobs();
+  const film = useFilmstrip(id);
   const live = useRef(true);
 
   useEffect(() => {
@@ -388,31 +416,33 @@ export default function Export() {
   const count = chosen.length;
   const ready = count > 0 && (formats.size > 0 || (customOn && customOk)) && !starting && !blocked;
   return (
-    <Screen bar={bar} narrow>
+    <Screen bar={bar}>
       <TourCoach screen="export" guide={project ? tourKey(project) : "clip"} />
       <h1 className="title">{t("export.title")}</h1>
-      <div className="settings">
-        <section className="set-sec" aria-labelledby="ex-clips">
-          <h2 id="ex-clips">{t("export.clips")}</h2>
-          <p className="set-note">{t("export.clips.count", { k: count, n: kept.length })}</p>
+      <div className="settings ex-grid">
+        <section className="ex-clips" aria-labelledby="ex-clips">
+          <div className="ex-head">
+            <h2 id="ex-clips">{t("export.clips")}</h2>
+            <p className="set-note">{t("export.clips.count", { k: count, n: kept.length })}</p>
+          </div>
           <div role="group" aria-labelledby="ex-clips">
-          <ul className="opt-list">
+          <ul className="ex-list">
             {kept.map((c) => (
               <li key={c.highlight.id}>
-                <Check
+                <ClipPick
+                  clip={c}
+                  film={film}
                   checked={!off.has(c.highlight.id)}
                   onChange={(on) => setOff((s) => { const n = new Set(s); if (on) n.delete(c.highlight.id); else n.add(c.highlight.id); return n; })}
-                >
-                  {c.highlight.title}
-                </Check>
+                />
               </li>
             ))}
           </ul>
           </div>
         </section>
 
-        <section className="set-sec" aria-label={t("export.options")}>
-          <div className="set-grid">
+        <div className="ex-side">
+        <section className="ex-options" aria-label={t("export.options")}>
             <fieldset className="field">
               <legend>{t("export.formats")}</legend>
               {FORMATS.map((f) => (
@@ -470,10 +500,9 @@ export default function Export() {
               <Check checked={srt} onChange={setSrt}>{t("export.also.srt")}</Check>
               <Check checked={thumb} onChange={setThumb}>{t("export.also.thumb")}</Check>
             </fieldset>
-          </div>
         </section>
 
-        {!web && <section className="set-sec" aria-labelledby="ex-folder">
+        {!web && <section className="ex-folder" aria-labelledby="ex-folder">
           <h2 id="ex-folder">{t("export.folder")}</h2>
           <p className="set-note wrap-path" title={shownFolder} data-testid="export-folder">{shownFolder}</p>
           <div className="row wrap">
@@ -483,20 +512,19 @@ export default function Export() {
           {!desktop && <p className="set-note">{t("export.folder.browser")}</p>}
         </section>}
 
-        {web && <FinishedExports pid={project.id} version={ended} />}
-
         {blocked && (
-          <div className="set-sec" role="status">
+          <div className="ex-busy" role="status">
             <p className="set-note">{t("export.busy")}</p>
             <div className="row wrap"><button type="button" className="secondary" onClick={() => void cancel()}>{t("export.cancel")}</button></div>
           </div>
         )}
 
-        <div className="row wrap">
-          <button type="button" className="primary" disabled={!ready} aria-busy={starting} onClick={() => void start()}>
-            {plural("export.go", count)}
-          </button>
+        <button type="button" className="primary ex-go" disabled={!ready} aria-busy={starting} onClick={() => void start()}>
+          {plural("export.go", count)}
+        </button>
         </div>
+
+        {web && <FinishedExports pid={project.id} version={ended} />}
       </div>
     </Screen>
   );

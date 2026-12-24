@@ -1,27 +1,55 @@
-/* Home menu: nine cards, Bryl look (hairlines, mono micro-labels, inversion for emphasis; no accent colour). */
-.cat-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 4px 0 20px; flex-wrap: wrap; }
-.cat-hint { margin: 0; font-size: 14px; color: var(--body); }
-.cat-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.cat-card {
-  min-width: 0;
-  height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 18px;
-  border: 1px solid var(--line); border-radius: var(--r-surface); background: var(--panel); color: inherit; text-decoration: none;
-}
-.cat-card:hover { border-color: var(--ink); }
-.cat-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.cat-art { display: flex; align-items: flex-end; gap: 3px; height: 40px; overflow: hidden; }
-.cat-art i { flex: 1 1 0; max-width: 6px; min-width: 2px; border-radius: 2px; background: var(--line-2); }
-.cat-art i.on { background: var(--ink); }
-.cat-title { display: flex; align-items: center; gap: 8px; font: 600 15px var(--sans); color: var(--ink); }
-.cat-new {
-  padding: 2px 8px; border-radius: 999px; background: var(--ink); color: var(--bg);
-  font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: 0.8px;
-}
-.cat-desc { font-size: 13px; line-height: 1.45; color: var(--body); min-height: 38px; }
-.cat-cta { margin-top: auto; font: 400 12px var(--mono); color: var(--ink); }
-@media (max-width: 900px) { .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .cat-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Home menu: nine kinds of video on real footage. The widest cards are the main one (clips from a long video) and the
+   two that start from several files. Four columns, the same as Recent projects below, so the edges line up. */
+.cat-head { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; margin: 0 0 24px; flex-wrap: wrap; }
+.cat-hint { margin: 0; font-size: 15px; color: var(--body); }
+.cat-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 
-.cat-grid > li { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.cat-tour { align-self: flex-start; font: 400 12px var(--mono); color: var(--muted); padding: 2px 4px; }
-.cat-tour:hover { color: var(--ink); text-decoration: underline; }
+.cat-item {
+  position: relative; display: flex; min-width: 0; overflow: hidden; border-radius: var(--r-surface);
+  background: var(--panel); box-shadow: 0 0 0 1px var(--line), var(--lift); transition: box-shadow .15s;
+}
+.cat-item:hover { box-shadow: 0 0 0 2px var(--ink); }
+.cat-card { flex: 1; min-width: 0; display: flex; flex-direction: column; color: inherit; text-decoration: none; border-radius: var(--r-surface); }
+.cat-card:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+
+.cat-art { position: relative; display: block; flex: none; height: 136px; overflow: hidden; background: #18181b; }
+.cat-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.cat-art.many { display: flex; gap: 2px; background: var(--panel); }
+.cat-art.many img { flex: 1 1 0; min-width: 0; object-position: 50% 50%; }
+.cat-wave {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 2px; height: 64px; padding: 0 12px 10px;
+  background: linear-gradient(to top, #000000b8, transparent);
+}
+.cat-wave i { flex: 1 1 0; min-width: 0; border-radius: 1px; background: #ffffff8c; }
+.cat-wave i.on { background: var(--keep); }
+.cat-wave i.cut { background: #ff6a58; }
+/* the vertical crop Vedit cuts out of a wide recording */
+.cat-frame { position: absolute; top: 0; bottom: 0; aspect-ratio: 9 / 16; border: 2px solid var(--keep); box-shadow: 0 0 0 100vmax #00000059; }
+.cat-frame + * , .cat-wave { z-index: 1; }
+
+.cat-text { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 14px 16px 14px; }
+.cat-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font: 720 17px/1.2 var(--display); letter-spacing: -.02em; color: var(--ink); }
+.cat-new { padding: 2px 7px; border-radius: var(--r-chip); background: var(--chip); color: var(--ink); font: 600 11px/1.35 var(--sans); letter-spacing: 0; }
+.cat-desc { font-size: 13px; line-height: 1.45; color: var(--body); }
+.cat-cta { margin-top: auto; padding-top: 8px; font: 600 13px/20px var(--sans); color: var(--ink); }
+.cat-item:hover .cat-cta { text-decoration: underline; text-underline-offset: 3px; }
+.cat-tour { position: absolute; right: 10px; bottom: 10px; padding: 4px 6px; border-radius: var(--r-chip); font: 500 12.5px/20px var(--sans); color: var(--muted); }
+.cat-tour:hover { color: var(--ink); background: var(--chip); }
+
+@media (min-width: 1001px) {
+  .cat-clip, .cat-photos, .cat-batch { grid-column: span 2; }
+  .cat-clip .cat-title { font-size: 21px; }
+  .cat-clip .cat-desc { font-size: 14px; }
+  /* the last row lies down: pictures on the left, words on the right */
+  .cat-photos .cat-card, .cat-batch .cat-card { flex-direction: row; min-height: 148px; }
+  .cat-photos .cat-art, .cat-batch .cat-art { width: 46%; height: auto; }
+}
+@media (max-width: 1000px) {
+  .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cat-clip { grid-column: span 2; }
+}
+@media (max-width: 560px) {
+  .cat-grid { grid-template-columns: minmax(0, 1fr); }
+  .cat-clip { grid-column: auto; }
+  .cat-art { height: 120px; }
+}
