@@ -13,7 +13,7 @@
   vedit reframe VIDEO --start --end    find subject x-position for vertical crops
   vedit tts "text" [opts]              text-to-speech with word timings
   vedit story grid|voices|build STORY  photo + script -> voiced, captioned skit
-  vedit reels new|story|build|demo   Fact Reels kit: your photos/clips -> branded fact Reels
+  vedit reels build|story     fact Reels from a kit you already have (Vedit no longer comes with one)
   vedit highlights VIDEO [--max 12]  rank the best 20-90 s moments (offline) -> highlights.json
 Run `vedit <command> -h` for options.
 """
