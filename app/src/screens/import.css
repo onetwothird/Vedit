@@ -4,7 +4,9 @@
 .imp { display: flex; flex-direction: column; }
 .imp-title { font: 720 clamp(30px, 4vw, 44px)/1.05 var(--display); letter-spacing: -.035em; margin-bottom: 24px; }
 
-.imp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; }
+/* the picture and what happens next on the left, the settings and Start in one panel on the right */
+.imp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px 36px; align-items: start; }
+.imp-slate { grid-column: 2; grid-row: 1 / span 2; }
 
 /* ---- the viewer ---- */
 .imp-monitor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -15,34 +17,29 @@
   transition: box-shadow .2s;
 }
 /* the picture is exactly 16:9; the status bar sits under it */
-.viewer::before { content: ""; display: block; padding-top: calc(56.25% + 44px); }
-.viewer.over { box-shadow: 0 0 0 2px var(--accent), 0 24px 60px -30px rgba(0, 0, 0, .55); }
+.viewer.has-file::before { content: ""; display: block; padding-top: calc(56.25% + 44px); }
 
-/* crop marks in the corners; they close in while a file is dragged over */
-.vf-marks i { position: absolute; z-index: 3; width: 22px; height: 22px; border: 0 solid #ffffff59; transition: inset .25s cubic-bezier(.2, .8, .2, 1), border-color .2s; }
-.vf-marks i:nth-child(1) { top: 18px; left: 18px; border-top-width: 2px; border-left-width: 2px; }
-.vf-marks i:nth-child(2) { top: 18px; right: 18px; border-top-width: 2px; border-right-width: 2px; }
-.vf-marks i:nth-child(3) { bottom: 58px; left: 18px; border-bottom-width: 2px; border-left-width: 2px; }
-.vf-marks i:nth-child(4) { bottom: 58px; right: 18px; border-bottom-width: 2px; border-right-width: 2px; }
-.viewer.over .vf-marks i { border-color: var(--accent); }
-.viewer.over .vf-marks i:nth-child(1) { top: 34px; left: 34px; }
-.viewer.over .vf-marks i:nth-child(2) { top: 34px; right: 34px; }
-.viewer.over .vf-marks i:nth-child(3) { bottom: 74px; left: 34px; }
-.viewer.over .vf-marks i:nth-child(4) { bottom: 74px; right: 34px; }
-.viewer.playing .vf-marks { display: none; }
-
+/* No video yet: a bright area that says what to drop, and lights up while a file is held over the page */
+.viewer:not(.has-file) {
+  background: var(--bg); color: var(--ink); box-shadow: none;
+  border: 1.5px dashed color-mix(in srgb, var(--ink) 26%, transparent); transition: background-color .2s, border-color .2s;
+}
+.over .viewer:not(.has-file) { background: var(--keep-soft); border: 1.5px solid var(--keep-edge); box-shadow: 0 0 0 3px var(--keep); }
 .vf-empty {
-  position: absolute; inset: 0 0 44px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; padding: 24px; text-align: center;
-  background: radial-gradient(ellipse 60% 55% at 50% 45%, #ffffff0d, transparent 70%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  min-height: clamp(300px, 34vw, 470px); padding: 32px 20px; text-align: center;
 }
-.vf-empty-title { font: 720 30px/1.1 var(--display); letter-spacing: -.03em; color: #f6f6f7; }
-.vf-empty-hint { font-size: 12.5px; color: #ffffff8c; }
+.vf-empty-title { font: 720 32px/1.1 var(--display); letter-spacing: -.035em; color: var(--ink); }
+.vf-empty-hint { max-width: 44ch; font-size: 14px; line-height: 1.5; color: var(--body); }
 .vf-choose {
-  margin-top: 10px; height: 38px; padding: 0 18px; border-radius: var(--r-control); border: 0; cursor: pointer;
-  background: #f2f2f0; color: #000; font: 600 13px var(--sans);
+  margin-top: 14px; height: 44px; padding: 0 22px; border-radius: var(--r-control); border: 0; cursor: pointer;
+  background: var(--ink); color: var(--panel); font: 600 14px var(--sans); transition: scale .12s;
 }
-.vf-choose:hover { background: #fff; }
+.vf-choose:hover { background: color-mix(in srgb, var(--ink) 86%, var(--panel)); }
+.vf-choose:active { scale: .97; }
+/* a phone has nothing to drag: say "add" there */
+.by-touch { display: none; }
+@media (hover: none) and (pointer: coarse) { .by-mouse { display: none; } .by-touch { display: inline; } }
 
 .vf-video { position: absolute; inset: 0 0 44px; width: 100%; height: calc(100% - 44px); object-fit: contain; z-index: 1; }
 .vf-still { position: absolute; inset: 0 0 44px; display: grid; place-items: center; color: #ffffff59; }
@@ -56,7 +53,7 @@
 }
 .vf-guide-label {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap;
-  padding: 3px 9px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font: 600 11.5px var(--sans);
+  padding: 3px 9px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font: 600 12px var(--sans);
 }
 @keyframes vf-guide-in { from { opacity: 0; transform: translateX(-50%) scale(1.06); } }
 
@@ -73,83 +70,72 @@
   justify-content: space-between; gap: 16px; padding: 0 16px; background: #0d0d0e; border-top: 1px solid #ffffff14;
 }
 .vf-tc { flex: none; white-space: nowrap; font: 600 15px var(--sans); font-variant-numeric: tabular-nums; color: var(--accent); }
-.viewer:not(.has-file) .vf-tc { color: #ffffff4d; }
 .vf-file { display: flex; align-items: baseline; justify-content: flex-end; gap: 12px; flex: 1 1 0; min-width: 0; font-size: 12.5px; color: #f2f2f0; }
 .vf-file .file-name { color: #f2f2f0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vf-res { flex: none; color: #ffffff80; font-size: 11.5px; }
-.vf-file-empty { color: #ffffff59; }
+.vf-res { flex: none; color: #ffffff80; font-size: 12px; }
 
 .viewer :is(.vf-choose, .vf-swap):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* With no video yet it is a bright drop area, not a black screen; the monitor turns black when there is a picture. */
-.viewer:not(.has-file) {
-  --accent: var(--ink); --accent-ink: var(--panel);
-  background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2);
-}
-.viewer:not(.has-file).over { background: var(--keep-soft); box-shadow: 0 0 0 3px var(--keep), 0 0 0 4px var(--keep-edge); }
-.viewer:not(.has-file) .vf-marks i { border-color: color-mix(in srgb, var(--ink) 38%, transparent); }
-.viewer:not(.has-file) .vf-empty { background: none; }
-.viewer:not(.has-file) .vf-empty-title { color: var(--ink); }
-.viewer:not(.has-file) .vf-empty-hint { color: var(--body); font-size: 14px; }
-.viewer:not(.has-file) .vf-choose { height: 44px; padding: 0 22px; background: var(--ink); color: var(--panel); font-size: 14px; }
-.viewer:not(.has-file) .vf-choose:hover { background: color-mix(in srgb, var(--ink) 86%, var(--panel)); }
-.viewer:not(.has-file) .vf-bar { background: none; border-top-color: var(--line); }
-.viewer:not(.has-file) :is(.vf-tc, .vf-file-empty) { color: var(--muted); }
+/* another file held over a chosen one replaces it */
+.over .viewer.has-file { box-shadow: 0 0 0 3px var(--keep), 0 0 0 4px var(--keep-edge); }
 
 /* the waveform under the viewer is its timeline; the playhead sweeps it while a file is dragged over */
 .imp-monitor > .drop-wave { position: relative; display: block; height: 34px; margin: 0 6px; color: var(--line-2); pointer-events: none; }
-.viewer.has-file + .drop-wave { color: color-mix(in srgb, var(--ink) 30%, transparent); }
-.viewer.over + .drop-wave .drop-head i, .viewer.has-file + .drop-wave .drop-head i { opacity: 1; }
+.viewer + .drop-wave { color: color-mix(in srgb, var(--ink) 30%, transparent); }
+.drop-wave .drop-head i { opacity: 1; }
 /* while the video plays, the playhead follows it */
 .viewer.playing + .drop-wave .drop-head { transform: translateX(calc(var(--t, 0) * 100%)); transition: transform .3s linear; }
-@media (prefers-reduced-motion: no-preference) {
-  .viewer.over + .drop-wave .drop-head { animation: drop-sweep 1.8s cubic-bezier(.45, 0, .2, 1) infinite alternate; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .vf-marks i, .vf-guide { transition: none; animation: none; }
+  .vf-guide { animation: none; }
 }
 
-/* ---- beside the viewer ---- */
-.imp-slate { display: flex; flex-direction: column; gap: 26px; padding-top: 2px; }
+/* ---- beside the viewer: one panel, from the choices to Start ---- */
+.imp-slate {
+  display: flex; flex-direction: column; gap: 22px; padding: 22px 20px 20px; border: 1px solid var(--line-2);
+  border-radius: var(--r-surface); background: var(--panel);
+}
 .imp-fields { display: flex; flex-direction: column; gap: 20px; }
 .imp-fields .seg { display: flex; width: 100%; }
-.imp-fields .seg-opt { flex: 1; text-align: center; }
+.imp-fields .seg-opt { flex: 1 1 auto; text-align: center; }
+.imp-fields .seg-opt span { padding-inline: 6px; white-space: nowrap; }
 
-.imp-next-h { font: 600 13px var(--sans); color: var(--ink); margin-bottom: 12px; }
-.imp-steps { list-style: none; padding: 0; margin: 0; counter-reset: step; display: flex; flex-direction: column; }
-.imp-steps li {
-  counter-increment: step; position: relative; padding: 0 0 16px 34px; font-size: 13px; line-height: 20px; color: var(--ink);
-}
-.imp-steps li:last-child { padding-bottom: 0; }
+/* what happens next: three steps in a row under the picture */
+.imp-next { min-width: 0; }
+.imp-next-h { margin-bottom: 14px; font: 720 20px/1.2 var(--display); letter-spacing: -.025em; color: var(--ink); }
+.imp-steps { list-style: none; padding: 0; margin: 0; counter-reset: step; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.imp-steps li { counter-increment: step; position: relative; padding-top: 38px; max-width: 26ch; font-size: 14px; line-height: 1.45; color: var(--ink); }
 .imp-steps li::before {
-  content: counter(step); position: absolute; left: 0; top: 0; width: 20px; height: 20px; display: grid; place-items: center;
-  border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel); font: 600 11px var(--sans); color: var(--body);
+  content: counter(step); position: absolute; z-index: 1; left: 0; top: 0; width: 26px; height: 26px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--chip); font: 600 13px var(--sans); color: var(--ink);
 }
-/* the line joining the steps */
-.imp-steps li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 22px; bottom: 2px; width: 1px; background: var(--line-2); }
+/* the last step is what you keep */
+.imp-steps li:last-child::before { background: var(--keep); color: var(--keep-ink); }
 
 .imp-start { width: 100%; height: 44px; font-size: 14px; }
-.imp-start-note { margin-top: -16px; font-size: 12px; color: var(--muted); }
+.imp-start-note { margin-top: -12px; font-size: 13px; line-height: 1.5; color: var(--body); }
+.imp-slate .usage-meter { gap: 12px; padding-top: 18px; border-top: 1px solid var(--line); }
 .imp-upload { display: flex; flex-direction: column; gap: 10px; }
 .imp-upload .imp-start-note { margin-top: 0; }
 
 @media (max-width: 960px) {
-  .imp-grid { grid-template-columns: 1fr; gap: 28px; }
-  .imp-slate { max-width: 520px; }
+  .imp-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .imp-slate { grid-column: 1; grid-row: auto; }
 }
 @media (max-width: 560px) {
   .imp-title { margin-bottom: 16px; }
-  .vf-empty-title { font-size: 20px; }
-  .vf-empty-hint { display: none; }
-  .vf-marks { display: none; }
+  .imp-slate { padding: 18px 16px 16px; }
+  .imp-steps { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .imp-steps li { padding: 3px 0 0 38px; max-width: none; }
+  .vf-empty { min-height: 300px; }
+  .vf-empty-title { font-size: 26px; }
   .vf-bar { height: 38px; padding: 0 10px; }
-  .viewer::before { padding-top: calc(56.25% + 38px); }
+  .viewer.has-file::before { padding-top: calc(56.25% + 38px); }
   .vf-tc { font-size: 12.5px; white-space: nowrap; flex: none; }
   .vf-res { display: none; }
   /* on a phone the swap button takes the top corner, so the frame's label moves to the bottom of the frame */
-  .vf-swap { top: 8px; right: 8px; height: 28px; padding: 0 10px; font-size: 11.5px; }
+  .vf-swap { top: 8px; right: 8px; padding: 0 12px; }
   .vf-guide-label { top: auto; bottom: 8px; }
-  .vf-empty, .vf-still { bottom: 38px; }
+  .vf-still { bottom: 38px; }
   .vf-video { bottom: 38px; height: calc(100% - 38px); }
   .vf-guide { bottom: 38px; }
 }
