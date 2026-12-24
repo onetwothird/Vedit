@@ -225,6 +225,8 @@ export interface ClipView {
   zooms?: number[];
   /** How far a zoom can go on this video before the picture is enlarged past its own pixels (1 = not at all). */
   sharp_zoom?: number;
+  /** [width, height] of the main video. */
+  source_size?: [number, number];
 }
 
 export type EditSection = "captions" | "audio" | "color" | "framing" | "output" | "overlays" | "transition";
