@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import DropArt from "../components/DropArt";
 import LanguagePicker from "../components/LanguagePicker";
 import ProgressStages from "../components/ProgressStages";
 import Screen from "../components/Screen";
@@ -11,6 +12,7 @@ import { isWeb } from "../engine/flavor";
 import { useJob } from "../engine/events";
 import { EngineError, type Category, type Language, type NewProjectBody, type Platform, type ProjectType } from "../engine/types";
 import { t } from "../i18n/t";
+import { dropArea } from "../lib/droparea";
 import {
   VIDEO_ACCEPT, VIDEO_EXTENSIONS, acceptFor, analyzeBody, baseName, isVideoName, listenNativeDrop, pickVideoNative, toPicked, type PickedFile,
 } from "../lib/native";
@@ -424,22 +426,15 @@ export default function Import() {
   return (
     <Screen bar={bar}>
       <TourCoach screen="import" guide={tourKey({ category, type: kind })} />
-      <div className="imp">
+      <div className={`imp${over ? " over" : ""}`} {...dropArea(setOver, onDrop)}>
         <h1 className="title imp-title">{t(kind === "clip" ? "import.title" : `import.title.${kind}`)}</h1>
         <div className="imp-grid">
           <div className="imp-monitor" style={{ "--t": meta?.duration ? Math.min(1, playhead / meta.duration) : 0 } as React.CSSProperties}>
             <div
-              className={`viewer${over ? " over" : ""}${file ? " has-file" : ""}${preview && !previewFailed ? " playing" : ""}`}
+              className={`viewer${file ? " has-file" : ""}${preview && !previewFailed ? " playing" : ""}`}
               role="group"
               aria-label={t("import.drop.label")}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(true);
-              }}
-              onDragLeave={() => setOver(false)}
-              onDrop={onDrop}
             >
-              <span className="vf-marks" aria-hidden="true"><i /><i /><i /><i /></span>
               {file && preview && !previewFailed && (
                 <video
                   key={preview}
@@ -473,27 +468,26 @@ export default function Import() {
                 </>
               ) : (
                 <div className="vf-empty">
-                  <span className="vf-empty-title">{t("import.drop.title")}</span>
+                  <DropArt kind="video" />
+                  <span className="vf-empty-title">
+                    <span className="by-mouse">{t("import.drop.title")}</span><span className="by-touch">{t("import.drop.touch")}</span>
+                  </span>
                   <span className="vf-empty-hint">{t(web ? "import.drop.formats.web" : "import.drop.formats")}</span>
                   <button type="button" className="vf-choose" onClick={choose}>{t("import.choose")}</button>
                 </div>
               )}
-              <div className="vf-bar">
-                <span className="vf-tc mono">
-                  {meta ? `${timecode(playhead)} / ${timecode(meta.duration)}` : timecode(null)}
-                </span>
-                {file ? (
+              {file && (
+                <div className="vf-bar">
+                  {meta && <span className="vf-tc mono">{timecode(playhead)} / {timecode(meta.duration)}</span>}
                   <span className="vf-file">
                     <span className="file-name mono" title={file.path}>{file.name}</span>
                     {meta && meta.width > 0 && <span className="vf-res mono">{meta.width}×{meta.height}</span>}
                   </span>
-                ) : (
-                  <span className="vf-file vf-file-empty">{t("import.viewer.empty")}</span>
-                )}
-              </div>
+                </div>
+              )}
               <input ref={input} type="file" accept={web ? acceptFor(VIDEO_EXTENSIONS) : VIDEO_ACCEPT} hidden onChange={onInput} />
             </div>
-            <DropWave />
+            {file && <DropWave />}
           </div>
 
           <aside className="imp-slate" aria-label={t("import.settings")}>
@@ -515,13 +509,6 @@ export default function Import() {
                   disabled={!!pid}
                 />
               )}
-            </div>
-
-            <div className="imp-next">
-              <h2 className="imp-next-h" id="next-h">{t("import.next")}</h2>
-              <ol className="imp-steps" aria-labelledby="next-h">
-                {steps.map((k) => <li key={k}>{t(`import.next.${k}`)}</li>)}
-              </ol>
             </div>
 
             {cancelled && (
@@ -557,6 +544,13 @@ export default function Import() {
             )}
             {web && !pid && <UsageMeter />}
           </aside>
+
+          <section className="imp-next" aria-labelledby="next-h">
+            <h2 className="imp-next-h" id="next-h">{t("import.next")}</h2>
+            <ol className="imp-steps">
+              {steps.map((k) => <li key={k}>{t(`import.next.${k}`)}</li>)}
+            </ol>
+          </section>
         </div>
       </div>
     </Screen>
