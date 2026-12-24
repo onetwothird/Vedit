@@ -3,13 +3,6 @@ import { t as tr } from "../../i18n/t";
 import type React from "react";
 import podcast from "./podcast.mp4";
 import poster from "./podcast-poster.jpg";
-import banca from "./img/banca.jpg";
-import jeepney from "./img/jeepney.jpg";
-import lagoon from "./img/lagoon.jpg";
-import map from "./img/map.jpg";
-import postoffice from "./img/postoffice.jpg";
-import reel from "./img/reel.jpg";
-import vlog from "./img/vlog.jpg";
 
 /* Tile artwork for the Home screen. Each picture shows what that mode does to a video,
    built from the app's own parts: timelines, waveforms, phone frames, caption chips. */
@@ -195,9 +188,7 @@ export function ClipArt() {
           {HERO_HAS_SOUND && (
             <button
               type="button"
-              className="hero-sound"
-              aria-pressed={sound}
-              aria-label={tr("home.sound")}
+              className={sound ? "hero-sound on" : "hero-sound"}
               title={tr(sound ? "home.sound.off" : "home.sound.on")}
               onClick={toggleSound}
             >
@@ -245,100 +236,6 @@ export function ClipArt() {
           </Cut>
         </div>
       </div>
-    </div>
-  );
-}
-
-/* Coming-soon tiles: Pexels photos (Pexels license), 560px wide. Each tile is composed for its own job. */
-
-/** Vlog: the take with its transcript; filler words struck out and the length it comes down to. */
-const vlogImg = LOCAL["./vlog-local.jpg"] ?? vlog;
-const reelLocal = LOCAL["./reel-local.jpg"];
-const reelImg = reelLocal ?? reel;
-/** Where the phone and the three shots look in the reel picture. The local one has three people side by side,
-    so each shot crops to one of them. */
-const REEL_PHONE = reelLocal ? "59% 50%" : undefined;
-const REEL_SHOTS: [string, React.CSSProperties][] = reelLocal
-  ? [["0.8s", { objectViewBox: "inset(5% 70% 65% 0%)" }], ["1.2s", { objectViewBox: "inset(8% 30% 62% 40%)" }],
-    ["0.6s", { objectViewBox: "inset(10% 6% 60% 64%)" }]] as [string, React.CSSProperties][]
-  : [["0.8s", { objectPosition: "50% 20%" }], ["1.2s", { objectPosition: "50% 45%" }], ["0.6s", { objectPosition: "30% 70%" }]];
-
-export function VlogArt() {
-  const words: [string, boolean][] = [["So", false], ["um,", true], ["today", false], ["uh,", true], ["we fix it", false]];
-  return (
-    <div className="sa sa-vlog" aria-hidden="true">
-      <img src={vlogImg} alt="" loading="lazy" />
-      <span className="sa-chip mono">3:12 → 2:41</span>
-      <p className="sa-transcript">
-        {words.map(([w, cut], i) => (
-          <span key={i} className={cut ? "cut" : undefined}>{w}</span>
-        ))}
-      </p>
-    </div>
-  );
-}
-
-/** Quick Reel: one phone video, fast cut, pop captions. */
-export function ReelArt() {
-  return (
-    <div className="sa sa-reel" aria-hidden="true">
-      <div className="sa-phone">
-        <img src={reelImg} alt="" loading="lazy" style={REEL_PHONE ? { objectPosition: REEL_PHONE } : undefined} />
-        <p className="sa-pop"><span>WAIT</span> <span>FOR</span> <span>IT</span></p>
-      </div>
-      <ol className="sa-shots">
-        {REEL_SHOTS.map(([len, crop]) => (
-          <li key={len}>
-            <img src={reelImg} alt="" loading="lazy" style={crop} />
-            <span className="mono">{len}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-/** Photos + script: three photos and a short script become one Reel with a title card. */
-export function PhotosArt() {
-  return (
-    <div className="sa sa-photos" aria-hidden="true">
-      <div className="sa-stack">
-        <img src={postoffice} alt="" loading="lazy" />
-        <img src={jeepney} alt="" loading="lazy" />
-        <img src={lagoon} alt="" loading="lazy" />
-      </div>
-      <ol className="sa-script">
-        <li>Day 1, Manila</li>
-        <li>Day 2, El Nido</li>
-      </ol>
-      <div className="sa-phone">
-        <img src={lagoon} alt="" loading="lazy" />
-        <p className="sa-title">3 days in the Philippines</p>
-      </div>
-    </div>
-  );
-}
-
-/** Batch: one saved template applied to a week of inputs. */
-export function BatchArt() {
-  const days: [string, string, string][] = [
-    ["Mon", map, "7,641 islands"],
-    ["Tue", jeepney, "Since 1945"],
-    ["Wed", lagoon, "El Nido"],
-    ["Thu", banca, "The banca"],
-  ];
-  return (
-    <div className="sa sa-batch" aria-hidden="true">
-      {days.map(([d, src, fact]) => (
-        <figure key={d}>
-          <div className="sa-mini">
-            <img src={src} alt="" loading="lazy" />
-            <span className="sa-tag">Fact</span>
-            <span className="sa-fact">{fact}</span>
-          </div>
-          <figcaption className="mono">{d}</figcaption>
-        </figure>
-      ))}
     </div>
   );
 }
