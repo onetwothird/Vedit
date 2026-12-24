@@ -185,6 +185,36 @@ describe("job store", () => {
     expect(FakeSocket.all).toHaveLength(n + 1);
   });
 
+  it("a page closed for being one too many waits until it is looked at", async () => {
+    vi.useFakeTimers();
+    let visibility = "hidden";
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility as DocumentVisibilityState);
+    try {
+      FakeSocket.all = [];
+      const store = createJobStore({ getInfo: async () => INFO, createSocket: (u) => new FakeSocket(u) });
+      const off = store.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      FakeSocket.all[0].open();
+      FakeSocket.all[0].onclose?.({ code: 4429 });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeSocket.all).toHaveLength(1); // out of sight: it does not take the place back
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(FakeSocket.all).toHaveLength(2);
+      FakeSocket.all[1].open();
+      FakeSocket.all[1].onclose?.({ code: 4429 }); // in sight: it tries again, but slowly
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(FakeSocket.all).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(FakeSocket.all).toHaveLength(3);
+      off();
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("never moves a job backwards when stale snapshots arrive", () => {
     const { store } = make();
     store.upsert(job({ pct: 50, stage: "analyze" }));
