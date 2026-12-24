@@ -24,49 +24,12 @@ input[type="checkbox"]:not(.sr-only) { accent-color: var(--keep); }
 .seg-opt input:checked + span, .seg-tab[aria-selected="true"] { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line), 0 1px 2px #00000014; }
 html:not(.light) :is(.seg-opt input:checked + span, .seg-tab[aria-selected="true"]) { background: #45454c; }
 
-/* Settings: the title, the section list and the first section share one top edge and one left edge */
-.set-top { display: grid; grid-template-columns: 210px minmax(0, 760px); gap: 48px; align-items: center; margin-bottom: 32px; }
-.set-top .imp-title { margin: 0; }
-@media (max-width: 900px) { .set-top { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
-.set-layout { gap: 48px; align-items: start; }
-.set-layout .settings > .set-sec:first-child { padding-top: 0; border-top: 0; }
+/* text fields and pickers: one look on every screen, the same as the language picker */
+.ed-input { background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-control); color: var(--ink); }
+:is(.set-sec, .st) .ed-input { height: 40px; font-size: 14px; }
 
-/* what this page is for, on the "kept" yellow */
-.set-banner { display: flex; flex-direction: column; gap: 2px; padding: 14px 20px 16px; border-radius: var(--r-surface); background: var(--keep); color: var(--keep-ink); }
-.set-banner strong { font: 720 20px/1.25 var(--display); letter-spacing: -.025em; }
-.set-banner span { max-width: 70ch; font-size: 13.5px; line-height: 1.5; }
-
-/* Settings sidebar: a list of sections; the current one is filled. It stays in view while the page scrolls. */
-.set-nav { position: sticky; top: 24px; }
-.set-nav ul { gap: 2px; padding-top: 0; margin-left: -12px; }
-.set-nav button {
-  width: 100%; margin-left: 0; height: 40px; padding: 0 12px; border-radius: var(--r-control);
-  color: var(--body); font: 500 14px var(--sans);
-}
-.set-nav button:hover { color: var(--ink); background: var(--accent-soft); }
-.set-nav button.on { color: var(--ink); background: var(--chip); font-weight: 600; }
-.set-nav button.on::before, .set-nav button.on::after { display: none; }
-/* narrow screens: the section list becomes a row of tabs that stays at the top */
-@media (max-width: 960px) {
-  .set-nav { top: 0; }
-  .set-nav ul { margin-left: 0; }
-  .set-nav button { width: auto; white-space: nowrap; height: 34px; }
-}
-
-/* Brand kit: three small groups; the caption preview stays in view beside them */
-.brand-groups { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-.set-group { display: flex; flex-direction: column; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
-.set-group:first-child { padding-top: 0; border-top: 0; }
-.set-group-label { margin: 0; }
-.set-group .field-label { font-weight: 500; color: var(--body); }
-.brand-kit .cap-preview { position: sticky; top: 8px; }
-.brand-kit .set-grid { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
-
-/* Updates: what changed, as a short list under the check */
-.set-news { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--r-surface); background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
-.set-news ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
-.set-news li { position: relative; padding-left: 18px; font-size: 13.5px; line-height: 1.5; color: var(--body); }
-.set-news li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 7px; height: 7px; border-radius: 2px; background: var(--keep); box-shadow: 0 0 0 1px var(--keep-edge); }
+/* the person's initials, drawn (the name is always written beside them) */
+.avatar[data-initials]::before { content: attr(data-initials); }
 
 /* Top bar on narrow windows: the steps shrink to numbered dots (the current one keeps its name) and never overlap the logo */
 @media (max-width: 1100px) {
@@ -82,5 +45,36 @@ html:not(.light) :is(.seg-opt input:checked + span, .seg-tab[aria-selected="true
 }
 @media (max-width: 640px) {
   .sep { width: 8px; }
-  .brand .proj, .brand .badge { display: none; }
+  .brand .proj { display: none; }
+}
+/* On a phone the bar holds the logo, the menu and the screen's own action. The tour and the theme are in the menu's
+   Settings, and the demo label gives way. */
+@media (max-width: 520px) {
+  .top .demo { display: none; }
+  .top:has(.actions > .primary) :is(.tour-btn, .theme-btn, .divider) { display: none; }
+}
+
+/* on narrow windows the episode strip scrolls sideways, so its clips stay wide enough to press */
+@media (max-width: 1099px) { .ep-track, .ep-times { min-width: 1040px; } }
+
+/* Fingers need bigger controls than a mouse pointer: 44px tall on touch screens. */
+@media (pointer: coarse), (max-width: 520px) {
+  :is(.primary, .secondary, .tour-btn, .theme-btn, .menu-btn, .lang-btn, .icon, .pv-btn, .pv-safe-toggle, .vf-swap) { min-height: 44px; }
+  :is(.theme-btn, .icon, .pv-btn) { min-width: 44px; }
+  /* the player's controls stay on one line */
+  .pv-transport { flex-wrap: nowrap; gap: 4px; }
+  .pv-transport .pv-tc { white-space: nowrap; }
+  .pv-btn.pv-play { width: 44px; height: 44px; margin: 0; }
+  .pv-transport .pv-ctrls { gap: 0; }
+  .pv-safe-toggle { padding: 0 9px; white-space: nowrap; }
+  .ed-input, :is(.set-sec, .st) .ed-input { height: 44px; font-size: 16px; }
+  .set-nav button { height: 44px; }
+  .seg-opt span, .seg-tab { padding-top: 11px; padding-bottom: 11px; font-size: 13.5px; }
+  .brand .word { min-height: 44px; }
+  .set-color .ed-color { width: 44px; height: 44px; }
+  .set-show { top: 0; bottom: 0; right: 0; padding: 0 14px; }
+  .set-legal a { padding: 12px 4px; }
+  .tl-zoom .icon { width: 44px; height: 44px; }
+  .tl-zoom input, .ed-slider input[type="range"] { height: 44px; }
+  .tx .w { padding-block: 6px; }
 }
