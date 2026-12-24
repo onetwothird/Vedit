@@ -1118,7 +1118,8 @@ def _clip_view(wd: Path, edl_path: Path) -> dict:
     return {"edl": edl, "kept_ranges": [list(r) for r in kept_ranges(edl, tr)],
             "captions": caption_events(tl),
             "zooms": [c["zoom"] if isinstance(c.get("zoom"), (int, float)) else 1 for c in clips],
-            "sharp_zoom": round(tl.sharp_zoom(tl.ref), 3)}
+            "sharp_zoom": round(tl.sharp_zoom(tl.ref), 3),
+            "source_size": [tl.sources[tl.ref]["info"].get(k, 0) for k in ("width", "height")]}
 
 
 def _int_arg(body: dict, key: str) -> int:
