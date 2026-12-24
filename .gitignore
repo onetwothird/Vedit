@@ -17,6 +17,9 @@ dist/
 .venv/
 venv/
 
+# settings of this PC
+.env.local
+
 # personal scratch folders
 Claude outputs/
 
