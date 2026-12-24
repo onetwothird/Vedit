@@ -153,6 +153,13 @@ export function cropStyle(
   return { position: "absolute", width: pct(w), height: pct(h), left: pct(left), top: pct(top), maxWidth: "none" };
 }
 
+/** A mirrored piece: the picture is turned about the frame, so what is on screen stays on screen (render.video_chain). A
+    picture that is fitted keeps its place, which is what someone set; a cropped one takes the crop on the other side. */
+export function mirrored(style: CSSProperties, cropped: boolean): CSSProperties {
+  const n = (v: unknown) => parseFloat(String(v)) || 0;
+  return { ...style, ...(cropped ? { left: pct(1 - (n(style.width) + n(style.left)) / 100) } : {}), transform: "scaleX(-1)" };
+}
+
 /** The share of the frame height the platforms' own buttons and text usually cover, at the top and at the bottom. */
 export function safeZoneBands(aspect: Aspect): { top: number; bottom: number } {
   return aspect === "9:16" ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
