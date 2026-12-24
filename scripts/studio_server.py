@@ -877,13 +877,10 @@ class Engine:
 def source_aspect(source: str) -> str:
     """16:9 for a landscape (or square-ish wide) video, 9:16 for a portrait one."""
     try:
-        v = next(s for s in cached_probe(source).get("streams", []) if s.get("codec_type") == "video")
-        w, h = int(v["width"]), int(v["height"])
-        if abs(int(v.get("tags", {}).get("rotate", 0) or 0)) in (90, 270):
-            w, h = h, w
-    except (StopIteration, KeyError, ValueError, TypeError, OSError):
+        info = cached_probe(source)  # as shown: a phone's sideways video is already turned
+        return "9:16" if int(info["height"]) > int(info["width"]) else "16:9"
+    except (Exception, SystemExit):  # noqa: BLE001 - ffprobe fails in many ways, and a shape is only a starting point
         return "16:9"
-    return "9:16" if h > w else "16:9"
 
 
 def whole_highlight(wd: Path, source: str) -> dict:
@@ -1144,7 +1141,7 @@ def _apply_op(edl: dict, body: dict) -> dict:
     if op == "cut":
         return cut_words(edl, _int_arg(body, "w0"), _int_arg(body, "w1"))
     if op == "restore":
-        return restore_words(edl, _int_arg(body, "w0"), _int_arg(body, "w1"))
+        return restore_words(edl, _int_arg(body, "w0"), _int_arg(body, "w1"), body.get("pieces"))
     if op == "trim":
         return trim(edl, _int_arg(body, "w_first"), _int_arg(body, "w_last"))
     if op == "fix_word":
@@ -1638,7 +1635,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
 
     @app.get("/stories/voices")
     def story_voices():
-        return [{"id": v, "name": voices.label(v), "language": voices.language_of(v)} for v in voices.VOICES]
+        return [{"id": v, "name": voices.label(v), "language": voices.language_of(v), "borrowed": "@" in v} for v in voices.VOICES]
 
     @app.post("/stories")
     def new_story(body: dict = Body(default={})):
