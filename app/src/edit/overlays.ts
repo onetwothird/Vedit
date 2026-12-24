@@ -1,11 +1,24 @@
 import type { Overlay } from "../engine/types";
 import { brollType } from "../lib/overlayMedia";
+import { EFFECT_STRENGTH, SOUNDS } from "./looks";
 
 /* Making text and b-roll layers. The timeline and the Text and B-roll tools both use these, so a layer added or
    copied from either place lands the same way. Times are source seconds on the main video; t0..t1 is the clip. */
 
 export const MIN_LAYER = 0.3; // seconds
 export const NEW_LAYER = 3; // seconds a new text or b-roll lasts
+
+export type MediaOverlay = Extract<Overlay, { type: "image" | "video" }>;
+export const isMedia = (o: Overlay): o is MediaOverlay => o.type === "image" || o.type === "video";
+
+/** The timeline lane a layer sits on. */
+export type Lane = "fx" | "sounds" | "text" | "broll";
+export const laneOf = (o: Overlay): Lane => (o.type === "effect" ? "fx" : o.type === "sound" ? "sounds" : o.type === "text" ? "text" : "broll");
+/** The lanes to show: effects and sounds take room only once there are some. */
+export const lanesFor = (overlays: readonly Overlay[]): Lane[] =>
+  (["fx", "sounds", "text", "broll"] as const).filter((k) => k === "text" || k === "broll" || overlays.some((o) => laneOf(o) === k));
+/** The timeline's rows: the ruler, a row for each of those lanes, then the rest. */
+export const laneRows = (lanes: readonly Lane[], rest: string) => ({ gridTemplateRows: `18px repeat(${lanes.length}, 26px) ${rest}` });
 
 export const newLayerId = () => `o${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -25,6 +38,16 @@ export function newText(text: string, playhead: number, t0: number, t1: number):
 export function newBroll(path: string, playhead: number, t0: number, t1: number): Overlay {
   const at = startAt(playhead, t0, t1);
   return { id: newLayerId(), type: brollType(path), at: { src: "main", t: r2(at) }, duration: r2(lengthAt(at, t1)), path, mode: "pip", position: "top-right" };
+}
+
+/** An effect on the picture for a second and a half, or a sound for as long as it plays, from the playhead. */
+export function newEffect(effect: string, playhead: number, t0: number, t1: number): Overlay {
+  const at = startAt(playhead, t0, t1);
+  return { id: newLayerId(), type: "effect", at: { src: "main", t: r2(at) }, duration: r2(Math.max(0.5, Math.min(1.5, t1 - at))), effect, strength: EFFECT_STRENGTH };
+}
+
+export function newSound(sound: string, playhead: number, t0: number, t1: number): Overlay {
+  return { id: newLayerId(), type: "sound", at: { src: "main", t: r2(Math.min(Math.max(t0, playhead), t1)) }, duration: Math.max(MIN_LAYER, SOUNDS[sound]), sound, volume: 0.8 };
 }
 
 /** B-roll at a set moment (a suggestion the user accepted), held inside the clip t0..t1. */
