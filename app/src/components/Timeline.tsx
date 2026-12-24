@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Overlay, TranscriptWord } from "../engine/types";
-import { duplicateLayer, withIds } from "../edit/overlays";
+import { duplicateLayer, laneRows, lanesFor, withIds } from "../edit/overlays";
 import OverlayLane from "./OverlayLane";
 import { t } from "../i18n/t";
 import { lanePieces, laneSegments, rulerTicks, snapToWord, speechEnergy, splitWordAt, wordSlot, type Piece } from "../edit/lanes";
@@ -51,7 +51,7 @@ const clock = (s: number): string => {
   return `${m}:${String(Math.floor(s - m * 60)).padStart(2, "0")}`;
 };
 
-const ToolIcon = ({ d }: { d: string }) => (
+export const ToolIcon = ({ d }: { d: string }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={d} />
   </svg>
@@ -242,6 +242,8 @@ function Timeline({ words, w0, w1, kept, captions, music, playhead, onSeek, onTr
     return kind === "start" ? words[w]?.start ?? t0 : wordSlot(words, w, w1)[1];
   };
   const ph = Math.min(t1, Math.max(t0, playhead));
+  const lanes = lanesFor(overlays);
+  const rows = laneRows(lanes, "28px 44px 28px");
 
   return (
     <section className="ed-tl" aria-label={t("edit.tl.label")}>
@@ -285,10 +287,9 @@ function Timeline({ words, w0, w1, kept, captions, music, playhead, onSeek, onTr
       </div>
 
       <div className="tl-body">
-        <div className="tl-names" aria-hidden="true">
+        <div className="tl-names" aria-hidden="true" style={rows}>
           <span />
-          <span>{t("edit.tl.lane.text")}</span>
-          <span>{t("edit.tl.lane.broll")}</span>
+          {lanes.map((k) => <span key={k}>{t(`edit.tl.lane.${k}`)}</span>)}
           <span>{t("edit.tl.captions")}</span>
           <span className="video">{t("edit.tl.video")}</span>
           <span>{t("edit.tl.music")}</span>
@@ -297,7 +298,7 @@ function Timeline({ words, w0, w1, kept, captions, music, playhead, onSeek, onTr
           <div
             className={`tl-content${tool === "trim" ? " trim" : ""}`}
             ref={content}
-            style={{ width }}
+            style={{ width, ...rows }}
             onPointerDown={onLanesDown}
             onPointerMove={onLanesMove}
             onPointerUp={onLanesUp}
@@ -309,7 +310,7 @@ function Timeline({ words, w0, w1, kept, captions, music, playhead, onSeek, onTr
               ))}
             </div>
 
-            {(["text", "broll"] as const).map((kind) => (
+            {lanes.map((kind) => (
               <OverlayLane
                 key={kind}
                 kind={kind}
