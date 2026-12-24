@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isMock } from "../engine/client";
 import { isWeb } from "../engine/flavor";
+import { forgetAiKeys } from "../lib/aiKeys";
 import { reloadPage } from "../lib/unload";
 import { claimPage, onSessionChecked } from "./accessToken";
 import { AuthError, checkCredentials, read, write, type Account, type AuthErrorCode, type AuthProvider } from "./core";
@@ -101,6 +102,9 @@ export function createAuthStore(provider: AuthProvider) {
     },
     clearError: () => set({ error: null }),
   }));
+  store.subscribe((now, was) => {
+    if (was.account && was.account.id !== now.account?.id) forgetAiKeys();
+  });
   if (provider.resume) {
     store.setState({ busy: true });
     provider.resume().then(

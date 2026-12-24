@@ -110,6 +110,22 @@ describe("a website page belongs to one account", () => {
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
+  it("forgets the AI key kept in this tab when its owner signs out, not when a token is refreshed", async () => {
+    save("a");
+    await load();
+    const { analyzeBody, loadAiKey, saveAiKey } = await import("../lib/native");
+    const { setAiProvider } = await import("../lib/prefs");
+    const secret = ["sk", "test", "key"].join("-");
+    setAiProvider("openai");
+    await saveAiKey("openai", secret);
+    otherTab("a");
+    expect(await analyzeBody()).toEqual({ ai: { provider: "openai", api_key: secret } }); // sent with the analysis
+    expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain(secret);
+    otherTab(null);
+    expect(await loadAiKey("openai")).toBeNull();
+    expect(await analyzeBody()).toEqual({});
+  });
+
   it("the desktop app switches account without reloading", async () => {
     vi.stubEnv("VITE_ENGINE", "");
     vi.stubEnv("VITE_FLAVOR", "");

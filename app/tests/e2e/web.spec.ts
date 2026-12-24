@@ -512,3 +512,19 @@ test.describe("two tabs", () => {
     await expect(page).toHaveURL(/#\/signin$/);
   });
 });
+
+test.describe("AI key", () => {
+  test("is said to last as long as the tab, is not stored, and is gone after a reload", async ({ page }) => {
+    await page.goto("/#/settings");
+    const secret = ["sk", "test", "k".repeat(12)].join("-");
+    const ai = page.locator("#ai");
+    await expect(ai).toContainText("it is gone when you close or reload the tab");
+    await ai.getByLabel("API key").fill(secret);
+    await ai.getByRole("button", { name: "Use key" }).click();
+    await expect(ai.getByRole("status")).toHaveText("Key ready. It is kept only until you close or reload this tab.");
+    await expect(ai).not.toContainText("on this computer");
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).not.toContain(secret);
+    await page.reload();
+    await expect(ai.getByRole("status")).toHaveText("No key set.");
+  });
+});
