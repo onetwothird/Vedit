@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import LanguagePicker from "../components/LanguagePicker";
 import ProgressStages from "../components/ProgressStages";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
@@ -49,7 +50,6 @@ async function previewFor(path: string, file?: File): Promise<string | null> {
   }
 }
 
-const LANGUAGES: Language[] = ["en", "tl", "taglish"];
 
 function Choice<T extends string>(props: {
   legend: string;
@@ -498,11 +498,8 @@ export default function Import() {
 
           <aside className="imp-slate" aria-label={t("import.settings")}>
             <div className="imp-fields">
-              <Choice<Language>
-                legend={t("import.language")}
-                name="language"
-                keys={LANGUAGES}
-                labelPrefix="import.language"
+              <LanguagePicker
+                label={t("import.language")}
                 value={language}
                 onChange={setLanguage}
                 disabled={!!pid}

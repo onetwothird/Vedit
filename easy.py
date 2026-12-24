@@ -29,6 +29,7 @@ LANGUAGES = [  # (menu text, language code, whisper model)
     # large-v3: on a real Taglish video it fixed 7 words medium got wrong (naintindihan, hindi rin, kotse...)
     ("Filipino / Tagalog", "tl", "large-v3"),
     ("Taglish (mixed English + Filipino)", "tl", "large-v3"),
+    ("Another language (vedit listens and finds it, about 100 languages)", "auto", "large-v3"),
 ]
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".3gp"}
 
@@ -188,7 +189,7 @@ def main() -> None:
         say()
         say("Stopped.")
         code = 1
-    if sys.stdin.isatty():  
+    if sys.stdin.isatty():
         say()
         try:
             input(" Press Enter to close this window...")

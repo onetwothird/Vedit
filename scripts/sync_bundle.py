@@ -13,7 +13,8 @@ from pathlib import Path, PureWindowsPath
 
 from categories import CATEGORIES
 from common import load_json, save_json, workdir_for
-from studio_projects import (LANG_MODEL, PLATFORM_FOR, TYPES, Project, ProjectClip, _home, create_project,
+from languages import is_choice
+from studio_projects import (PLATFORM_FOR, TYPES, Project, ProjectClip, _home, create_project,
                              list_recent, project_doc, save_project)
 
 FORMAT = 1
@@ -304,7 +305,7 @@ def _validate(bundle) -> tuple[dict, dict, dict]:
         if not isinstance(c, dict) or not _safe_name(c.get("edl_file")) or not isinstance(c.get("highlight"), dict):
             raise ValueError("Project bundle has an invalid clip")
     kind = doc.get("type")
-    if (kind not in TYPES or doc.get("language") not in LANG_MODEL or doc.get("platform") not in PLATFORM_FOR[kind]
+    if (kind not in TYPES or not is_choice(doc.get("language")) or doc.get("platform") not in PLATFORM_FOR[kind]
             or not isinstance(doc.get("settings", {}), dict)):
         raise ValueError("Project bundle has an unsupported type, language or platform")
     brand = bundle.get("brand")

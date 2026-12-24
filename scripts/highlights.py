@@ -26,6 +26,7 @@ from typing import TypedDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from categories import CATEGORIES  # noqa: E402
+from languages import cues, text_width, word_gap  # noqa: E402
 from common import (ffmpeg_bin, load_json, norm_word, progress, run, save_json, ts,  # noqa: E402
                     workdir_for)
 
@@ -43,6 +44,7 @@ WEIGHTS: dict[str, float] = {
     "length_fit": 0.6,      # 30-60 s is the Reels sweet spot; 0.3 at 20 s and at 90 s
 }
 
+# English and Filipino; languages.py has the ones for other languages
 HOOK_WORDS = {"nobody", "never", "secret", "mistake", "truth", "why", "how", "stop", "best", "worst",
               "grabe", "totoo", "sikreto", "bakit", "paano", "huwag"}
 HOOK_PHRASES = ["alam mo ba"]
@@ -131,8 +133,8 @@ def make_title(words: list[dict]) -> str:
     toks = [t.strip(",;:") if k < len(toks) - 1 else t for k, t in enumerate(toks)]
     out = ""
     for t in toks:
-        nxt = f"{out} {t}" if out else t
-        if len(nxt) > TITLE_CHARS:
+        nxt = f"{out}{word_gap(out, t)}{t}" if out else t
+        if text_width(nxt) > TITLE_CHARS:
             break
         out = nxt
     if not out and toks:
@@ -143,15 +145,15 @@ def make_title(words: list[dict]) -> str:
 
 # --- scoring --------------------------------------------------------------------------------------------------
 
-def _hook(words: list[dict], w0: int, t0: float) -> float:
+def _hook(words: list[dict], w0: int, t0: float, hook_words: set[str] = HOOK_WORDS) -> float:
     toks, i = [], w0
     while i < len(words) and words[i]["start"] < t0 + HOOK_SECONDS:
         text = words[i]["text"]
-        if "?" in text or any(ch.isdigit() for ch in text):
+        if any(ch in "?？؟" or ch.isdigit() for ch in text):
             return 1.0
         toks.append(norm_word(text))
         i += 1
-    if HOOK_WORDS.intersection(toks):
+    if hook_words.intersection(toks):
         return 1.0
     joined = " " + " ".join(toks) + " "
     return 1.0 if any(f" {p} " in joined for p in HOOK_PHRASES) else 0.0
@@ -253,12 +255,14 @@ def find_highlights(wd: Path, max_clips: int = 12, min_len: float = 20,
     energy = _load_energy(wd, tr, ana, hop)
     progress("highlights", 50, "Measuring energy" if energy else "No audio energy, scoring on speech")
 
+    extra = cues(tr.get("language"))
+    hook_words, direct, dangling = HOOK_WORDS | extra[0], DIRECT_WORDS | extra[1], DANGLING | extra[2]
     # per-word prefix sums: direct address, filler weight
-    p_direct = _prefix(1.0 if norm_word(w["text"]) in DIRECT_WORDS else 0.0 for w in words)
+    p_direct = _prefix(1.0 if norm_word(w["text"]) in direct else 0.0 for w in words)
     p_spoken = _prefix(max(0.0, w["end"] - w["start"]) for w in words)
     p_fill = _prefix(1.0 if w.get("filler") == "hard" else 0.5 if w.get("filler") else 0.0 for w in words)
-    hooks = [_hook(words, s["w0"], s["start"]) for s in sents]
-    complete = [0.0 if norm_word(words[s["w1"]]["text"]) in DANGLING else 1.0 for s in sents]
+    hooks = [_hook(words, s["w0"], s["start"], hook_words) for s in sents]
+    complete = [0.0 if norm_word(words[s["w1"]]["text"]) in dangling else 1.0 for s in sents]
 
     if energy:
         is_voiced = [d > SILENT_DB + 1 for d in energy]

@@ -35,7 +35,7 @@ see [Mac, Linux or VS Code](#mac-linux-or-vs-code) below.
    | Question | Press |
    |---|---|
    | **Where will you post it?** | **1** Reels / TikTok / Shorts (tall) · **2** YouTube (wide) · **3** Podcast · **4** Captions only, no cutting |
-   | **What language do you speak?** | **1** English · **2** Filipino / Tagalog · **3** Taglish (mixed English + Filipino) |
+   | **What language do you speak?** | **1** English · **2** Filipino / Tagalog · **3** Taglish (mixed English + Filipino) · **4** Another language |
 
 4. Wait a few minutes. Don't close the window.
 5. When it says **DONE!**, a folder opens with your new video selected. It is saved **next to your original**
@@ -51,7 +51,9 @@ see [Mac, Linux or VS Code](#mac-linux-or-vs-code) below.
 - **Talk clearly, close to the phone.** Less background noise means better captions.
 - **Pause** a moment between sentences. vedit cuts the pauses for you, so you don't need to be perfect.
 - Made a mistake? **Just say the sentence again.** vedit tries to keep the last take.
-- For **Filipino** or **Taglish** (options 2 and 3), vedit uses its most accurate language model. It's slower
+- **Another language** (option 4) covers about 100 languages. vedit listens to the start of the video and works out which
+  one it is, so begin with speech, not music.
+- For every language except English (options 2, 3 and 4), vedit uses its most accurate language model. It's slower
   (about 3 minutes for a 2-minute video on a normal PC), and the first time it downloads a big language file
   (about 3 GB), so use good internet.
 - Several videos? Select them all and drop them on `2_MAKE_VIDEO.bat` together.
@@ -76,7 +78,7 @@ Without Claude Code, just record that part again, or edit the caption in your ph
 | *"winget is not recognized"* | Open the **Microsoft Store**, search **App Installer** and install or update it. Then run `1_INSTALL.bat` again. |
 | The install closes quickly or says *"python is not recognized"* | Restart your computer and double-click `1_INSTALL.bat` again. |
 | *"Something went wrong while installing"* | Check your internet and run `1_INSTALL.bat` again. |
-| It is very slow | That's normal on older computers: a 1-minute video can take a few minutes. Filipino and Taglish (options 2 and 3) are the slowest. |
+| It is very slow | That's normal on older computers: a 1-minute video can take a few minutes. Languages other than English (options 2, 3 and 4) are the slowest. |
 | Captions have many wrong words | Choose the right language. For mixed speech use **3 Taglish**. Record in a quieter place. |
 | Dropping the video on `2_MAKE_VIDEO.bat` does nothing, or the window closes right away | Double-click `2_MAKE_VIDEO.bat` instead, then drag the video **into the black window** and press Enter. Make sure you use the `2_MAKE_VIDEO.bat` inside your vedit folder, not an old copy. |
 | Window shows an error | Take a screenshot of the window and ask for help (open an Issue on GitHub). |

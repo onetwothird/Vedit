@@ -1,7 +1,6 @@
 /* Photos + script and Batch share Import's layout (import.css): a black monitor on the left, a narrow column of
    settings and one button on the right. Here: the story's live preview and scene list, the batch's bin and queue. */
 
-.st .legend, .st legend { font: 500 12px var(--sans); color: var(--body); }
 .st select {
   height: 34px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg);
   color: var(--ink); font: 13px var(--sans);

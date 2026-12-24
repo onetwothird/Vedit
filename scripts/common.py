@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 # Windows consoles default to cp1252; never crash on the arrows/emoji used in readable output.
@@ -16,12 +17,6 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-
-FILLERS_HARD = {"um", "umm", "uh", "uhh", "uhm", "erm", "er", "ah", "ahh", "hmm", "hm", "mm", "mhm", "eh"}
-# Soft fillers are only fillers in context; Claude decides.
-FILLERS_SOFT = {"like", "so", "basically", "actually", "literally", "right", "okay", "ok", "well"}
-FILLER_PHRASES = [("you", "know"), ("i", "mean"), ("kind", "of"), ("sort", "of")]
-
 
 def die(msg: str, code: int = 1):
     print(f"error: {msg}", file=sys.stderr)
@@ -154,8 +149,15 @@ def parse_time(v) -> float:
     return total
 
 
+def is_word_char(c: str) -> bool:
+    """A character that belongs to a word: a letter, a digit, an apostrophe, or a mark written on a letter (Hindi and
+    Thai vowels are marks, and a regex's \\w leaves them out)."""
+    return c.isalnum() or c in "_'" or unicodedata.category(c)[0] == "M"
+
+
 def norm_word(w: str) -> str:
-    return re.sub(r"[^\w']", "", w.lower())
+    low = w.lower()
+    return re.sub(r"[^\w']", "", low) if low.isascii() else "".join(c for c in low if is_word_char(c))
 
 
 def load_json(p: str | Path):

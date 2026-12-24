@@ -12,19 +12,11 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from studio_projects import _ILLEGAL, _atomic_write_json, _home
+from voices import VOICES, language_of
 
 ASPECTS = ("9:16", "16:9", "1:1")
 CAPTION_STYLES = ("pop", "box", "clean", "none")
 MOTIONS = ("auto", "in", "out", "left", "right", "none")
-# free neural voices (edge-tts); the app shows these by name
-VOICES = {
-    "en-US-AndrewNeural": "Andrew (US English)",
-    "en-US-AvaNeural": "Ava (US English)",
-    "en-GB-RyanNeural": "Ryan (UK English)",
-    "en-GB-SoniaNeural": "Sonia (UK English)",
-    "fil-PH-AngeloNeural": "Angelo (Filipino)",
-    "fil-PH-BlessicaNeural": "Blessica (Filipino)",
-}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".3gp"}
 AUDIO_EXT = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus"}
@@ -256,7 +248,8 @@ def to_story_json(doc: dict, out: Path, resolve: Resolve = None) -> dict:
         "title": doc["title"] or "Story",
         "output": {"path": str(out), "aspect": doc["aspect"]},
         "voices": {"narrator": {"engine": "edge", "voice": doc["voice"], "color": "#FFFFFF"}},
-        "captions": {"enabled": False} if doc["captions"] == "none" else {"style": doc["captions"]},
+        "captions": {"enabled": False} if doc["captions"] == "none" else
+                    {"style": doc["captions"], "language": language_of(doc["voice"])},
         "scenes": scenes,
     }
     if doc.get("music"):

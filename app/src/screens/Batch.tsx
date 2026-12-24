@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import LanguagePicker from "../components/LanguagePicker";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
 
@@ -26,7 +27,6 @@ import "./story.css";
 const NO_STEPS = { steps: false };
 
 const TYPES: ProjectType[] = ["clip", "vlog", "reel"];
-const LANGUAGES: Language[] = ["en", "tl", "taglish"];
 const FORMATS: { value: Aspect; label: string }[] = [
   { value: "9:16", label: "export.format.916" },
   { value: "1:1", label: "export.format.11" },
@@ -336,7 +336,7 @@ function BatchForm() {
           <aside className="imp-slate" aria-label={t("batch.what")}>
             <div className="imp-fields">
               <Seg legend={t("batch.type")} name="type" keys={TYPES} prefix="batch.type" value={kind} onChange={changeKind} />
-              <Seg<Language> legend={t("import.language")} name="language" keys={LANGUAGES} prefix="import.language" value={language} onChange={setLanguage} />
+              <LanguagePicker label={t("import.language")} value={language} onChange={setLanguage} />
               {kind !== "vlog" && (
                 <Seg<Platform> legend={t("import.platform")} name="platform" keys={PLATFORMS_FOR[kind]} prefix="import.platform" value={platform} onChange={setPlatform} />
               )}

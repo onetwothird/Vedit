@@ -168,7 +168,7 @@ def test_corrupt_registry_is_backed_up(tmp_path, home):
 def test_create_validates_language_and_platform(tmp_path, home):
     src = make_tiny_video(tmp_path / "a.mp4")
     with pytest.raises(ValueError):
-        create_project(src, "fr", "reels")
+        create_project(src, "xx", "reels")
     with pytest.raises(ValueError):
         create_project(src, "en", "youtube")
     assert not (sp.workdir_for(src) / "project.json").exists()

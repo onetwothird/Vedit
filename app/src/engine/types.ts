@@ -1,6 +1,7 @@
 // Types mirroring the local engine server (scripts/studio_server.py and the dataclasses behind it).
 
-export type Language = "en" | "tl" | "taglish";
+/** A code from lib/languages.ts: what Whisper calls the language, "taglish", or "auto" (it listens and decides). */
+export type Language = string;
 export type Platform = "reels" | "shorts" | "tiktok" | "youtube";
 /** clip: many highlights from a long video. vlog / reel: the whole video as one edit. */
 export type ProjectType = "clip" | "vlog" | "reel";
@@ -179,6 +180,8 @@ export interface CaptionWord {
   speaker: string | null;
   /** Emoji caption style: the emoji drawn after this word (it is one of the engine's keywords). */
   emoji?: string;
+  /** This word starts a new line (writing without spaces, where the export breaks the line itself). */
+  br?: boolean;
 }
 
 export interface CaptionEvent {
@@ -194,6 +197,8 @@ export interface CaptionTrack {
   bold?: boolean;
   size_frac: number;
   baseline_frac: number;
+  /** The language the captions are in, for capitals (Turkish keeps the dot on i). */
+  language?: string | null;
   uppercase: boolean;
   color: string;
   highlight: string;
@@ -388,7 +393,9 @@ export type StoryBody = Partial<Pick<Story, "title" | "aspect" | "voice" | "capt
 
 export interface StoryVoice {
   id: string;
+  /** The person, and the country where a language has voices from several: "Dalia (Mexico)". */
   name: string;
+  language: Language;
 }
 
 export interface StoryResult {

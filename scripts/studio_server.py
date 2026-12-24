@@ -44,6 +44,7 @@ from sync_transfer import check_url  # noqa: E402
 import broll  # noqa: E402
 import models  # noqa: E402
 import vedit  # noqa: E402
+import voices  # noqa: E402
 from captions import caption_events  # noqa: E402
 from categories import CATEGORIES, resolve  # noqa: E402
 from common import child_env, ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
@@ -52,7 +53,8 @@ from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, r
 from highlights_llm import HID_RE  # noqa: E402
 from studio_jobs import Job, JobQueue, LocalRunner  # noqa: E402
 import studio_stories as stories  # noqa: E402
-from studio_projects import (LANG_MODEL, use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
+from languages import CHOICES, model_for, whisper_code  # noqa: E402
+from studio_projects import (use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
                              create_project, list_recent, load_project, output_dir, output_name, save_project)
 
 ALLOWED_ORIGINS = ("tauri://localhost", "http://tauri.localhost", "http://localhost:5173")
@@ -101,10 +103,13 @@ class PublishBody(BaseModel):
     url: str  # https:// only: a presigned PUT URL from the cloud's POST /uploads
 
 
+Language = Literal[tuple(sorted(CHOICES))]  # type: ignore[valid-type]  # what a video can be in
+
+
 class NewProject(BaseModel):
     source: Optional[str] = None  # desktop: a path on this computer
     upload_key: Optional[str] = None  # cloud: a video the visitor uploaded to R2
-    language: Literal["en", "tl", "taglish"]
+    language: Language
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     type: Literal["clip", "vlog", "reel"] = "clip"
     category: Optional[Literal["talk", "game", "tutorial", "webinar", "event"]] = None  # None: keep or start as talk
@@ -162,7 +167,7 @@ class BuildStoryBody(BaseModel):
 class BatchBody(BaseModel):
     sources: list[str] = Field(min_length=1, max_length=50)
     type: Literal["clip", "vlog", "reel"] = "clip"
-    language: Literal["en", "tl", "taglish"]
+    language: Language
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     ai: Optional[AIOptions] = None
     max_clips: Optional[int] = Field(default=None, ge=1, le=60)
@@ -706,7 +711,7 @@ class Engine:
             return self._finish_whole(p)
         wd = workdir_for(p.source)
         data = load_json(wd / "highlights.json")
-        language = LANG_MODEL[p.language][0]
+        language = _spoken(p, wd)
         preserved = [c for c in p.clips if _valid_hid(c.highlight.get("id")) and (wd / c.edl_file).is_file()]
         used = {c.highlight["id"] for c in preserved}
         added = []
@@ -769,7 +774,7 @@ class Engine:
             self._set_media(p, wd)
             return {"clips": 1, "new": 0, "reason": None}
         h = whole_highlight(wd, p.source)
-        language = LANG_MODEL[p.language][0]
+        language = _spoken(p, wd)
         try:
             preset = resolve(p.category)["preset"] or PRESET_FOR.get(p.type, p.platform)
             edl = clip_edl(wd, h, preset, language, self._brand_file())
@@ -983,9 +988,17 @@ def _check_category(p: Project, category: str) -> None:
         raise ValueError(f"a {category} project is a {resolve(category)['type']} project, not {p.type}")
 
 
+def _spoken(p: Project, wd: Path) -> str | None:
+    """The language the captions are in: the one chosen, or what Whisper heard when it was left to decide."""
+    code = whisper_code(p.language)
+    if code is None and (wd / "transcript.main.json").is_file():
+        code = load_json(wd / "transcript.main.json").get("language")
+    return code
+
+
 def analyze_steps(p: Project, body: Optional[AnalyzeBody]) -> list:
     """The steps of analysing a project (the desktop route adds the model download step when it is needed)."""
-    lang, model = LANG_MODEL[p.language]
+    model = model_for(p.language)
     src = str(Path(p.source))
     hl_args = ["--category", p.category] if p.category in CATEGORIES else []
     mode = resolve(p.category)["mode"]
@@ -998,7 +1011,7 @@ def analyze_steps(p: Project, body: Optional[AnalyzeBody]) -> list:
         hl_args += ["--ai", body.ai.provider] + (["--ai-model", body.ai.model] if body.ai.model else [])
         step_env["highlights"] = {"VEDIT_AI_KEY": body.ai.api_key}  # only the step that calls the AI sees it
     argv = {"proxy": py_cmd("proxy.py", src),
-            "analyze": py_cmd("analyze.py", src, "--model", model, "--language", lang),
+            "analyze": py_cmd("analyze.py", src, "--model", model, "--language", p.language),
             "highlights": py_cmd("highlights.py", src, *hl_args),
             "framing": py_cmd("highlights.py", src, "--framing")}
     stages = ANALYZE_STEPS if p.type == "clip" else WHOLE_STEPS
@@ -1480,7 +1493,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         if category is not None and category != p.category:
             p.category = category
             save_project(p)
-        model = LANG_MODEL[p.language][1]
+        model = model_for(p.language)
         steps = analyze_steps(p, body)
         # the model this computer will run: without a GPU, the faster stand-in (see accel.speech_plan)
         need = model if accel.gpu_ready() else accel.CPU_SWAP.get(model, model)
@@ -1625,7 +1638,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
 
     @app.get("/stories/voices")
     def story_voices():
-        return [{"id": k, "name": v} for k, v in stories.VOICES.items()]
+        return [{"id": v, "name": voices.label(v), "language": voices.language_of(v)} for v in voices.VOICES]
 
     @app.post("/stories")
     def new_story(body: dict = Body(default={})):

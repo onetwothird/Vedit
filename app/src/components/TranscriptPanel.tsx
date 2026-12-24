@@ -1,3 +1,4 @@
+import { wordGap } from "../lib/words";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { TranscriptWord } from "../engine/types";
 import { t } from "../i18n/t";
@@ -189,7 +190,7 @@ function TranscriptPanel({ words, w0, w1, kept, replace, now, active, onCut, onR
         {spelledAs(w.text, replace)}
         {cut && <span className="sr-only"> ({t("edit.tx.cut")})</span>}
       </button>,
-      " ",
+      i < w1 && words[i + 1] ? wordGap(w.text, words[i + 1].text) : "",
     );
   }
 
@@ -205,6 +206,7 @@ function TranscriptPanel({ words, w0, w1, kept, replace, now, active, onCut, onR
         <div
           className="tx"
           role="group"
+          dir="auto"
           aria-label={t("edit.tx.words")}
           onKeyDown={onWordsKey}
           onKeyUp={(e) => e.key === " " && (e.target as HTMLElement).classList.contains("w") && e.preventDefault()}

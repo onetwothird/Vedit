@@ -36,8 +36,8 @@ def step(cmd: list[str]) -> None:
 def resolve_args(a):
     """Fill in what was left out: Whisper's name for the language (taglish means tl) and the model that language needs."""
     from transcribe import default_model, normalize_language
+    a.model = a.model or default_model(a.language)  # before "auto" becomes None: a language to be found needs the big model
     a.language = normalize_language(a.language)
-    a.model = a.model or default_model(a.language)
     return a
 
 
@@ -108,7 +108,7 @@ def main():
     ap.add_argument("--thumbs", action="store_true", help="also export thumbnail candidates")
     ap.add_argument("--preview", action="store_true", help="fast half-res render")
     ap.add_argument("--model", default=None, help="whisper model: tiny|base|small|medium|large-v3 (default: large-v3 for Tagalog, else small)")
-    ap.add_argument("--language", help="force language, e.g. en, tl, es (taglish and tagalog mean tl)")
+    ap.add_argument("--language", help="language spoken, e.g. en, tl, es, ja (taglish and tagalog mean tl; auto: listen and decide)")
     ap.add_argument("--no-transcribe", action="store_true", help="silence-based cutting only (no captions)")
     ap.add_argument("--reanalyze", action="store_true")
     ap.add_argument("--list-presets", action="store_true")

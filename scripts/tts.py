@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -88,6 +89,10 @@ def estimate_words(text: str, wav: str) -> list[dict]:
 
 
 # ---------------- engines ----------------
+EDGE_TRIES = 4  # the free service answers about one request in ten with nothing; asking again works
+EDGE_SILENCE = 20  # seconds without a word from it before the request counts as lost
+
+
 def _edge(text, cfg, out_wav):
     import asyncio
 
@@ -97,7 +102,7 @@ def _edge(text, cfg, out_wav):
         kw = dict(voice=cfg.get("voice", "en-US-AndrewNeural"), rate=cfg.get("rate", "+0%"),
                   pitch=cfg.get("pitch", "+0Hz"), volume=cfg.get("volume", "+0%"))
         try:
-            com = edge_tts.Communicate(text, boundary="WordBoundary", **kw)
+            com = edge_tts.Communicate(text, boundary="WordBoundary", receive_timeout=EDGE_SILENCE, **kw)
         except TypeError:  # edge-tts < 7
             com = edge_tts.Communicate(text, **kw)
         words = []
@@ -112,7 +117,17 @@ def _edge(text, cfg, out_wav):
 
     with tempfile.TemporaryDirectory() as td:
         mp3 = str(Path(td) / "a.mp3")
-        words = asyncio.run(go(mp3))
+        for left in reversed(range(EDGE_TRIES)):
+            try:
+                words = asyncio.run(go(mp3))
+                break
+            except Exception as e:
+                if not left:
+                    die(f"The voice \"{cfg.get('voice', 'en-US-AndrewNeural')}\" is not answering right now. Pick another voice, "
+                        "or try again later." if type(e).__name__ == "NoAudioReceived" else
+                        "Couldn't reach the voice service. Check your internet connection and try again.")
+                print(f"[tts] the voice service did not answer ({type(e).__name__}), trying again", file=sys.stderr)
+                time.sleep(EDGE_TRIES - left)
         to_wav(mp3, out_wav)
     return _attach_punct(text, words) if words else estimate_words(text, out_wav)
 

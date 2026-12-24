@@ -2,6 +2,7 @@
 // A word owns the time from its start to the next word's start (the last one to its end), so kept runs and cut gaps
 // tile the clip without holes.
 
+import { joinWords } from "../lib/words";
 import type { CaptionTrack, TranscriptWord } from "../engine/types";
 import { captionClock, toSourceTime, type Range } from "../preview/playback";
 
@@ -95,7 +96,7 @@ export function captionSpans(track: Pick<CaptionTrack, "events" | "lead_in">, ra
     // an end exactly on a range boundary belongs to the range it closes, not to the start of the next one
     const eps = Math.min(1e-3, (e.end - e.start) / 2);
     const end = Math.max(start, toSourceTime(ranges, e.end - eps - lead) + eps);
-    return { start: round(start), end: round(end), text: e.words.map((w) => w.text).join(" ") };
+    return { start: round(start), end: round(end), text: joinWords(e.words.map((w) => w.text)) };
   });
 }
 

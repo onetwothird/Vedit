@@ -42,6 +42,12 @@ def test_everything_copied_into_the_image_exists_and_is_in_git():
         assert tracked.strip(), f"{p} is not in git"
 
 
+def test_the_image_has_letters_for_every_language():
+    """Without them Japanese, Arabic, Hindi and the rest come out as empty boxes in the exported video."""
+    installed = {a.value for c in calls("apt_install") for a in c.args}
+    assert {"fonts-noto-core", "fonts-noto-cjk", "fonts-symbola"} <= installed
+
+
 def test_the_one_api_container_has_room_for_every_open_page():
     """An open page holds one input (its /events socket) all the time: 100 pages would have locked everybody out."""
     assert keywords(decorator("api", "concurrent"))["max_inputs"].value == 1000

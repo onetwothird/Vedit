@@ -96,7 +96,7 @@ Guide: `templates/fact_reels/README.md`. New channel: `vedit reels new DIR`; new
 ## Troubleshooting
 
 - Whisper missed the ums: it was prompted to keep them, but if they're still missing, use `--model medium` or cut by pauses.
-- Wrong language: `vedit analyze raw.mp4 --language tl` (Tagalog), `es`, and so on.
+- Wrong language: `vedit analyze raw.mp4 --language tl` (Tagalog), `es`, and so on (any of the 100 codes in scripts/languages.py, or `auto`).
 - Captions in the wrong font: set `captions.font` to an installed font (Montserrat, Poppins, Arial), or drop .ttf files in `SKILL/fonts/`.
 - A segment fails to render: the error names the clip index. Check its in/out against the source duration.
 - The final ffmpeg command is saved at `<workdir>/.render_cache/last_final_cmd.txt`.

@@ -37,7 +37,8 @@ FFMPEG_CHECK = ("ffmpeg -hide_banner -h filter=drawtext | grep text_align > /dev
 
 image = (
     modal.Image.from_registry(BASE)
-    .apt_install("ffmpeg", "fonts-dejavu")
+    # Noto draws captions in every alphabet, Symbola the emoji (one colour: libass cannot draw colour fonts)
+    .apt_install("ffmpeg", "fonts-dejavu", "fonts-noto-core", "fonts-noto-cjk", "fonts-symbola")
     .run_commands(FFMPEG_CHECK)
     .env({"VEDIT_CLOUD": "1", "VEDIT_DATA_ROOT": DATA, "VEDIT_MODELS": f"{DATA}/models",
           "PYTHONPATH": f"{REPO}/scripts", "PYTHONIOENCODING": "utf-8"})

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import LanguagePicker from "../components/LanguagePicker";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
 
@@ -164,6 +165,7 @@ export default function Story() {
   const saving = useRef<Promise<boolean>>(Promise.resolve(true));
   const mediaInput = useRef<HTMLInputElement>(null);
   const musicInput = useRef<HTMLInputElement>(null);
+  const narrates = useMemo(() => new Set(voices.map((v) => v.language)), [voices]);
   const job = useJob(jobId);
   const running = job?.state === "queued" || job?.state === "running";
 
@@ -498,6 +500,8 @@ export default function Story() {
   const output = story.output;
   const failed = job?.state === "failed";
   const rendering = job?.stage === "render";
+  const voiceLanguage = voices.find((v) => v.id === story.voice)?.language ?? "en";
+  const offered = voices.filter((v) => v.language === voiceLanguage);
   const stage = t(rendering ? "story.stage.render" : "story.stage.voices");
 
   return (
@@ -648,10 +652,17 @@ export default function Story() {
                 onChange={(aspect) => change((s) => ({ ...s, aspect }))} />
               <Seg legend={t("story.captions")} name="captions" keys={CAPTIONS} prefix="story.captions" value={story.captions}
                 onChange={(captions) => change((s) => ({ ...s, captions }))} />
+              {narrates.size > 1 && (
+                <LanguagePicker label={t("story.language")} value={voiceLanguage} only={narrates}
+                  onChange={(code) => {
+                    const first = voices.find((v) => v.language === code);
+                    if (first && code !== voiceLanguage) change((s) => ({ ...s, voice: first.id }));
+                  }} />
+              )}
               <label className="field story-voice">
                 <span className="legend">{t("story.voice")}</span>
                 <select value={story.voice} onChange={(e) => change((s) => ({ ...s, voice: e.target.value }))}>
-                  {(voices.length ? voices : [{ id: story.voice, name: story.voice }]).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  {(offered.length ? offered : [{ id: story.voice, name: story.voice }]).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                 </select>
                 <span className="set-note">{t("story.voice.note")}</span>
               </label>

@@ -21,8 +21,8 @@ import cloud_assets
 import sync_bundle
 from cloud_usage import Busy, LimitReached, check_seconds
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from studio_projects import (PLATFORM_FOR, TYPES, Project, _home, create_project, load_project, save_project,
-                            LANG_MODEL)
+from languages import is_choice
+from studio_projects import PLATFORM_FOR, TYPES, Project, _home, create_project, load_project, save_project
 
 MAX_VIDEO_SECONDS = 3600.0
 MAX_ACTIVE_JOBS = 2
@@ -115,7 +115,7 @@ def touch(pid: str, edited: bool = False, category: str | None = None) -> None:
 def create_from_upload(cloud, upload_key: str, language: str, platform: str, kind: str,
                        probe: Callable[[Path], dict], category: str | None = None) -> Project:
     """A project from a video the visitor already uploaded to R2. Nothing is charged here."""
-    if language not in LANG_MODEL or kind not in TYPES or platform not in PLATFORM_FOR[kind]:
+    if not is_choice(language) or kind not in TYPES or platform not in PLATFORM_FOR[kind]:
         raise ValueError(f"unsupported language, type or platform: {language!r}, {kind!r}, {platform!r}")
     storage = cloud.storage
     with cloud_assets.claim_pending(uid(), upload_key) as (_upload_id, pending, pending_file):

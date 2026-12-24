@@ -23,7 +23,7 @@ AI_FAILED = "ai_failed"
 
 SYSTEM_PROMPT = """You pick the best short clips from a video transcript for Reels, TikTok and Shorts.
 
-The speech may be English, Filipino or Taglish (Tagalog and English mixed). Judge by meaning, whatever the language.
+The speech can be in any language, or two mixed, such as Taglish. Judge by meaning, whatever the language.
 You get the transcript as sentences, each starting with its [mm:ss] time, and a list of candidate clips with ids and
 time ranges found by an offline scorer.
 
