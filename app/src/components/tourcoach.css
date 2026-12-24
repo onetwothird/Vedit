@@ -16,7 +16,7 @@
 .tour-count { margin-right: auto; color: var(--muted); }
 .tour-link { background: none; border: 0; padding: 4px 6px; font: inherit; color: var(--muted); cursor: pointer; }
 .tour-link:hover { color: var(--ink); }
-.tour-icon { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line-2); border-radius: 6px; background: none; color: var(--ink); font-size: 9px; cursor: pointer; }
+.tour-icon { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line-2); border-radius: 6px; background: none; color: var(--ink); font-size: 12px; cursor: pointer; }
 .tour-nav .primary, .tour-nav .secondary { padding: 5px 10px; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .tour-ring, .tour-cursor, .tour-card { transition: none; } .tour-bar > span { animation: none !important; } }
 .tour-btn { height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: none; color: var(--body); font: 500 13px var(--sans); cursor: pointer; }
