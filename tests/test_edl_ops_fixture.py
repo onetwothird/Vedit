@@ -16,7 +16,7 @@ def _run(edl, op):
     if op["op"] == "cut":
         return cut_words(edl, op["w0"], op["w1"])
     if op["op"] == "restore":
-        return restore_words(edl, op["w0"], op["w1"])
+        return restore_words(edl, op["w0"], op["w1"], op.get("pieces"))
     if op["op"] == "trim":
         return trim(edl, op["w_first"], op["w_last"])
     raise AssertionError(op)
