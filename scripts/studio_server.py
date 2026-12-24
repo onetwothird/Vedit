@@ -1331,24 +1331,25 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         ffmpeg, libass = _ffmpeg_status()
         return {"ffmpeg": ffmpeg, "libass": libass, "models": models.status(), "gpu": accel.gpu_ready()}
 
-    @app.get("/models")
-    def model_status():
-        return models.status()
+    if cloud is None:  # desktop only: in the cloud every user shares the models, and nobody may delete them
+        @app.get("/models")
+        def model_status():
+            return models.status()
 
-    @app.post("/models/{name}/download")
-    def model_download(name: str):
-        if name not in models.MODELS:
-            raise NotFound(f"model {name}")
-        return _job_dict(engine.submit("", "model", [("model", py_cmd("models.py", "download", name), 1.0)]))
+        @app.post("/models/{name}/download")
+        def model_download(name: str):
+            if name not in models.MODELS:
+                raise NotFound(f"model {name}")
+            return _job_dict(engine.submit("", "model", [("model", py_cmd("models.py", "download", name), 1.0)]))
 
-    @app.delete("/models/{name}")
-    def model_delete(name: str):
-        if name not in models.MODELS:
-            raise NotFound(f"model {name}")
-        if engine.active_jobs():
-            return _error(409, "busy", "a job is running; try again when it finishes")
-        models.delete(name)
-        return models.status()
+        @app.delete("/models/{name}")
+        def model_delete(name: str):
+            if name not in models.MODELS:
+                raise NotFound(f"model {name}")
+            if engine.active_jobs():
+                return _error(409, "busy", "a job is running; try again when it finishes")
+            models.delete(name)
+            return models.status()
 
     @app.post("/ai/test")
     def ai_test(body: AITestBody):
@@ -1356,7 +1357,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             return {"ok": False, "error": "empty"}
         return check_ai_key(body.provider, body.api_key.strip())
 
-    if cloud is not None:  # registered first, so they answer /brand in cloud mode
+    if cloud is not None:
         @app.get("/brand")
         def get_cloud_brand():
             return cloud_outputs.brand_view(read_brand())
@@ -1365,22 +1366,22 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         def put_cloud_brand(body: CloudBrandBody):
             """Every file of the kit is an asset reference of the caller's library, checked before anything is saved."""
             return cloud_outputs.put_brand(body, read_brand(), brand_file())
+    else:
+        @app.get("/brand")
+        def get_brand():
+            saved = read_brand()
+            return {k: saved.get(k) if isinstance(saved.get(k), str) else "" for k in BRAND_KEYS}
 
-    @app.get("/brand")
-    def get_brand():
-        saved = read_brand()
-        return {k: saved.get(k) if isinstance(saved.get(k), str) else "" for k in BRAND_KEYS}
-
-    @app.put("/brand")
-    def put_brand(body: BrandBody):
-        kit = read_brand()  # keys Settings does not edit (caption_style, replace, ...) survive
-        for k, v in body.model_dump().items():
-            if v.strip():
-                kit[k] = v
-            else:
-                kit.pop(k, None)
-        _atomic_write_json(brand_file(), kit)
-        return {k: kit[k] if isinstance(kit.get(k), str) else "" for k in BRAND_KEYS}
+        @app.put("/brand")
+        def put_brand(body: BrandBody):
+            kit = read_brand()  # keys Settings does not edit (caption_style, replace, ...) survive
+            for k, v in body.model_dump().items():
+                if v.strip():
+                    kit[k] = v
+                else:
+                    kit.pop(k, None)
+            _atomic_write_json(brand_file(), kit)
+            return {k: kit[k] if isinstance(kit.get(k), str) else "" for k in BRAND_KEYS}
 
     def project_doc_for(p: Project) -> dict:
         doc = _project_dict(p)
@@ -1654,7 +1655,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
                           "error": auto.get("error") or it.get("error")})
         return {**data, "items": items}
 
-    if cloud is not None:  # registered first, so they answer these paths in cloud mode
+    if cloud is not None:
         @app.post("/batches")
         def new_cloud_batch(body: CloudBatchBody):
             return _batch_view(cloud_outputs.start_batch(engine, cloud, body))
@@ -1663,41 +1664,41 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         def zip_batch(bid: str):
             """Every exported file of the batch in one zip, built in a job; its result is a 24 h link."""
             return _job_dict(cloud_outputs.start_zip(engine, cloud, bid))
-
-    @app.post("/batches")
-    def new_batch(body: BatchBody):
-        if body.platform not in {"clip": ("reels", "shorts", "tiktok"), "reel": ("reels", "shorts", "tiktok"),
-                                 "vlog": ("youtube",)}[body.type]:
-            raise ValueError(f"unsupported platform for a {body.type} project: {body.platform}")
-        if len(set(body.sources)) != len(body.sources):
-            raise ValueError("the same video is in the batch twice")
-        bad = [f for f in body.formats if f not in FORMATS]
-        if body.export and (bad or not body.formats):
-            raise ValueError(f"unsupported formats: {bad}" if bad else "pick at least one format")
-        missing = [s for s in body.sources if not Path(s).is_file()]
-        if missing:
-            raise ValueError(f"video not found: {Path(missing[0]).name}")
-        if body.out_dir:
-            _safe_out_dir(body.out_dir)
-        analyze_body = AnalyzeBody(ai=body.ai, max_clips=body.max_clips)
-        items = []
-        for src in body.sources:
-            p = create_project(Path(src), body.language, body.platform, body.type)
-            with engine.lock_for(p.id):
-                p = _project(p.id)
-                if body.export:
-                    p.settings["auto_export"] = {"formats": body.formats, "quality": body.quality,
-                                                 "out_dir": body.out_dir, "srt": body.srt,
-                                                 "thumbnail": body.thumbnail}
-                else:
-                    p.settings.pop("auto_export", None)
-                save_project(p)
-            job = analyze(p.id, analyze_body)
-            items.append({"project": p.id, "source": p.source, "analyze": job["id"]})
-        bid = "b" + uuid.uuid4().hex[:12]
-        _atomic_write_json(_batch_path(bid), {"id": bid, "created": stories._now(), "type": body.type,
-                                              "export": body.export, "items": items})
-        return _batch_view(bid)
+    else:
+        @app.post("/batches")
+        def new_batch(body: BatchBody):
+            if body.platform not in {"clip": ("reels", "shorts", "tiktok"), "reel": ("reels", "shorts", "tiktok"),
+                                     "vlog": ("youtube",)}[body.type]:
+                raise ValueError(f"unsupported platform for a {body.type} project: {body.platform}")
+            if len(set(body.sources)) != len(body.sources):
+                raise ValueError("the same video is in the batch twice")
+            bad = [f for f in body.formats if f not in FORMATS]
+            if body.export and (bad or not body.formats):
+                raise ValueError(f"unsupported formats: {bad}" if bad else "pick at least one format")
+            missing = [s for s in body.sources if not Path(s).is_file()]
+            if missing:
+                raise ValueError(f"video not found: {Path(missing[0]).name}")
+            if body.out_dir:
+                _safe_out_dir(body.out_dir)
+            analyze_body = AnalyzeBody(ai=body.ai, max_clips=body.max_clips)
+            items = []
+            for src in body.sources:
+                p = create_project(Path(src), body.language, body.platform, body.type)
+                with engine.lock_for(p.id):
+                    p = _project(p.id)
+                    if body.export:
+                        p.settings["auto_export"] = {"formats": body.formats, "quality": body.quality,
+                                                     "out_dir": body.out_dir, "srt": body.srt,
+                                                     "thumbnail": body.thumbnail}
+                    else:
+                        p.settings.pop("auto_export", None)
+                    save_project(p)
+                job = analyze(p.id, analyze_body)
+                items.append({"project": p.id, "source": p.source, "analyze": job["id"]})
+            bid = "b" + uuid.uuid4().hex[:12]
+            _atomic_write_json(_batch_path(bid), {"id": bid, "created": stories._now(), "type": body.type,
+                                                  "export": body.export, "items": items})
+            return _batch_view(bid)
 
     @app.get("/batches/{bid}")
     def get_batch(bid: str):
