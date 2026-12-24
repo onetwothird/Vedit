@@ -263,7 +263,8 @@ EDL_KEYS: dict[str, Rule] = {
     "sources": mapping(alias, _source, MAX_SOURCES), "output": obj(OUTPUT_KEYS),
     "clips": items(obj(CLIP_KEYS), MAX_CLIPS), "captions": obj(CAPTION_KEYS), "audio": obj(AUDIO_KEYS),
     "color": obj(COLOR_KEYS), "overlays": items(overlay, MAX_OVERLAYS), "transition": _transition,
-    "fit": one_of(*FITS), "pad": pair(num(0, 60)), "intro": either(path, _BUMPER, want="a video file"),
+    "fit": one_of(*FITS), "fit_size": unit, "fit_x": unit, "fit_y": unit,
+    "pad": pair(num(0, 60)), "intro": either(path, _BUMPER, want="a video file"),
     "outro": either(path, _BUMPER, want="a video file"), "brand": path, "note": text(500, empty=True),
     "chapters": items(obj({"at": anchor, "title": text(200)}, need=("title",)), MAX_CHAPTERS),
 }
@@ -278,7 +279,7 @@ def check(edl: dict) -> None:
 
 def check_patch(edl: dict, section: str) -> None:
     """The settings one PATCH changed, so a bad value is refused when it is made and never blocks other edits."""
-    keys = {"framing": ("clips", "fit")}.get(section, (section,))
+    keys = {"framing": ("clips", "fit", "fit_size", "fit_x", "fit_y")}.get(section, (section,))
     for k in keys:
         if edl.get(k) is not None:
             EDL_KEYS[k](edl[k], k)
