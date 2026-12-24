@@ -1,7 +1,7 @@
 // Exact inverses for undo. cut/restore/trim are inverted from the kept-word sets before and after the op, so the round
 // trip restores the kept word set (and so kept_ranges) however much of the range was already cut.
 
-import type { Edl } from "../engine/types";
+import type { ClipPiece, Edl } from "../engine/types";
 import { applyOp, type Op } from "./timeline";
 
 export interface HistoryEntry {
@@ -23,6 +23,20 @@ function runs(words: Iterable<number>): [number, number][] {
     else out.push([w, w]);
   }
   return out;
+}
+
+/** The pieces of the edit that start inside words w0..w1 or right after them: where a restore of those words would join
+    what was apart. */
+function piecesAt(edl: Edl, w0: number, w1: number): ClipPiece[] {
+  const pieces = edl.clips
+    .filter((c) => c.words && c.words[0] >= w0 && c.words[0] <= w1 + 1)
+    .map((c) => ({
+      w: c.words![0],
+      ...(typeof c.zoom === "number" ? { zoom: c.zoom } : {}),
+      ...(typeof c.punchin === "boolean" ? { punchin: c.punchin } : {}),
+    }));
+  const alone = pieces.length === 1 && pieces[0].w === w0 && !keptWords(edl).has(w0 - 1) && Object.keys(pieces[0]).length === 1;
+  return alone ? [] : pieces; // a plain piece with nothing beside it comes back by itself
 }
 
 function previous(edl: Edl, op: Extract<Op, { op: "patch" }>): Record<string, unknown> {
@@ -55,7 +69,12 @@ export function withInverse(edl: Edl, op: Op): HistoryEntry {
     default: {
       const before = keptWords(edl);
       const after = keptWords(applyOp(edl, op));
-      const restore = runs([...before].filter((w) => !after.has(w))).map(([w0, w1]): Op => ({ op: "restore", w0, w1 }));
+      // a restore joins what it touches; `pieces` keeps apart the pieces that were apart, so a pause between them that
+      // was already cut stays cut
+      const restore = runs([...before].filter((w) => !after.has(w))).map(([w0, w1]): Op => {
+        const pieces = piecesAt(edl, w0, w1);
+        return { op: "restore", w0, w1, ...(pieces.length ? { pieces } : {}) };
+      });
       const cut = runs([...after].filter((w) => !before.has(w))).map(([w0, w1]): Op => ({ op: "cut", w0, w1 }));
       return { op, inverse: [...restore, ...cut] };
     }
