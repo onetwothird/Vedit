@@ -14,8 +14,10 @@ Only the latest release and the `main` branch get security fixes.
 
 ## What Vedit protects
 
-- **Your videos stay on your computer.** Analysis, editing and rendering run locally. Only the optional AI
-  highlight step sends text (the transcript) to the AI provider you choose, with your own key.
+- **Your videos stay on your computer.** In the app, analysis, editing and rendering run locally. These optional steps
+  send something out: AI highlights and b-roll suggestions send words from the transcript (and b-roll file names) to the AI
+  provider you choose, with your own key; story narration sends the script to the voice service; and signing in syncs
+  your projects' edits, with a video itself uploaded only when you turn on **Available on the web** for it.
 - **AI keys** are kept in your operating system's credential store (Windows Credential Manager). They are never
   written to project files, logs or browser storage, and only the step that calls the AI sees one.
 - **The local engine** listens on `127.0.0.1` only, with a new random token each time the app starts. Every
