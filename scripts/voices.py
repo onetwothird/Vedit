@@ -1,5 +1,6 @@
 """The free narration voices a story can use (edge-tts): one woman and one man for each language the service speaks, and
-for each large country of the widely spoken ones. The app groups them by language."""
+for each large country of the widely spoken ones. The app groups them by language. A language the service does not speak
+is read by a voice of a close relative (BORROWED), when it can be understood."""
 from __future__ import annotations
 
 # voice id: (the name shown, the language as languages.py writes it, the country when there are several)
@@ -175,8 +176,56 @@ VOICES: dict[str, tuple[str, str, str]] = {
 }
 
 
+# Languages without a voice of their own, read by one that speaks a related language, or by a multilingual one. Each was
+# tried on Article 1 of the Universal Declaration of Human Rights: Whisper large-v3 wrote down what it heard, and a voice
+# is here only if at most a quarter of the letters came out wrong (most: under 0.15). An accent is still to be expected.
+# Yoruba (0.39) and Tibetan (no voice answers) have none.
+BORROWED: dict[str, list[tuple[str, str]]] = {
+    "as": [("bn-IN-TanishaaNeural", "Bengali"), ("bn-IN-BashkarNeural", "Bengali")],
+    "ba": [("kk-KZ-DauletNeural", "Kazakh")],
+    "be": [("ru-RU-SvetlanaNeural", "Russian"), ("uk-UA-OstapNeural", "Ukrainian")],
+    "br": [("cy-GB-NiaNeural", "Welsh")],
+    "eu": [("es-ES-ElviraNeural", "Spanish"), ("es-ES-AlvaroNeural", "Spanish")],
+    "fo": [("is-IS-GudrunNeural", "Icelandic"), ("is-IS-GunnarNeural", "Icelandic")],
+    "ha": [("sw-KE-ZuriNeural", "Swahili")],
+    "haw": [("en-US-AvaMultilingualNeural", "multilingual")],
+    "ht": [("en-US-AvaMultilingualNeural", "multilingual"), ("fr-FR-DeniseNeural", "French")],
+    "hy": [("en-US-AvaMultilingualNeural", "multilingual")],
+    "la": [("it-IT-ElsaNeural", "Italian"), ("it-IT-DiegoNeural", "Italian")],
+    "lb": [("de-DE-KatjaNeural", "German"), ("de-DE-ConradNeural", "German")],
+    "ln": [("sw-KE-ZuriNeural", "Swahili"), ("en-US-AndrewMultilingualNeural", "multilingual")],
+    "mg": [("id-ID-GadisNeural", "Indonesian")],
+    "mi": [("en-US-AvaMultilingualNeural", "multilingual")],
+    "nn": [("nb-NO-PernilleNeural", "Norwegian Bokmål"), ("nb-NO-FinnNeural", "Norwegian Bokmål")],
+    "oc": [("en-US-AvaMultilingualNeural", "multilingual"), ("en-US-AndrewMultilingualNeural", "multilingual")],
+    "pa": [("hi-IN-SwaraNeural", "Hindi")],
+    "sa": [("hi-IN-SwaraNeural", "Hindi"), ("mr-IN-AarohiNeural", "Marathi")],
+    "sd": [("en-US-AvaMultilingualNeural", "multilingual")],
+    "sn": [("sw-KE-ZuriNeural", "Swahili"), ("zu-ZA-ThembaNeural", "Zulu")],
+    "tg": [("en-US-AvaMultilingualNeural", "multilingual")],
+    "tk": [("tr-TR-EmelNeural", "Turkish"), ("tr-TR-AhmetNeural", "Turkish")],
+    "tt": [("kk-KZ-AigulNeural", "Kazakh"), ("kk-KZ-DauletNeural", "Kazakh")],
+    "yi": [("he-IL-HilaNeural", "Hebrew")],
+}
+
+# such a voice's id: the service's voice, "@", the language it reads ("es-ES-ElviraNeural@eu")
+VOICES |= {f"{v}@{lang}": (v.split("-")[-1].replace("Multilingual", "").replace("Neural", ""), lang, f"{speaks} voice")
+           for lang, picked in BORROWED.items() for v, speaks in picked}
+
+# Letters the borrowed voice does not know, as the nearest ones it does: (its language, the language it reads).
+_GURMUKHI = {c: c - 0x100 for c in range(0x0A00, 0x0A80)} | {0x0A70: 0x0902, 0x0A71: None, 0x0A5C: "\u0921\u093c"}
+_RESPELL: dict[tuple[str, str], dict] = {
+    ("bn", "as"): str.maketrans("\u09f0\u09f1", "\u09b0\u09ac"),
+    ("kk", "ba"): str.maketrans("\u04a1\u04a0\u0499\u04ab", "\u049b\u049a\u0437\u0441"),
+    ("kk", "tt"): str.maketrans("\u0497\u0496", "\u0436\u0416"),
+    ("ru", "be"): str.maketrans("\u0456\u0406\u045e\u040e", "\u0438\u0418\u0443\u0423"),
+    ("tr", "tk"): str.maketrans("\u00fd\u00dd\u0148\u017eyY", "yYnc\u0131I"),
+    ("hi", "pa"): _GURMUKHI,
+}
+
+
 def label(voice: str) -> str:
-    """What the app calls a voice within its language, such as "Dalia (Mexico)"."""
+    """What the app calls a voice within its language, such as "Dalia (Mexico)" or "Elvira (Spanish voice)"."""
     name, _, place = VOICES[voice]
     return f"{name} ({place})" if place else name
 
@@ -184,3 +233,10 @@ def label(voice: str) -> str:
 def language_of(voice: str) -> str | None:
     """The language a voice speaks; None for one that is not in the list (a premium voice)."""
     return VOICES[voice][1] if voice in VOICES else None
+
+
+def speech(voice: str, text: str) -> tuple[str, str]:
+    """What to ask the service for: its own name for the voice, and the text in letters that voice can read. Words stay
+    one for one, so what it says can be matched to the text as written."""
+    service, _, reads = voice.partition("@")
+    return service, text.translate(_RESPELL.get((service.split("-")[0], reads), {}))
