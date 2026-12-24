@@ -36,7 +36,12 @@ test("choose any shape and resolution, move the picture and zoom, and it is all 
   await expect(tool.getByRole("button", { name: "Reset position and zoom" })).toBeVisible();
 
   await tool.getByRole("radio", { name: "Bars" }).check({ force: true });
-  await expect(tool.getByLabel("Up and down")).toHaveCount(0); // position only matters when the picture fills the frame
+  // with bars the whole picture shows: it can be made bigger and moved
+  await expect(tool.getByRole("slider", { name: "Size" })).toHaveValue("0");
+  const before = (await page.locator(".pv-fx video").boundingBox())!;
+  await tool.getByRole("slider", { name: "Up and down" }).focus();
+  await page.keyboard.press("Home");
+  await expect.poll(async () => (await page.locator(".pv-fx video").boundingBox())!.y).toBeLessThan(before.y - 20);
   await tool.getByRole("radio", { name: "Fill" }).check({ force: true });
 
   await page.waitForTimeout(1500);
