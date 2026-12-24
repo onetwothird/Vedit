@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import type { Aspect, ClipView, Overlay } from "../engine/types";
 import { t } from "../i18n/t";
+import { frameSize } from "../lib/frame";
 import { getSafeZone, setSafeZone } from "../lib/prefs";
 import CaptionOverlay from "./CaptionOverlay";
 import InsertStage from "./InsertStage";
 import OverlayLayer, { dueInsert, insertsOf, type Insert } from "./OverlayLayer";
 import {
-  advance, captionClock, clipFraming, cropStyle, exportOnly, locate, outputLength, outputStart, safeZoneBands, speedOf,
+  advance, captionClock, clipFraming, cropStyle, exportOnly, fitPlace, locate, outputLength, outputStart, safeZoneBands, shapesDiffer, speedOf,
   viewRanges, type Range,
 } from "./playback";
 
@@ -61,6 +62,8 @@ const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
 
 export default function Player({ view, src, onMediaError, aspect, fit = { width: 360, height: 420 }, onTime, poster, ref }: PlayerProps) {
   const video = useRef<HTMLVideoElement>(null);
+  const blurBox = useRef<HTMLCanvasElement>(null);
+  const paintBlur = useRef<() => void>(() => undefined);
   const ranges = useMemo(() => viewRanges(view), [view]);
   // overlays are saved in real source time; the mock plays a sample shifted by sample_offset
   const ovRanges = useMemo(() => {
@@ -190,6 +193,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
       let h = 0;
       const loop = (_now: number, meta: { mediaTime: number }) => {
         step(meta.mediaTime);
+        paintBlur.current();
         h = v.requestVideoFrameCallback(loop);
       };
       h = v.requestVideoFrameCallback(loop);
@@ -199,6 +203,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
       const el: HTMLVideoElement = v;
       const loop = () => {
         if (!el.paused) step(el.currentTime);
+        paintBlur.current();
         h = requestAnimationFrame(loop);
       };
       h = requestAnimationFrame(loop);
@@ -209,6 +214,21 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
       stop();
     };
   }, [publish, src]);
+
+  // the blurred copy behind a picture that does not fill the frame: the current frame, small, cut to the frame's shape
+  const A = Number(aspect.split(":")[0]) / Number(aspect.split(":")[1]);
+  const fitMode = (view.edl.fit as "crop" | "blur" | "pad" | undefined) ?? "crop";
+  const blurred = fitMode === "blur" && size !== null && size.h > 0 && shapesDiffer(size.w / size.h, A);
+  paintBlur.current = () => {
+    const v = video.current;
+    const c = blurBox.current;
+    if (!blurred || !v || !c || v.readyState < 2) return;
+    const { videoWidth: vw, videoHeight: vh } = v;
+    const w = Math.min(vw, vh * A);
+    const h = Math.min(vh, vw / A);
+    c.getContext("2d")?.drawImage(v, (vw - w) / 2, (vh - h) / 2, w, h, 0, 0, c.width, c.height);
+  };
+  useEffect(() => paintBlur.current(), [blurred, ready, A]);
 
   // Space plays and pauses, the arrows skip
   useEffect(() => {
@@ -225,13 +245,12 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
     return () => window.removeEventListener("keydown", onKey);
   }, [failed, toggle, skip]);
 
-  const A = Number(aspect.split(":")[0]) / Number(aspect.split(":")[1]);
   const fw = Math.max(1, Math.floor(Math.min(fit.width, fit.height * A)));
   const fh = Math.max(1, Math.round(fw / A));
   const idx = locate(ranges, out).idx;
   const framing = clipFraming(view.edl.clips[idx]);
   const cropX = framing.cropX;
-  const fitMode = (view.edl.fit as "crop" | "blur" | "pad" | undefined) ?? "crop";
+  const blurPx = (25 * fw) / frameSize(aspect, 1080)[0]; // as strong as the export's
   // the export's zoom for this clip when the engine sent it (punch-ins capped to stay sharp), else the edit's own
   const zoom = view.zooms?.length === view.edl.clips.length ? view.zooms[idx] ?? framing.zoom : framing.zoom;
   const bands = safeZoneBands(aspect);
@@ -244,6 +263,13 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
     <div className="pv" role="group" aria-label={t("player.label")}>
       <div className="pv-frame" style={{ width: fw, height: fh }}>
         {!shown && poster && <div className="pv-poster">{poster({ width: fw, height: fh })}</div>}
+        {blurred && !failed && (
+          <canvas
+            ref={blurBox} className="pv-blur" aria-hidden="true" width={90} height={Math.round(90 / A)}
+            style={{ inset: -2 * blurPx, width: fw + 4 * blurPx, height: fh + 4 * blurPx,
+              filter: `blur(${blurPx.toFixed(1)}px) brightness(0.86)${look.filter ? ` url(#${filterId})` : ""}` }}
+          />
+        )}
         {!failed && (
           <video
             ref={video}
@@ -251,7 +277,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
             preload="auto"
             playsInline
             style={{
-              ...(size ? cropStyle(aspect, size.w, size.h, cropX, zoom, framing.cropY, fitMode) : { position: "absolute", inset: 0 }),
+              ...(size ? cropStyle(aspect, size.w, size.h, cropX, zoom, framing.cropY, fitMode, fitPlace(view.edl)) : { position: "absolute", inset: 0 }),
               opacity: shown ? 1 : 0,
               filter: look.filter ? `url(#${filterId})` : undefined,
             }}
