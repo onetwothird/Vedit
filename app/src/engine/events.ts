@@ -11,6 +11,9 @@ export const BACKOFF_MS = [1000, 2000, 4000, 8000, 10000];
 export const CLOUD_BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
 const TERMINAL = ["done", "failed", "cancelled"];
 
+/** The server closes a page's socket with this code when the account has too many pages open. */
+export const TOO_MANY_PAGES = 4429;
+
 /** The /events websocket address for an engine: wss from a cloud origin, else the local engine's port. */
 export function eventsUrl(info: EngineInfo): string {
   const root = info.base ? info.base.replace(/\/+$/, "").replace(/^http/i, "ws") : `ws://127.0.0.1:${info.port}`;
@@ -127,6 +130,19 @@ export function createJobStore(opts: JobStoreOptions): JobStore {
     }
   }
 
+  /** One page too many: coming straight back would only push out another of the person's pages, and that one would push
+      back. A page out of sight waits until it is looked at; one in sight waits the longest delay. */
+  function yieldPlace(gen: number): void {
+    attempt = (opts.backoff ?? BACKOFF_MS).length - 1;
+    if (typeof document === "undefined" || document.visibilityState !== "hidden") return scheduleReconnect(gen);
+    const seen = () => {
+      if (gen === generation && document.visibilityState === "hidden") return;
+      document.removeEventListener("visibilitychange", seen);
+      if (gen === generation) void connect(gen, true);
+    };
+    document.addEventListener("visibilitychange", seen);
+  }
+
   function scheduleReconnect(gen: number): void {
     if (gen !== generation || timer) return;
     const schedule = opts.backoff ?? BACKOFF_MS;
@@ -167,10 +183,11 @@ export function createJobStore(opts: JobStoreOptions): JobStore {
       if (socket === ws) onMessage(ev);
     };
     ws.onerror = () => undefined; // a close always follows
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (socket !== ws) return;
       socket = null;
-      scheduleReconnect(gen);
+      if ((ev as { code?: number } | undefined)?.code === TOO_MANY_PAGES) yieldPlace(gen);
+      else scheduleReconnect(gen);
     };
   }
 

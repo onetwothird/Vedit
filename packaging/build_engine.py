@@ -11,7 +11,7 @@ would unpack the whole engine to a temp folder on each start.
 
 The scripts are run with runpy, so PyInstaller cannot see their imports by itself: each one is passed as a hidden
 import (which collects the libraries they use) and also copied as source next to them in _internal/, where both
-the frozen modules and engine_entry.py say their __file__ is. The scripts find fonts and templates one folder up
+the frozen modules and engine_entry.py say their __file__ is. The scripts find fonts one folder up
 (`Path(__file__).parent.parent / "fonts"`), so those go in engine/ itself, beside _internal/.
 """
 from __future__ import annotations
@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 TAURI = ROOT / "app" / "src-tauri"
 WORK = ROOT / "build" / "engine"
+FOLDERS = ("fonts",)  # copied beside _internal/
 # never needed by the engine; some get pulled in by optional imports in its libraries
 EXCLUDE = ["tkinter", "matplotlib", "pytest", "IPython", "torch", "tensorflow", "keras", "jax", "h5py", "grpc",
            "transformers", "sklearn", "scipy", "pandas", "pygments", "jinja2"]
@@ -83,7 +84,7 @@ def main() -> None:
     engine = TAURI / "engine"
     shutil.rmtree(engine, ignore_errors=True)
     shutil.copytree(built, engine)
-    for folder in ("fonts", "templates"):
+    for folder in FOLDERS:
         shutil.copytree(ROOT / folder, engine / folder)
 
     src = find_ffmpeg_dir(a.ffmpeg_dir)

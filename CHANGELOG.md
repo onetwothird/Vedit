@@ -1,6 +1,39 @@
 # Changelog
 
 ## Unreleased
+
+**New**
+- **About 100 languages**: speech, captions and clip picking work in 100 languages plus Taglish, chosen from a searchable
+  list or found automatically. Right-to-left scripts, and languages written without spaces, are captioned as they are
+  written (`scripts/languages.py`)
+- **Narration in 98 languages** for photo stories: 73 with a native voice, 25 read by a voice from a related language with
+  an accent, which the app says (`scripts/voices.py`)
+- **A new look**: bright by default with a dark theme one click away, real footage on every card, and two colours that
+  always mean the same thing (yellow is kept, red is cut). Import, Settings, sign in, Terms and Privacy are redesigned, and
+  every screen works on a phone
+- Drop a video anywhere on Import; a file dropped elsewhere no longer replaces the app
+
+**Better**
+- **Undo is exact**: undoing a cut no longer brings back the pauses Vedit had already removed around it, and each piece
+  keeps its own zoom
+- Clips no longer run into the goodbye ("Thank you for watching"), in about 20 languages (`signs_off`)
+- A guided tour waits while the mouse moves and ends when you use the screen
+- The transcript's footer counts removed pauses, not only cut words
+- A vlog filmed upright keeps its upright shape
+- The website keeps its built files in the browser between visits, and its script no longer carries the demo engine
+
+**Fixed**
+- A video in a folder with a quote in its name ("Lito's videos") exports. Joining the clips, titles and colour looks all failed
+- A photo story in Japanese, Chinese, Thai or another language written without spaces shows its real length
+
+**Fixed on the website's engine**
+- An upload that is really a playlist is refused: FFmpeg would have opened the files it names
+- With too many pages open, a page that lost its live updates waits its turn instead of taking another page's place
+
+**Removed**
+- The Fact Reels starter kit. `vedit reels build` still builds a kit you already have; `vedit reels new` says so
+
+**Earlier in this version**
 - Game and event scoring decodes with all CPU threads and runs its motion and scene passes side by side: a 40 s 1080p120
   clip went from 23 s to 13 s. A 1 hour 720p30 recording is scored in about 3.5 minutes
 - **Automatic chapters** for a whole video of 6 minutes or more (a vlog, tutorial or long talk): split at the longest pauses,

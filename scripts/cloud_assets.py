@@ -137,6 +137,23 @@ def storage_bytes(storage, uid: str, exclude_upload: str | None = None) -> int:
     return _disk_bytes(_home()) + remote + _reserved_bytes(exclude_upload)
 
 
+# What makes ffmpeg open other files: playlists and manifests, whatever they are named. Looked for anywhere in the part
+# ffmpeg reads to recognise a file, because it steps over a leading tag (ID3) first.
+_POINTS_ELSEWHERE = (b"#EXTM3U", b"ffconcat version", b"urn:mpeg:dash", b"<CompositionPlaylist", b"c=IN IP")
+_PROBED_BYTES = 1 << 20
+
+
+def fetch(storage, key: str, part: Path) -> None:
+    """Every upload comes to the Volume through here. ValueError for a playlist renamed to a video or a sound: reading
+    it would open the files it names, which can be anyone's. Nothing of it stays on the Volume."""
+    storage.download(key, part)
+    with open(part, "rb") as f:
+        head = f.read(_PROBED_BYTES)
+    if any(mark in head for mark in _POINTS_ELSEWHERE):
+        part.unlink(missing_ok=True)
+        raise ValueError("This file is a playlist, not a video, sound or picture. Upload the file itself")
+
+
 def _content_type_ok(kind: str, content_type: str) -> bool:
     ct = (content_type or "").lower().split(";")[0].strip()
     if kind in ("video", "image", "audio"):
@@ -236,8 +253,12 @@ def build_router(cloud) -> APIRouter:
             assets.mkdir(parents=True, exist_ok=True)
             part = assets / f"{asset_id}{ext}.part"
             try:
-                storage.download(key, part)
+                fetch(storage, key, part)
                 os.replace(part, assets / f"{asset_id}{ext}")
+            except ValueError:
+                storage.delete(key)
+                pending_file.unlink(missing_ok=True)
+                raise
             finally:
                 part.unlink(missing_ok=True)
             entry = {"asset_id": asset_id, "kind": pending["kind"], "name": pending["name"],

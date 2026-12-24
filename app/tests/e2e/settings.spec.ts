@@ -98,7 +98,7 @@ test("the caption preview shows each caption style", async ({ page }) => {
   }
   await expect(preview.locator("[data-emoji]")).toHaveText(/🔥/);
   await preview.getByRole("radio", { name: "Karaoke" }).check();
-  await expect(preview.locator("[data-fill]").nth(1)).toHaveText("galing");
+  await expect(preview.locator("[data-fill]").nth(1)).toHaveText("trick");
 });
 
 test("updates show the version and what's new, and Check for updates answers", async ({ page }) => {

@@ -1,11 +1,11 @@
 /* Category guide: a plain intro, a three-step tour and sample works. */
 .gd { display: flex; flex-direction: column; }
-.gd-back { align-self: flex-start; font: 500 13.5px var(--sans); color: var(--body); margin-bottom: 14px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.gd-back { align-self: flex-start; padding: 4px 0; font: 500 13.5px var(--sans); color: var(--body); margin-bottom: 10px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
 .gd-back:hover { color: var(--ink); text-decoration-color: currentColor; }
 .gd .title { margin-bottom: 12px; }
 .gd-lead { margin: 0 0 20px; max-width: 62ch; font-size: 16px; line-height: 1.55; color: var(--body); }
 .gd-start { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 48px; font-size: 13.5px; color: var(--muted); }
-.gd-tour-link { font: 600 13.5px var(--sans); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.gd-tour-link { padding: 4px 0; font: 600 13.5px var(--sans); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .gd-sec { margin-bottom: 48px; }
 .gd-h { margin: 0 0 16px; font: 720 26px/1.15 var(--display); letter-spacing: -.03em; color: var(--ink); }
 .gd-note { margin: -8px 0 16px; font-size: 14px; color: var(--body); }
@@ -54,9 +54,15 @@
 
 @media (max-width: 900px) {
   .gd-tour { grid-template-columns: minmax(0, 1fr); }
-  .gd-tabs { flex-direction: row; overflow-x: auto; }
+  .gd-tabs {
+    flex-direction: row; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 48px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
+  }
   .gd-tabs button { white-space: nowrap; }
 }
 @media (max-width: 640px) {
   .gd-panel, .gd-samples { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse), (max-width: 520px) {
+  .gd-back, .gd-tour-link { padding: 12px 0; }
 }

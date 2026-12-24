@@ -80,6 +80,8 @@ test("the whole flow works with the keyboard alone", async ({ page }) => {
       await page.keyboard.press("Tab");
       const label = await page.evaluate(() => {
         const el = document.activeElement as HTMLInputElement | null;
+        const by = el?.matches("a[aria-labelledby]") ? el.getAttribute("aria-labelledby")!.split(" ") : null;
+        if (by) return by.map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
         return (el?.getAttribute("aria-label") ?? el?.labels?.[0]?.textContent ?? el?.textContent ?? "").trim();
       });
       if (label.startsWith(name)) return;

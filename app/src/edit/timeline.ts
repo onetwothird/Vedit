@@ -3,11 +3,12 @@
 // the timeline answers instantly; the server stays the authority. tests/fixtures/edl_ops_cases.json (written by the
 // Python tests) pins this port to the Python output.
 
-import type { ClipView, Edl, EdlClip, EditSection, Transcript } from "../engine/types";
+import type { ClipPiece, ClipView, Edl, EdlClip, EditSection, Transcript } from "../engine/types";
 import { parseAspect, RESOLUTIONS } from "../lib/frame";
 
 export type Op =
-  | { op: "cut" | "restore"; w0: number; w1: number }
+  | { op: "cut"; w0: number; w1: number }
+  | { op: "restore"; w0: number; w1: number; pieces?: ClipPiece[] }
   | { op: "trim"; w_first: number; w_last: number }
   | { op: "fix_word"; wrong: string; right: string; prev?: string }
   | { op: "patch"; section: EditSection; patch: Record<string, unknown>; prev?: Record<string, unknown> };
@@ -104,7 +105,26 @@ export function cutWords(edl: Edl, w0: number, w1: number): Edl {
 
 const CLIP_WIDE = ["crop_x", "crop_y", "speed"] as const; // set on every clip by the framing patch, so a restored piece takes them too
 
-export function restoreWords(edl: Edl, w0: number, w1: number): Edl {
+/** edl_ops._pieces: `clip` split again where the edit had separate pieces. */
+function splitPieces(clip: EdlClip, pieces: ClipPiece[] | undefined): EdlClip[] {
+  if (!pieces?.length) return [clip];
+  const [lo, hi] = clip.words!;
+  const at = new Map(pieces.filter((p) => p.w >= lo && p.w <= hi).map((p) => [p.w, p]));
+  const starts = [...new Set([lo, ...at.keys()])].sort((a, b) => a - b);
+  return starts.map((a, i) => {
+    const piece: EdlClip = { ...clip, words: [a, i + 1 < starts.length ? starts[i + 1] - 1 : hi] };
+    const p = at.get(a);
+    if (p) {
+      delete piece.zoom;
+      delete piece.punchin;
+      if (p.zoom !== undefined) piece.zoom = p.zoom;
+      if (p.punchin !== undefined) piece.punchin = p.punchin;
+    }
+    return piece;
+  });
+}
+
+export function restoreWords(edl: Edl, w0: number, w1: number, pieces?: ClipPiece[]): Edl {
   checkRange(w0, w1);
   const e = copy(edl);
   const clips = e.clips;
@@ -131,7 +151,7 @@ export function restoreWords(edl: Edl, w0: number, w1: number): Edl {
   }
   e.clips = [
     ...clips.slice(0, pos).filter((_, i) => !drop.has(i)),
-    node,
+    ...splitPieces(node, pieces),
     ...clips.slice(pos).filter((_, i) => !drop.has(i + pos)),
   ];
   return e;
@@ -236,7 +256,7 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
 export function applyOp(edl: Edl, op: Op): Edl {
   switch (op.op) {
     case "cut": return cutWords(edl, op.w0, op.w1);
-    case "restore": return restoreWords(edl, op.w0, op.w1);
+    case "restore": return restoreWords(edl, op.w0, op.w1, op.pieces);
     case "trim": return trimWords(edl, op.w_first, op.w_last);
     case "fix_word": return fixWord(edl, op.wrong, op.right);
     case "patch": return patchSection(edl, op.section, op.patch);

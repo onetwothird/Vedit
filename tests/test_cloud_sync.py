@@ -260,6 +260,9 @@ def test_attach_refuses_other_kinds_and_another_users_upload(client, storage):
     not_video = upload(client, storage, b"text")
     r = client.post(f"/sync/projects/{pid}/video", headers=A, json={"upload_key": not_video})
     assert r.status_code == 400 and r.json()["detail"] == "This file is not a video"
+    playlist = upload(client, storage, b"#EXTM3U\n/data/users/someone/source.mp4\n")
+    r = client.post(f"/sync/projects/{pid}/video", headers=A, json={"upload_key": playlist})
+    assert r.status_code == 400 and "playlist" in r.json()["detail"]
     assert listed(client, pid)["has_video_in_cloud"] is False
 
 

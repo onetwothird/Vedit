@@ -156,6 +156,46 @@ def cues(language: str | None) -> tuple[set[str], set[str], set[str]]:
     return set(hook.split()), set(direct.split()), set(dangling.split())
 
 
+# --- goodbyes -----------------------------------------------------------------------------------------------------
+# What people say to end a video. Whisper also writes some of these where there is only music or silence.
+_SIGN_OFFS = """
+thank you for watching|thank you so much for watching|thank you all for watching|thanks for watching
+thanks so much for watching|see you in the next video|see you in the next one|see you next time|catch you in the next one
+like and subscribe
+salamat sa panonood|salamat sa panunuod|kita kits sa susunod|hanggang sa muli
+gracias por ver|gracias por su atención y nos vemos|nos vemos en el próximo|nos vemos en la próxima
+obrigado por assistir|obrigada por assistir|até o próximo vídeo
+merci d'avoir regardé|on se retrouve dans la prochaine|à la prochaine vidéo
+danke fürs zuschauen|vielen dank fürs zusehen|bis zum nächsten mal
+grazie per aver guardato|grazie per la visione|ci vediamo nel prossimo
+terima kasih sudah menonton|terima kasih telah menonton|terima kasih kerana menonton|sampai jumpa di video
+cảm ơn các bạn đã theo dõi|hẹn gặp lại các bạn
+ご視聴ありがとう|また次の動画で
+시청해주셔서 감사합니다|다음 영상에서 만나요
+感谢观看|謝謝觀看|谢谢观看|感謝觀看|下期再见|下期再見
+спасибо за просмотр|до новых встреч|дякую за перегляд
+شكرا على المشاهدة|شكرا لمشاهدتكم
+देखने के लिए धन्यवाद
+izlediğiniz için teşekkür
+dzięki za oglądanie|dziękuję za oglądanie
+bedankt voor het kijken
+ขอบคุณที่รับชม
+"""
+
+
+def _letters(text: str) -> str:
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+_GOODBYES = tuple(_letters(p) for p in _SIGN_OFFS.replace("\n", "|").split("|") if p.strip())
+
+
+def signs_off(text: str) -> bool:
+    """A sentence that says goodbye to the viewers ("Thank you for watching, see you in the next one")."""
+    letters = _letters(text)
+    return len(letters) <= 160 and any(p in letters for p in _GOODBYES)
+
+
 # --- writing without spaces ---------------------------------------------------------------------------------------
 _CLOSING = "、。，．！？!?,.…」』）)】》〉ๆฯ၊။།"
 _OPENING = "「『（(【《〈"
@@ -217,6 +257,20 @@ def word_gap(before: str, after: str) -> str:
         return ""
     na, nb = bool(_NO_SPACE.match(a)), bool(_NO_SPACE.match(b))
     return "" if (na and nb) or (na and b.isdigit()) or (nb and a.isdigit()) else " "
+
+
+_SLOW_SIGNS = re.compile("[\u3000-\U0003FFFF]")  # Chinese and Japanese: a character is a syllable or two
+LONGEST_WORD = 20
+
+
+def narrated_words(text: str) -> float:
+    """How many words of about 0.4 s a narrator needs for a text. Writing without spaces is counted by its characters:
+    2 of Chinese or Japanese, 5 of Thai, Lao, Burmese, Khmer or Tibetan take as long as a word (measured with the
+    narrators' voices). A "word" longer than any real one counts as several."""
+    signs = _NO_SPACE.findall(text)
+    slow = sum(1 for ch in signs if _SLOW_SIGNS.match(ch))
+    rest = _NO_SPACE.sub(" ", text).split()
+    return slow / 2 + (len(signs) - slow) / 5 + sum(-(-len(w) // LONGEST_WORD) for w in rest)
 
 
 def join_words(texts: list[str]) -> str:

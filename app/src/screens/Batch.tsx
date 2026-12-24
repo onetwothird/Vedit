@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import DropArt from "../components/DropArt";
 import LanguagePicker from "../components/LanguagePicker";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
@@ -13,6 +14,7 @@ import {
   type Platform, type ProjectType,
 } from "../engine/types";
 import { t } from "../i18n/t";
+import { dropArea } from "../lib/droparea";
 import {
   VIDEO_ACCEPT, VIDEO_EXTENSIONS, acceptFor, analyzeBody, baseName, isVideoName, listenNativeDrop, pickManyNative,
   showInFolder,
@@ -265,22 +267,15 @@ function BatchForm() {
   return (
     <Screen bar={NO_STEPS}>
       <TourCoach screen="batch" />
-      <div className="imp st">
+      <div className={`imp st${over ? " over" : ""}`} {...dropArea(setOver, onDrop)}>
         <h1 className="title imp-title">{t("batch.title")}</h1>
         <div className="imp-grid">
           <div className="imp-monitor">
             <div
-              className={`viewer bin${over ? " over" : ""}${files.length ? " has-file" : ""}`}
+              className={`viewer bin${files.length ? " has-file" : ""}`}
               role="group"
               aria-label={t("batch.add.label")}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(true);
-              }}
-              onDragLeave={() => setOver(false)}
-              onDrop={onDrop}
             >
-              <span className="vf-marks" aria-hidden="true"><i /><i /><i /><i /></span>
               {files.length ? (
                 <ol className="bin-grid" aria-labelledby="videos-h">
                   {files.map((f, i) => (
@@ -305,19 +300,22 @@ function BatchForm() {
                 </ol>
               ) : (
                 <div className="vf-empty">
-                  <span className="vf-empty-title">{t("batch.drop.title")}</span>
+                  <DropArt kind="videos" />
+                  <span className="vf-empty-title">
+                    <span className="by-mouse">{t("batch.drop.title")}</span><span className="by-touch">{t("batch.drop.touch")}</span>
+                  </span>
                   <span className="vf-empty-hint">{t(web ? "batch.add.empty.web" : "batch.add.empty")}</span>
                   <button type="button" className="vf-choose" onClick={() => void choose()}>{t("batch.add")}</button>
                 </div>
               )}
-              <div className="vf-bar">
-                <span className="vf-tc mono">{pad(files.length)} / {MAX_VIDEOS}</span>
-                <span className="vf-file">
-                  <span id="videos-h" className={files.length ? undefined : "vf-file-empty"}>
-                    {files.length ? t(files.length === 1 ? "batch.count.one" : "batch.count.other", { n: files.length }) : t("batch.viewer.empty")}
+              {files.length > 0 && (
+                <div className="vf-bar">
+                  <span className="vf-tc mono">{pad(files.length)} / {MAX_VIDEOS}</span>
+                  <span className="vf-file">
+                    <span id="videos-h">{t(files.length === 1 ? "batch.count.one" : "batch.count.other", { n: files.length })}</span>
                   </span>
-                </span>
-              </div>
+                </div>
+              )}
               <input ref={input} type="file" accept={web ? acceptFor(VIDEO_EXTENSIONS) : VIDEO_ACCEPT} multiple hidden onChange={(e) => {
                 const chosen = [...(e.target.files ?? [])].map(keep);
                 e.target.value = "";
@@ -364,7 +362,7 @@ function BatchForm() {
 
             {error && <p className="error" role="alert">{error}</p>}
             <button type="button" className="primary imp-start" disabled={!files.length || noFormat || busy} onClick={() => void start()}>
-              {phase === "checking" ? t("batch.web.checking") : busy ? t("batch.starting") : t(files.length === 1 ? "batch.start.one" : "batch.start.other", { n: files.length })}
+              {phase === "checking" ? t("batch.web.checking") : busy ? t("batch.starting") : files.length ? t(files.length === 1 ? "batch.start.one" : "batch.start.other", { n: files.length }) : t("batch.start.none")}
             </button>
             <p className={`imp-start-note${noFormat ? " warn" : ""}`}>
               {t(noFormat ? "batch.export.needs" : files.length ? "batch.start.note" : "batch.start.needs")}

@@ -2,9 +2,9 @@
 
 # Vedit
 
-**An open-source AI video editor for content creators. Raw footage in, finished video out: talks, streams, gameplay, events and vlogs.**
+**The free, open-source video editor that cuts, clips and captions for you. Raw footage in, finished video out: talks, streams, gameplay, events and vlogs, in about 100 languages.**
 
-**Not a coder? 👉 [START HERE](START_HERE.md): download, double-click to install, drag your video in. Works in about 100 languages, Filipino and Taglish included.**
+**[Download Vedit Studio for Windows](https://github.com/onetwothird/vedit/releases/latest)** · no coding, no account needed · [first steps](START_HERE.md)
 
 [![CI](https://github.com/onetwothird/vedit/actions/workflows/ci.yml/badge.svg)](https://github.com/onetwothird/vedit/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -16,7 +16,7 @@
 [Installation](#installation) ·
 [Quick start](#quick-start) ·
 [Vedit Studio](#option-c-vedit-studio-desktop-app) ·
-[Fact Reels kit](#make-fact-reels-from-your-own-footage) ·
+[Languages](#languages) ·
 [Commands](#command-reference) ·
 [How it works](#how-it-works) ·
 [Contributing](#contributing)
@@ -64,6 +64,7 @@ Every edit is stored as a plain JSON file (`edl.json`, an *edit decision list*).
 ### Captions
 - Animated word-by-word captions (`pop`, `box`, `karaoke`, `emoji`) or standard subtitles (`clean`)
 - `emoji` adds an emoji after keywords, in English and Filipino/Taglish
+- Every script: right-to-left Arabic and Hebrew, Japanese, Chinese and Thai without stray spaces, Hindi, Khmer and more
 - Ten bundled caption fonts (Montserrat ExtraBold by default, the usual Reels look), so the preview and the export
   match on any computer; size, text and highlight colour, outline, shadow, all caps and an exact words-at-a-time count
 - `.srt` export for upload to YouTube and other platforms
@@ -86,19 +87,11 @@ Every edit is stored as a plain JSON file (`edl.json`, an *edit decision list*).
 
 ### Story mode
 - Turn **photos plus a script** into a voiced, captioned video or skit
-- A different AI voice per character: free [edge-tts](https://github.com/rany2/edge-tts) voices, or OpenAI, ElevenLabs or Piper
+- A different AI voice per character: free [edge-tts](https://github.com/rany2/edge-tts) voices in 98 languages, or OpenAI, ElevenLabs or Piper
 - Automatic close-ups on whoever is speaking, scene transitions, titles and sound effects
 - **Continuous narration**: the whole script is voiced in one take and long TTS pauses are tightened, so it flows like a real narrator
 - **Pronunciation fixes** (`say`): the voice reads a phonetic spelling while the subtitle shows the real one, kept word-for-word in sync
 - **Motion-graphics cards**: flat fact cards are split into elements that pop in, pulse on each line and snap out
-
-### Fact Reels kit
-- **Make "Did you know?" fact Reels from your own raw photos and clips.** You bring
-  plain footage and the tool adds the animated cards, narration, word-by-word subtitles, sound effects and music
-- Three scene types: card/photo + AI narration, raw B-roll + AI narration, and **you talking on camera**
-  (your real voice, auto-transcribed into subtitles)
-- Your own name and colors from one `brand.json`; a card background is generated for you
-- [Step-by-step guide](templates/fact_reels/README.md)
 
 ## Requirements
 
@@ -111,7 +104,12 @@ Every edit is stored as a plain JSON file (`edl.json`, an *edit decision list*).
 
 ## Installation
 
-### Windows, no coding (easiest)
+### Vedit Studio for Windows (easiest)
+
+Download the setup file from the [latest release](https://github.com/onetwothird/vedit/releases/latest) and open it. It
+brings everything it needs, FFmpeg included, installs for your user only (no admin rights) and offers updates by itself.
+
+### Windows, drag and drop, no app
 
 Double-click **`1_INSTALL.bat`** (it installs Python, FFmpeg and everything else), then drag a video onto
 **`2_MAKE_VIDEO.bat`**. See [START_HERE.md](START_HERE.md).
@@ -249,21 +247,22 @@ sample works, so you know what to expect before you start. Not sure? **Choose a 
 | **Clip a long video** | A podcast, stream or interview becomes many 20 to 90 second clips (the steps below). |
 | **Game highlights** | Finds the biggest moments in gameplay from loud bursts, fast action and big reactions. No speech needed. |
 | **Tutorial or screen recording** | One clean video: dead air and mistakes cut, zooms off so text stays readable, chapters and captions. |
-| **Webinar, class or sermon** | Short clips of complete thoughts from a long talk, ready to share. |
+| **Webinar, class, or sermon** | Short clips of complete thoughts from a long talk, ready to share. |
 | **Event or sports recap** | The best moments of a wedding, trip, match or party, from cheers, movement and scene changes. |
 | **Edit a vlog** | The whole video, tidied: dead air, filler words and retakes cut, clean captions, its own shape (16:9 for a landscape video). Import goes straight to Edit. |
 | **Quick Reel / Short** | One phone video as a fast vertical cut with pop-up captions, for Reels, Shorts or TikTok. |
-| **Photos + script to Reel** | Put photos and clips in order and write what the narrator says over each. Pick the shape, caption style, voice and optional music, then **Make video**: Vedit records the narration with a free neural voice (needs the internet the first time), animates the photos, adds captions and saves the video to `Videos\Vedit` (or the folder chosen in Settings). A clip can keep its own sound instead. Stories are saved as you type. |
+| **Photos + script to Reel** | Put photos and clips in order and write what the narrator says over each. Pick the shape, caption style, voice and optional music, then **Make video**: Vedit records the narration with a free neural voice in the language you write in (needs the internet the first time), animates the photos, adds captions and saves the video to `Videos\Vedit` (or the folder chosen in Settings). A clip can keep its own sound instead. Stories are saved as you type. |
 | **Batch & automate** | Add many videos at once, choose a type for each, and Vedit analyses them one after another and exports as each finishes. You can leave the screen while it works. |
 
-The look is one minimal design in two themes, dark and light, switched with the toggle.
+It opens in a bright theme; the sun and moon button in the top bar switches to dark. Two colours always mean the same
+thing: yellow is the part that is kept, red is the part that is cut.
 
 **Guided tours.** Every screen (sign in, Home, Import, Pick, Edit, Export, Settings, Batch, Story) plays a short tour the
-first time you open it: a pixel cursor glides to each part and says what it is for, in words that fit the category you
-chose. The **Tour** button in the top bar plays it again, and **Settings > General > Guided tours** turns the automatic
+first time you open it: a cursor points at each part and says what it is for, in words that fit the category you
+chose. It waits while you move the mouse, and ends when you click the screen. The **Tour** button in the top bar plays it again, and **Settings > General > Guided tours** turns the automatic
 tours off or replays them all.
 
-<img src="docs/images/home.png" alt="The Vedit Studio welcome screen: a podcast cut into three vertical clips, next to sign-in" width="800">
+<img src="docs/images/home.png" alt="Vedit Studio home: nine things to make, from clipping a long video to a batch of videos" width="800">
 
 1. **Import.** Choose a video. Vedit listens to it, finds the 20 to 90 second moments worth posting and frames
    them for vertical.
@@ -292,7 +291,7 @@ tours off or replays them all.
 
    <img src="docs/images/export.png" alt="Export: the kept clips, formats (9:16, 1:1, 16:9), quality, subtitles and thumbnails" width="800">
 
-   Screenshots are from the built-in demo (`npm run dev:mock`). The sample footage is a Pexels podcast clip, free for commercial use.
+   Screenshots are from the built-in demo (`npm run dev:mock`). The footage is from Pexels, free to use.
 
 **Run it on your own videos (from source):**
 
@@ -348,13 +347,29 @@ app to reach it (`cloud/README.md`, step 4).
 
 ## Website
 
-The same app also runs in the browser at the Vedit website: sign in, upload a video, and the cloud engine does the
-work. It is the web build of `app/` (`npm run build:web`, `VITE_ENGINE=cloud`) on Vercel, the engine in
+The same app can also run as a website: sign in, upload a video, and a cloud engine does the work. It is the web build of `app/` (`npm run build:web`, `VITE_ENGINE=cloud`) on Vercel, the engine in
 `cloud/modal_app.py` on Modal, uploads and downloads in Cloudflare R2, and accounts and monthly minutes in Supabase
 (`cloud/supabase/001_usage.sql`). Videos and finished clips are removed 7 days after a project was last used.
 
 To put it online, follow [`cloud/README.md`](cloud/README.md): the accounts, keys, deploy, a live check
 (`cloud/smoke.py`) and the Vercel project, in order.
+
+## Languages
+
+> New since 0.3.0: the command line and the drag-and-drop files have this now, and the Windows app gets it with its next release.
+
+**Speech and captions: 100 languages**, plus Taglish (mixed English and Filipino). Choose the one you speak, or let Vedit
+listen to the start and find it. English uses a small, fast speech model; every other language uses the most accurate one,
+which is a bigger download (1.6 GB, or 3 GB with an NVIDIA GPU) and slower.
+
+**Filler words** (*um*, *este*, *kasi* and so on) are removed in the languages Vedit has a list for. In the others it
+still removes pauses, repeated takes and plain hums.
+
+**Narration for photo stories: 98 languages.** 73 have a native voice. The other 25 are read by a voice from a related
+language, with an accent; the app says so, and it is worth a listen before you post. Yoruba and Tibetan have no voice yet.
+
+The app's own menus are in English. The full list is in [`scripts/languages.py`](scripts/languages.py) and the voices are
+in [`scripts/voices.py`](scripts/voices.py).
 
 ## Presets
 
@@ -400,29 +415,6 @@ vedit story build story.json    # render the final video
 
 Start from [`examples/story.example.json`](examples/story.example.json). The full schema is in [`references/story.md`](references/story.md).
 
-## Make fact Reels from your own footage
-
-The [Fact Reels starter kit](templates/fact_reels/) packages a ready-made fact Reels format so anyone can make the
-same kind of video with their own brand. You supply raw photos and clips with nothing on them, and write one
-`story.json` per video. The tool does all the editing.
-
-```bash
-vedit reels new my_channel                  # copy the kit
-vedit reels build my_channel                # builds the example video (makes its own sample footage)
-vedit reels story my_channel 002_my_topic   # start your own video: put files in photos/ and clips/
-vedit reels build my_channel/stories/002_my_topic
-```
-
-Each scene in `story.json` is one of:
-
-| Scene | You provide | The tool adds |
-|---|---|---|
-| `"image"` + `"card"` | text for the card (optionally your photo) | animated card, AI narration, subtitles, sfx |
-| `"video"` + `"lines"` | a raw clip (sound not needed) | AI narration over it, card over the footage, subtitles; short clips loop |
-| `"video"` + `"keep_audio": true` | a raw clip of you talking | your real voice, auto-transcribed word-by-word subtitles, card for the first seconds |
-
-**Read the [step-by-step guide](templates/fact_reels/README.md)** for installation, branding, every option and troubleshooting.
-
 ## Command reference
 
 | Command | Description |
@@ -439,7 +431,7 @@ Each scene in `story.json` is one of:
 | `vedit reframe VIDEO` | Subject position for vertical crops |
 | `vedit tts "TEXT"` | Text-to-speech with word timings |
 | `vedit story grid\|voices\|build` | Photo-and-script video creation |
-| `vedit reels new\|story\|build\|demo` | Fact Reels kit: your photos and clips → branded fact Reels |
+| `vedit reels build\|story` | Fact Reels from a kit you already have (Vedit no longer comes with one) |
 
 Run `vedit <command> -h` for all options.
 
@@ -497,18 +489,19 @@ vedit/
 │   ├── multicam.py        sync and speaker detection
 │   ├── reframe.py         face-aware cropping
 │   ├── frames.py          contact sheets
+│   ├── languages.py       the 100 languages: speech model, filler words, hooks, word spacing
+│   ├── voices.py          narrator voices for 98 of them
 │   ├── tts.py             text-to-speech engines
 │   ├── story.py           photo-and-script videos
 │   ├── animate_card.py    motion-graphics animation for fact cards (over images or video)
-│   ├── reels.py           Fact Reels kit: new / story / build / demo
+│   ├── reels.py           builds fact Reels from a kit you already have
 │   ├── cards.py           fact cards + thumbnails from brand.json
 │   ├── brand.py           brand.json loader + generated card background
 │   └── sfx.py             royalty-free whoosh / ding / pop generator
 ├── cloud/                 the website's engine on Modal, its Supabase SQL and the setup guide (cloud/README.md)
 ├── references/            edl.json and story.json schemas
 ├── examples/              sample brand kit and story
-├── templates/fact_reels/  starter kit to make fact Reels with your own brand and footage
-├── fonts/                 Poppins (SIL Open Font License, see fonts/OFL.txt)
+├── fonts/                 the bundled caption fonts and their licenses
 ├── docs/                  usage guide
 └── tests/                 pytest suite (no models or network required)
 ```
@@ -543,6 +536,8 @@ See [`docs/USAGE.md`](docs/USAGE.md) for a step-by-step guide.
 - [x] Game and event highlights, category suggestion, b-roll inserts
 - [ ] Tune the activity scoring on more real gameplay and event footage (timed: 1 hour of 720p30 in about 3.5 min)
 - [x] Automatic chapters for long talks, classes and tutorials (from pauses and keywords)
+- [x] Speech, captions and narration in about 100 languages
+- [ ] The app's own menus in other languages
 - [ ] In-app GPU (CUDA) download
 - [ ] Claude Code plugin marketplace listing
 - [ ] PyPI release
@@ -570,7 +565,8 @@ Built on [FFmpeg](https://ffmpeg.org/), [libass](https://github.com/libass/libas
 The code is released under the [MIT License](LICENSE). © 2026 Angelito P. Decatoria III
 
 - Fonts in `fonts/` and `app/src/fonts/` are under the [SIL Open Font License 1.1](fonts/OFL.txt): Poppins, Montserrat,
-  Anton, Bebas Neue, Archivo Black, Bangers, Pacifico and DM Serif Display (each with its `*-OFL.txt`); Permanent Marker
+  Anton, Bebas Neue, Archivo Black, Bangers, Pacifico and DM Serif Display, and the app's own Bricolage Grotesque and
+  Geist (each with its `*-OFL.txt`); Permanent Marker
   is under the Apache License 2.0 (`fonts/PermanentMarker-LICENSE.txt`).
 - Videos you edit stay yours. No third-party footage is included in this repository or in release builds.
 - The **Juan Fact a Day** name, mascot, logo and artwork are **not** included in this repository and are not covered by the MIT License.

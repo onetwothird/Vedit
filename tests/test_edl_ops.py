@@ -51,6 +51,27 @@ def test_restore_merge_keeps_neighbour_keys():
     assert restore_words(e, 5, 7)["clips"] == [{"src": "main", "words": [0, 20], "zoom": 1.1}]
 
 
+TIGHT = {"clips": [{"src": "main", "words": [0, 4]}, {"src": "main", "words": [5, 9], "zoom": 1.12, "punchin": True},
+                   {"src": "main", "words": [10, 20]}]}  # three pieces with the pauses between them cut
+
+
+@pytest.mark.parametrize("w0,w1,pieces", [
+    (4, 4, [{"w": 5, "zoom": 1.12, "punchin": True}]),
+    (5, 9, [{"w": 5, "zoom": 1.12, "punchin": True}, {"w": 10}]),
+    (3, 12, [{"w": 5, "zoom": 1.12, "punchin": True}, {"w": 10}]),
+])
+def test_a_restore_with_pieces_undoes_a_cut_exactly(w0, w1, pieces):
+    assert restore_words(cut_words(TIGHT, w0, w1), w0, w1, pieces)["clips"] == TIGHT["clips"]
+    assert restore_words(cut_words(TIGHT, w0, w1), w0, w1)["clips"] != TIGHT["clips"]  # joined: the pauses come back
+
+
+@pytest.mark.parametrize("pieces", ["x", [1], [{"w": True}], [{"w": 5, "zoom": 9}], [{"w": 5, "zoom": float("nan")}],
+                                    [{"w": 5, "punchin": 1}], [{}]])
+def test_bad_pieces_are_refused(pieces):
+    with pytest.raises(ValueError):
+        restore_words(cut_words(TIGHT, 4, 4), 4, 4, pieces)
+
+
 def test_restore_non_adjacent_inserts_in_source_order():
     e = {"clips": [{"src": "main", "words": [0, 4]}, {"src": "main", "words": [20, 30]}]}
     assert restore_words(e, 10, 12)["clips"] == [{"src": "main", "words": [0, 4]}, {"src": "main", "words": [10, 12]},

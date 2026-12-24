@@ -3,8 +3,14 @@
 You record a raw video. vedit cuts the silences and "umm"s, adds word-by-word captions, fixes the sound
 and gives you a video ready for Reels, TikTok, Shorts or YouTube.
 
-**You don't need to know how to code.** This guide is for Windows. On Mac, Linux or in VS Code,
-see [Mac, Linux or VS Code](#mac-linux-or-vs-code) below.
+**You don't need to know how to code.** On Windows there are two ways:
+
+- **Vedit Studio, the app (easiest).** [Download the setup file](https://github.com/onetwothird/vedit/releases/latest), open
+  it, then choose a video on the first screen. If Windows says *"Windows protected your PC"*, click **More info**, then
+  **Run anyway**. That's all: the rest of this page is not needed.
+- **Drag and drop, no app.** Follow the three steps below. One question or two, and the finished video lands next to yours.
+
+On Mac, Linux or in VS Code, see [Mac, Linux or VS Code](#mac-linux-or-vs-code) below.
 
 ---
 
@@ -110,4 +116,4 @@ If something is missing, `easy.py` tells you exactly what to install.
 ### Want more?
 
 - More options (thumbnails, brand colors and logo, square videos): [docs/USAGE.md](docs/USAGE.md)
-- Make "Did you know?" fact Reels from photos: [templates/fact_reels/README.md](templates/fact_reels/README.md)
+- Make a narrated video from photos: [Story mode](README.md#story-mode), or **Photos + script** in Vedit Studio

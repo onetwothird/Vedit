@@ -138,9 +138,9 @@ def create_from_upload(cloud, upload_key: str, language: str, platform: str, kin
             source = folder / f"source{ext}"
             folder.mkdir(parents=True)
             part = folder / f"source{ext}.part"
-            storage.download(upload_key, part)
-            part.replace(source)
             try:
+                cloud_assets.fetch(storage, upload_key, part)
+                part.replace(source)
                 seconds = video_seconds(probe, source)
                 check_duration(seconds, cloud.usage.remaining(uid()))
             except ValueError:

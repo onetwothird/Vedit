@@ -9,7 +9,6 @@ file_fields(edl) lists every place an edl can name a file, in every shape the re
 """
 from __future__ import annotations
 
-import math
 import re
 from typing import Any, Callable, Iterator
 
@@ -23,6 +22,7 @@ MAX_TIME = 86400.0
 
 ALIAS = re.compile(r"\w[\w .-]{0,59}")  # also names transcript.<alias>.json, so no separators
 FONT = re.compile(r"\w[\w .&'+-]{0,59}")
+FONT_WANTED = "Type one font name, like Anton or Montserrat ExtraBold"
 COLOR = re.compile(r"#?[0-9A-Fa-f]{6}")
 LAYER_ID = re.compile(r"[\w.-]{1,64}")
 CLOCK = re.compile(r"[0-9]{1,6}(?::[0-9]{1,2}){0,2}(?:\.[0-9]{1,6})?")
@@ -38,6 +38,11 @@ PIP_POSITIONS = ("top-right", "top-left", "bottom-left", "bottom-right", "center
 Rule = Callable[[Any, str], None]
 
 
+def font_name(v: str) -> str:
+    """The font a person means: the first of a list as web pages write it (`Anton, sans-serif`), without quotes."""
+    return v.split(",")[0].strip().strip("'\"").strip()
+
+
 def _bad(where: str, want: str) -> ValueError:
     return ValueError(f"This edit has a setting that is not allowed: {where} must be {want}")
 
@@ -45,7 +50,7 @@ def _bad(where: str, want: str) -> ValueError:
 def num(lo: float, hi: float, whole: bool = False) -> Rule:
     def rule(v, where):
         if isinstance(v, bool) or not isinstance(v, int if whole else (int, float)) \
-                or not math.isfinite(v) or not lo <= v <= hi:
+                or not lo <= v <= hi:  # also refuses NaN, infinity and numbers too big for a float
             raise _bad(where, f"a {'whole ' if whole else ''}number from {lo:g} to {hi:g}")
     return rule
 

@@ -67,6 +67,25 @@ describe("TourCoach", () => {
     form.remove();
   });
 
+  it("waits while the pointer moves, and ends when the person uses the page", async () => {
+    setTours(true);
+    await mount();
+    await wait(1300);
+    const first = dlg()!.textContent;
+    for (let n = 0; n < 12; n++) {
+      await act(async () => void window.dispatchEvent(new Event("pointermove")));
+      await wait(1000);
+    }
+    expect(dlg()!.textContent).toBe(first); // 12 s, and the card has not changed under the pointer
+    await wait(1600);
+    await wait(6100);
+    expect(dlg()!.textContent).not.toBe(first); // the pointer rests: it goes on
+    await act(async () => void dlg()!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(dlg()).not.toBeNull();
+    await act(async () => void document.querySelector(".pick-foot")!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(dlg()).toBeNull();
+  });
+
   it("plays by itself the first time, then never again until replayed", async () => {
     setTours(true);
     await mount();

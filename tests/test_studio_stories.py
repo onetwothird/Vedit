@@ -64,8 +64,9 @@ def test_new_story_has_defaults_and_is_listed(client):
     assert [x["id"] for x in client.get("/stories", headers=AUTH).json()] == [s["id"]]
     assert client.get(f"/stories/{s['id']}", headers=AUTH).json()["title"] == "Lost wallet"
     voices = client.get("/stories/voices", headers=AUTH).json()
-    assert {"id": "fil-PH-BlessicaNeural", "name": "Blessica", "language": "tl"} in voices
-    assert {"id": "es-MX-DaliaNeural", "name": "Dalia (Mexico)", "language": "es"} in voices
+    assert {"id": "fil-PH-BlessicaNeural", "name": "Blessica", "language": "tl", "borrowed": False} in voices
+    assert {"id": "es-MX-DaliaNeural", "name": "Dalia (Mexico)", "language": "es", "borrowed": False} in voices
+    assert {"id": "es-ES-ElviraNeural@eu", "name": "Elvira (Spanish voice)", "language": "eu", "borrowed": True} in voices
 
 
 def test_save_checks_every_field(client, photos):

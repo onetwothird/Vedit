@@ -10,6 +10,7 @@ pytest.importorskip("fastapi", reason="needs the studio extra")
 jwt = pytest.importorskip("jwt", reason="needs the cloud extra")
 from fastapi.testclient import TestClient  # noqa: E402
 
+import cloud_outputs  # noqa: E402
 import cloud_storage as cs  # noqa: E402
 import studio_server  # noqa: E402
 from cloud_config import CloudConfig  # noqa: E402
@@ -453,6 +454,14 @@ def test_story_piper_voice_is_400(client):
     assert r.status_code == 400
 
 
+def test_a_long_story_without_spaces_is_over_3_minutes_too(client, storage):
+    sid = new_story(client)
+    scenes = [{"media": image(client, storage), "text": "今日は東京に行きます。" * 90}]  # 990 characters
+    assert client.put(f"/stories/{sid}", headers=A, json={"scenes": scenes}).status_code == 200
+    r = client.post(f"/stories/{sid}/build", headers=A, json={})
+    assert r.status_code == 400 and r.json()["detail"] == "Stories can be up to 3 minutes"
+
+
 def test_story_over_3_minutes_is_400(client, storage, usage, runner):
     clip = asset(client, storage, b"video:200", "talk.mp4", "video", "video/mp4")
     sid = new_story(client)
@@ -675,6 +684,25 @@ def test_brand_with_another_users_asset_is_400_and_nothing_stored(client, storag
     assert r.status_code == 400 and not (home_of(cfg) / "brand.json").exists()
     r = client.put("/brand", headers=A, json={"fonts": {"ExtraBold": "/etc/passwd"}})
     assert r.status_code == 400 and not (home_of(cfg) / "brand.json").exists()
+
+
+def test_a_brand_font_is_one_an_export_accepts(client, cfg):
+    r = client.put("/brand", headers=A, json={"font": "Anton, sans-serif"})
+    assert r.status_code == 200 and r.json()["font"] == "Anton"
+    r = client.put("/brand", headers=A, json={"font": "Arial (Bold)"})
+    assert r.status_code == 400 and "one font name" in r.json()["detail"]
+    assert json.loads((home_of(cfg) / "brand.json").read_text(encoding="utf-8"))["font"] == "Anton"
+
+
+def test_a_colour_look_must_be_a_cube_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cloud_outputs, "_home", lambda: tmp_path)
+    for name in ("a.cube", "a.txt"):
+        (tmp_path / name).write_text("x")
+    edl = {"color": {"lut": "a.cube"}}
+    cloud_outputs.check_inside_home(edl, tmp_path)
+    assert edl["color"]["lut"] == str(tmp_path / "a.cube")
+    with pytest.raises(ValueError, match=".cube"):
+        cloud_outputs.check_inside_home({"color": {"lut": "a.txt"}}, tmp_path)
 
 
 def test_brand_holds_refs_resolved_when_edits_are_built(client, storage, cfg):

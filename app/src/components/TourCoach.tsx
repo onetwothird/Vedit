@@ -11,6 +11,7 @@ type Step = { el: HTMLElement; titleKey: string; textKey: string };
 
 const CARD_W = 300;
 const NARROW = 640;
+const MOVING = 1500; // ms after the last move before the tour goes on by itself
 
 const visible = (el: Element | null): el is HTMLElement =>
   !!el && el instanceof HTMLElement && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
@@ -51,6 +52,7 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
   const [box, setBox] = useState<Box | null>(null);
   const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [busy, setBusy] = useState(false); // the pointer is moving: the person is reading, or on the way to a button
   const card = useRef<HTMLDivElement>(null);
   const [cardH, setCardH] = useState(170);
   const cameFrom = useRef<Element | null>(null); // what had the keyboard before the card took it
@@ -132,11 +134,33 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
     return () => window.removeEventListener("keydown", onKey);
   }, [steps, stop]);
 
+  // using the page ends the tour; a moving pointer only holds it, so the card never changes under a click on "Next"
+  useEffect(() => {
+    if (!steps) return;
+    let id = 0;
+    const onMove = () => {
+      setBusy(true);
+      window.clearTimeout(id);
+      id = window.setTimeout(() => setBusy(false), MOVING);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!card.current?.contains(e.target as Node)) stop();
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerdown", onDown, true);
+    return () => {
+      window.clearTimeout(id);
+      setBusy(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [steps, stop]);
+
   const step = steps?.[i];
   const last = steps ? i === steps.length - 1 : false;
   const words = step ? tw(step.textKey).split(" ").length : 0;
   const dwell = Math.min(6000, 3200 + words * 90); // long enough to read once
-  const holding = paused || hovered;
+  const holding = paused || hovered || busy;
   const arrived = box !== null;
 
   // moves on by itself once the cursor has arrived (never on the last step: it waits for Done)
@@ -160,7 +184,7 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
         style={{ left: where.x, top: where.y, width: Math.min(CARD_W, vw - 32) }}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
         <span className="tour-bar" aria-hidden="true">
-          <span key={`${i}-${arrived ? "go" : "wait"}`}
+          <span key={`${i}-${arrived ? "go" : "wait"}-${holding ? "held" : "run"}`} /* the wait starts over after a hold */
             style={{ animation: arrived && !last ? `tour-progress ${dwell}ms linear forwards` : "none", animationPlayState: holding ? "paused" : "running", transform: arrived ? undefined : "scaleX(0)" }} />
         </span>
         <h2 className="tour-title">{tw(step.titleKey)}</h2>

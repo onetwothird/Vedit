@@ -186,5 +186,7 @@ def even(n: float) -> int:
 
 
 def filter_path(p: str | Path) -> str:
-    """Path safe to embed inside an ffmpeg filter argument (Windows drive colons, quotes)."""
-    return Path(p).as_posix().replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    """Path safe between the single quotes of an ffmpeg filter argument (Windows drive colons, a quote in a name).
+    ffmpeg reads the text twice, the graph first and the filter's options second, and nothing escapes a quote inside
+    quotes: the quotes are closed for it, and it keeps a backslash for the second reading."""
+    return Path(p).as_posix().replace("\\", "/").replace(":", "\\:").replace("'", "\\'\\''")

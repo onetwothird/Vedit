@@ -96,3 +96,11 @@ def test_capitals_follow_the_language():
     assert L.upper("καλημέρα", "el") == "ΚΑΛΗΜΕΡΑ"
     assert L.upper("გამარჯობა", "ka") == "გამარჯობა"
     assert L.upper("straße", "de") == "STRASSE"
+
+
+# the same texts are counted for the app in app/src/lib/webHelpers.test.ts
+@pytest.mark.parametrize("text, words", [
+    ("one two three", 3), ("", 0), ("今日は楽しい一日でした。", 6), ("ฉันไปตลาด", 1.8), ("我用 Vedit 做视频", 3.5),
+    ("a" * 200, 10), ("Lebensversicherungsgesellschaft", 2)])
+def test_narration_is_counted_by_characters_where_there_are_no_spaces(text, words):
+    assert L.narrated_words(text) == words

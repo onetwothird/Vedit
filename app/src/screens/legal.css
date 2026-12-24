@@ -1,18 +1,63 @@
-.legal { min-height: 100vh; background: var(--bg); color: var(--ink); }
+/* Terms and Privacy: one reading column in a comfortable size, the contents beside it. The page is its own scroll
+   area, because the app's body does not scroll. */
+.legal { height: 100vh; height: 100dvh; overflow-y: auto; background: var(--panel); color: var(--ink); scroll-padding-top: 88px; }
 .legal-top {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 24px;
-  border-bottom: 1px solid var(--line-2);
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--panel);
 }
-.legal-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); text-decoration: none; }
-.legal-top nav { display: flex; gap: 16px; }
-.legal-top nav a { color: var(--body); }
-.legal-top nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; }
-.legal-body { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; line-height: 1.6; }
-.legal-body h1 { font: 720 40px/1.05 var(--display); letter-spacing: -.035em; margin: 16px 0 12px; }
-.legal-body h2 { font: 720 20px/1.2 var(--display); letter-spacing: -.02em; margin: 32px 0 6px; }
-.legal-draft { padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); color: var(--body); font-size: 13px; }
-.legal-draft strong { color: var(--ink); }
-.legal-missing { font-family: var(--mono); font-size: 13px; color: var(--muted); }
-.legal-body a { color: var(--accent); }
-.legal-links { display: flex; gap: 16px; justify-content: center; padding: 24px 0 8px; font-size: 13px; }
-.legal-links a { color: var(--muted); }
+.legal-brand { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; font: 720 21px/1 var(--display); letter-spacing: -.03em; color: var(--ink); }
+.legal-top nav { display: flex; gap: 4px; }
+.legal-top nav a { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border-radius: var(--r-control); font: 500 13.5px var(--sans); color: var(--body); }
+.legal-top nav a:hover { color: var(--ink); background: var(--accent-soft); }
+.legal-top nav a[aria-current="page"] { color: var(--ink); background: var(--chip); font-weight: 600; }
+
+.legal-body {
+  display: grid; grid-template-columns: 210px minmax(0, 680px); gap: 40px 72px; align-items: start; justify-content: center;
+  padding: 64px 24px 96px;
+}
+.legal-head { grid-column: 1 / -1; display: grid; gap: 18px; justify-items: start; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
+.legal-head h1 { font: 720 clamp(38px, 5.4vw, 64px)/1 var(--display); letter-spacing: -.04em; }
+.legal-draft { padding: 9px 14px; border-radius: var(--r-control); background: var(--chip); color: var(--body); font-size: 13.5px; line-height: 1.5; }
+.legal-draft strong { color: var(--ink); font-weight: 600; }
+
+/* the contents: the part being read is marked */
+.legal-index { position: sticky; top: 88px; }
+.legal-index ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.legal-index button {
+  width: 100%; padding: 8px 0 8px 14px; border-left: 2px solid var(--line-2); text-align: left; cursor: pointer;
+  font: 500 13.5px/1.4 var(--sans); color: var(--body);
+}
+.legal-index button:hover { color: var(--ink); }
+.legal-index button[aria-current] { color: var(--ink); font-weight: 600; border-left-color: var(--ink); }
+
+.legal-text { display: grid; gap: 40px; font-size: 17px; line-height: 1.65; }
+.legal-text section:focus { outline: none; }
+.legal-text h2 { margin-bottom: 8px; font: 720 24px/1.2 var(--display); letter-spacing: -.025em; color: var(--ink); }
+.legal-text p { color: var(--body); }
+/* the three things most people come to check, in the page's own words */
+.legal-short { padding: 22px 24px 24px; border-radius: var(--r-surface); background: var(--keep); color: var(--keep-ink); }
+.legal-short h2 { color: inherit; }
+.legal-short ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.legal-short li { position: relative; padding-left: 26px; line-height: 1.5; }
+.legal-short li::before { content: ""; position: absolute; left: 3px; top: .38em; width: 11px; height: 6px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.legal-contact a { color: var(--ink); font-weight: 600; }
+.legal-missing { font-size: 15px; color: var(--muted); }
+.legal .legal-back a, .legal .legal-brand, .legal .legal-top a { text-decoration: none; }
+
+/* the links to these pages at the foot of Home and Sign in */
+.legal-links { display: flex; gap: 20px; justify-content: center; padding: 24px 0 8px; font-size: 13px; }
+.legal-links a { padding: 4px 0; color: var(--muted); }
+.legal-links a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 860px) {
+  .legal-body { grid-template-columns: minmax(0, 680px); gap: 28px; padding: 36px 16px 64px; }
+  .legal-index { display: none; }
+  .legal-text { gap: 32px; font-size: 16px; }
+  .legal-head { padding-bottom: 0; border-bottom: 0; }
+}
+@media (max-width: 520px) {
+  .legal-top { padding: 0 8px 0 14px; gap: 8px; }
+  .legal-top nav { gap: 0; }
+  .legal-top nav a { height: 44px; padding: 0 9px; font-size: 13px; }
+}
+@media (pointer: coarse), (max-width: 520px) { .legal-links a { padding: 12px 4px; } }

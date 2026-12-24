@@ -169,8 +169,44 @@ def cut_words(edl: dict, w0: int, w1: int) -> dict:
 CLIP_WIDE = ("crop_x", "crop_y", "speed")  # set on every clip by the framing patch, so a restored piece takes them too
 
 
-def restore_words(edl: dict, w0: int, w1: int) -> dict:
-    """Put words w0..w1 back as a words clip in source order, merging neighbours that become contiguous."""
+PIECE_KEYS = ("zoom", "punchin")  # what one piece can have that the piece beside it does not
+MAX_PIECES = 2000
+
+
+def _pieces(clip: dict, pieces: list | None) -> list[dict]:
+    """`clip` split again where the edit had separate pieces: [{"w": its first word, "zoom"?, "punchin"?}, ...]."""
+    if not pieces:
+        return [clip]
+    if not isinstance(pieces, list) or len(pieces) > MAX_PIECES:
+        raise ValueError(f"'pieces' must be a list of at most {MAX_PIECES}")
+    lo, hi = clip["words"]
+    at: dict[int, dict] = {}
+    for p in pieces:
+        w = p.get("w") if isinstance(p, dict) else None
+        if isinstance(w, bool) or not isinstance(w, int):
+            raise ValueError("each piece needs its first word, 'w'")
+        keys = {}
+        if "zoom" in p:
+            keys["zoom"] = _number(p["zoom"], "zoom", 1, 3)
+        if "punchin" in p:
+            if not isinstance(p["punchin"], bool):
+                raise ValueError("'punchin' must be true or false")
+            keys["punchin"] = p["punchin"]
+        if lo <= w <= hi:
+            at[w] = keys
+    starts = sorted({lo, *at})
+    out = []
+    for a, b in zip(starts, [w - 1 for w in starts[1:]] + [hi]):
+        piece = {**clip, "words": [a, b]}
+        if a in at:
+            piece = {k: v for k, v in piece.items() if k not in PIECE_KEYS} | at[a]
+        out.append(piece)
+    return out
+
+
+def restore_words(edl: dict, w0: int, w1: int, pieces: list | None = None) -> dict:
+    """Put words w0..w1 back as a words clip in source order, merging neighbours that become contiguous. `pieces` (an
+    undo sends it) keeps apart the pieces that were apart, so the pause between them stays cut."""
     _check_range(w0, w1)
     e = deepcopy(edl)
     clips = e["clips"]
@@ -196,7 +232,7 @@ def restore_words(edl: dict, w0: int, w1: int) -> dict:
         drop = set()
         after = [i for i, c in same if c["words"][0] > w1]
         pos = after[0] if after else (same[-1][0] + 1 if same else len(clips))
-    e["clips"] = [c for i, c in enumerate(clips[:pos]) if i not in drop] + [new] + \
+    e["clips"] = [c for i, c in enumerate(clips[:pos]) if i not in drop] + _pieces(new, pieces) + \
                  [c for i, c in enumerate(clips[pos:], pos) if i not in drop]
     return e
 

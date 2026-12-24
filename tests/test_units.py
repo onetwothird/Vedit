@@ -1,5 +1,7 @@
-from captions import ass_time, srt_time
-from common import filter_path, hex_to_ass, parse_time, ts
+import subprocess
+
+from captions import TEXT_FONT, ass_time, srt_time
+from common import ffmpeg_bin, filter_path, hex_to_ass, parse_time, ts
 from render import atempo_chain
 from transcribe import build
 
@@ -42,3 +44,17 @@ def test_fillers_and_retakes_detected():
     assert d["words"][0]["filler"] == "hard"
     assert d["words"][1]["filler"] == "soft"
     assert any("retake_of_later" in s for s in d["sentences"])
+
+
+def test_a_quote_in_a_path_reaches_ffmpeg_whole(tmp_path):
+    """"Lito's videos" is an ordinary folder name. ffmpeg is asked, because its quoting rules are its own."""
+    d = tmp_path / "Lito's videos"
+    d.mkdir()
+    lut, txt = d / "look's.cube", d / "it's.txt"
+    lut.write_text("LUT_3D_SIZE 2\n" + "".join(f"{r} {g} {b}\n" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
+    txt.write_text("hi")
+    vf = (f"lut3d=file='{filter_path(lut)}',"
+          f"drawtext=textfile='{filter_path(txt)}':fontfile='{filter_path(TEXT_FONT)}':fontsize=20,format=yuv420p")
+    r = subprocess.run([ffmpeg_bin("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64:d=0.1", "-vf", vf,
+                        "-f", "null", "-"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

@@ -368,7 +368,8 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         fc, vlab, alab0, n_in = join_graph(tl, cuts), "vjoin", "ajoin", len(segs)
     else:
         lst = wd / ".render_cache" / "concat.txt"
-        lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in segs), encoding="utf-8")
+        names = (p.as_posix().replace("'", "'\\''") for p in segs)  # a quote in a folder's name would end the line's own
+        lst.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         inputs = ["-f", "concat", "-safe", "0", "-i", str(lst)]
         fc, vlab, alab0, n_in = [], "0:v", "0:a", 1
 

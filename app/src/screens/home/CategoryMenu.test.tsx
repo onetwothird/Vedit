@@ -20,20 +20,21 @@ afterEach(() => {
   host.remove();
 });
 
-const cards = () => [...host.querySelectorAll<HTMLAnchorElement>("ul[aria-label] a.cat-card")];
-const nameOf = (a: HTMLAnchorElement) => document.getElementById(a.getAttribute("aria-labelledby")!)!.textContent;
+const cards = () => [...host.querySelectorAll<HTMLAnchorElement>("ul[aria-label] a[data-tile]")];
+const card = (a: HTMLAnchorElement) => a.closest("li")!;
+const nameOf = (a: HTMLAnchorElement) => document.getElementById(a.getAttribute("aria-labelledby")!.split(" ")[0])!.textContent;
 
 describe("CategoryMenu", () => {
   it("shows the nine categories in order", () => {
     expect(cards().map(nameOf)).toEqual([
-      "Clip a long video", "Game highlights", "Tutorial or screen recording", "Webinar, class or sermon",
+      "Clip a long video", "Game highlights", "Tutorial or screen recording", "Webinar, class, or sermon",
       "Event or sports recap", "Edit a vlog", "Quick Reel / Short", "Photos + script → Reel", "Batch & automate",
     ]);
   });
 
   it("marks only the four new categories", () => {
-    const flagged = cards().filter((a) => a.querySelector(".cat-new")).map(nameOf);
-    expect(flagged).toEqual(["Game highlights", "Tutorial or screen recording", "Webinar, class or sermon", "Event or sports recap"]);
+    const flagged = cards().filter((a) => card(a).querySelector(".cat-new")).map(nameOf);
+    expect(flagged).toEqual(["Game highlights", "Tutorial or screen recording", "Webinar, class, or sermon", "Event or sports recap"]);
   });
 
   it("each card opens the right place", () => {
@@ -43,10 +44,11 @@ describe("CategoryMenu", () => {
     ]);
   });
 
-  it("a card is named by its title and described by its text, and its art is hidden from screen readers", () => {
+  it("a card is named by its title and what its link says, and described by its text, and its art is hidden from screen readers", () => {
     for (const a of cards()) {
       expect(document.getElementById(a.getAttribute("aria-describedby")!)!.textContent!.length).toBeGreaterThan(10);
-      expect(a.querySelector(".cat-art")!.getAttribute("aria-hidden")).toBe("true");
+      expect(a.getAttribute("aria-labelledby")!.split(" ")[1]).toBe(a.id);
+      expect(card(a).querySelector(".cat-art")!.getAttribute("aria-hidden")).toBe("true");
     }
   });
 

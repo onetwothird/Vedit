@@ -553,7 +553,7 @@ test.describe("AI key", () => {
 
 test("the Settings banner and tour describe the website, not the desktop app", async ({ page }) => {
   await page.goto("/#/settings");
-  await expect(page.locator(".set-banner")).not.toContainText("speech models");
+  await expect(page.locator(".set-lead")).not.toContainText("speech models");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Tour", exact: true }).click();
   const tour = page.getByRole("dialog", { name: /^Tour/ });

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """FACT REELS: your raw photos and clips -> finished 9:16 Reels with cards, narration, subtitles and sfx.
 
-  vedit reels new  my_channel                 copy the starter kit (templates/fact_reels) to ./my_channel
-  vedit reels story my_channel 002_my_topic   new story folder from the kit's _new_story_template
   vedit reels build my_channel                build EVERY story in my_channel/stories
   vedit reels build my_channel/stories/002_x  build ONE story (folder or its story.json)
-  vedit reels demo  my_channel/stories/000_example   make sample photo/clips so the example builds
+  vedit reels story my_channel 002_my_topic   new story folder from the kit's _new_story_template
+
+Vedit no longer comes with a starter kit; these commands work on a kit you already have. To make a video from photos and
+a script, use "Photos + script" in Vedit Studio, or `vedit story build` with examples/story.example.json.
 
 Build = brand background (if missing) -> sound effects (if missing) -> cards -> thumbnail -> video.
 Options: --preview (fast low-quality render), --only cards (draw cards + thumbnail, skip the video).
@@ -39,6 +40,10 @@ def stories_in(target: Path) -> list[Path]:
 
 
 def cmd_new(a):
+    if not TEMPLATE.is_dir():
+        sys.exit("Vedit no longer comes with the Fact Reels starter kit. To make a video from photos and a script, use "
+                 "\"Photos + script\" in Vedit Studio, or start from examples/story.example.json with `vedit story build`. "
+                 "A kit you already have still works with `vedit reels build`.")
     dst = Path(a.path)
     if dst.exists() and any(dst.iterdir()):
         sys.exit(f"{dst} already exists and is not empty; pick a new folder name")
