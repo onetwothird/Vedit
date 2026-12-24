@@ -95,9 +95,12 @@ def clip_edl(wd: Path, h: Highlight, preset: str, language: str | None, brand: P
     wd = Path(wd)
     activity = h.get("mode") in ("game", "event")  # a game or event clip keeps all its footage, speech or not
     edl, _ = make_edl(wd, "main", "silence" if activity else None, brand=brand, **make_edl_kwargs(preset))
+    game = h.get("mode") == "game"
     if activity:
         clip = {"src": "main", "in": round(float(h["start"]), 3), "out": round(float(h["end"]), 3)}
-        if edl["output"].get("aspect") in ("9:16", "1:1", "4:5"):
+        if game:  # the minimap and kill feed sit at the edges, so show all of it; filled, the crosshair is the subject
+            edl["fit"], clip["crop_x"] = "blur", 0.5
+        elif edl["output"].get("aspect") in ("9:16", "1:1", "4:5"):
             clip["crop_x"] = "auto"
         edl["clips"] = [clip]
     elif (wd / "transcript.main.json").exists():
@@ -110,7 +113,7 @@ def clip_edl(wd: Path, h: Highlight, preset: str, language: str | None, brand: P
     if language is not None:
         edl["captions"]["language"] = language
     framing = wd / "framing.json"
-    entry = load_json(framing).get(h["id"]) if framing.exists() else None
+    entry = load_json(framing).get(h["id"]) if framing.exists() and not game else None
     if entry and "crop_x" in entry:
         for c in edl["clips"]:
             c["crop_x"] = entry["crop_x"]
@@ -258,8 +261,11 @@ def fix_word(edl: dict, wrong: str, right: str) -> dict:
     return e
 
 
+FIT_KEYS = ("fit", "fit_size", "fit_x", "fit_y")  # how the whole picture sits in the frame (render.fit_box)
+
+
 def patch_section(edl: dict, section: Section, patch: dict) -> dict:
-    """Shallow-merge `patch` into a section. "framing" maps crop_x/zoom/speed onto every clip and fit onto the edl;
+    """Shallow-merge `patch` into a section. "framing" maps crop_x/zoom/speed onto every clip and FIT_KEYS onto the edl;
     "output" takes only the aspect (one of OUTPUT_ASPECTS), the shape the clip is previewed and saved in.
     "transition" takes type (one of edl.TRANSITIONS) and duration (seconds), the effect between kept segments.
     A null value removes the key (the undo of setting a key that was absent)."""
@@ -272,10 +278,10 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
             else:
                 sec[k] = deepcopy(v)
     elif section == "framing":
-        bad = set(patch) - {"crop_x", "crop_y", "zoom", "fit", "speed"}
+        bad = set(patch) - {"crop_x", "crop_y", "zoom", "speed", *FIT_KEYS}
         if bad:
             raise ValueError(f"unknown framing keys: {sorted(bad)}")
-        for k in ("crop_x", "crop_y"):
+        for k in ("crop_x", "crop_y", *FIT_KEYS[1:]):
             v = patch.get(k)
             if v is not None and not (v == "auto" and k == "crop_x") and (
                     isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1):
@@ -286,14 +292,15 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
         sp = patch.get("speed")
         if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float)) or not 0.5 <= sp <= 4):
             raise ValueError("speed must be a number from 0.5 to 4")
-        if "fit" in patch:
-            if patch["fit"] is None:
-                e.pop("fit", None)
-            else:
-                e["fit"] = patch["fit"]
+        for k in FIT_KEYS:
+            if k in patch:
+                if patch[k] is None:
+                    e.pop(k, None)
+                else:
+                    e[k] = patch[k]
         for c in e["clips"]:
             for k, v in patch.items():
-                if k == "fit":
+                if k in FIT_KEYS:
                     continue
                 if v is None:
                     c.pop(k, None)
