@@ -45,6 +45,7 @@ import broll  # noqa: E402
 import models  # noqa: E402
 import vedit  # noqa: E402
 import voices  # noqa: E402
+import edl_check  # noqa: E402
 from captions import caption_events  # noqa: E402
 from categories import CATEGORIES, resolve  # noqa: E402
 from common import child_env, ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
@@ -1249,7 +1250,6 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     if cloud is not None:
         import cloud_assets  # lazy: only the cloud needs these
         import cloud_outputs
-        import edl_check
 
         cloud_outputs.attach(engine, cloud, project=_project, story=_load_story, batch_path=_batch_path,
                              plan_export=plan_export, export_seconds=lambda path: export_seconds(path),
@@ -1430,6 +1430,8 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         def put_brand(body: BrandBody):
             kit = read_brand()  # keys Settings does not edit (caption_style, replace, ...) survive
             for k, v in body.model_dump().items():
+                if k == "font":
+                    v = edl_check.font_name(v)
                 if v.strip():
                     kit[k] = v
                 else:
