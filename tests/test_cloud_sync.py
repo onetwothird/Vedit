@@ -270,7 +270,9 @@ def test_attach_over_the_storage_limit_is_refused(client, storage, monkeypatch):
     key = upload(client, storage, b"video:60")
     monkeypatch.setattr(cloud_assets, "STORAGE_LIMIT", 1)
     r = client.post(f"/sync/projects/{pid}/video", headers=A, json={"upload_key": key})
-    assert r.status_code == 400 and "10 GB" in r.json()["detail"]
+    said = r.json()["detail"]
+    assert r.status_code == 400 and said.startswith("Not enough storage") and "10 GB" in said
+    assert "Delete some files" not in said and "7 days" in said and "Privacy policy" in said  # what a person can do
     assert listed(client, pid)["has_video_in_cloud"] is False
 
 
@@ -371,6 +373,21 @@ def test_expired_videos_show_in_the_list(client, storage, cfg):
     row = listed(client, pid)
     assert row["expired"] is True and row["has_video_in_cloud"] is False and row["video_bytes"] == 0
     assert "video_url" not in client.get(f"/sync/projects/{pid}", headers=A).json()
+
+
+def test_a_video_that_goes_away_while_it_is_listed_is_no_error(client, storage, cfg, monkeypatch):
+    """The sweep or another page deletes the video between "is it there?" and "how big is it?"."""
+    import cloud_projects as cp
+
+    pid = push_new(client)["id"]
+    attach(client, storage, pid)
+    with use_home(home_of(cfg)):
+        Path(load_project(pid).source).unlink()
+    monkeypatch.setattr(cp, "has_video", lambda p: True)  # what the check said a moment ago
+    row = listed(client, pid)
+    assert row["has_video_in_cloud"] is False and row["video_bytes"] == 0
+    r = client.get(f"/sync/projects/{pid}", headers=A)
+    assert r.status_code == 200 and r.json()["has_video_in_cloud"] is False and "video_url" not in r.json()
 
 
 def test_what_was_made_from_the_old_video_goes_with_it(client, storage, cfg):

@@ -31,6 +31,10 @@ KIND_EXTS = {
     "lut": (".cube",),
 }
 STORAGE_LIMIT = 10 * 1024 ** 3
+# the app recognises "Not enough storage" (app/src/lib/upload.ts) and says the same in its own words
+STORAGE_FULL = ("Not enough storage: this file would go over the 10 GB an account holds. Videos and exports are deleted "
+                "7 days after you last work on them. To have something deleted sooner, write to the address on the "
+                "Privacy policy page.")
 ASSET_ID = re.compile(r"^a[0-9a-f]{12}$")
 UPLOAD_ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -206,7 +210,7 @@ def build_router(cloud) -> APIRouter:
         key = cs.upload_key(uid, upload_id)
         with _start_lock:
             if storage_bytes(storage, uid) + req.size > STORAGE_LIMIT:
-                raise ValueError("Not enough storage: the 10 GB limit would be exceeded. Delete some files first.")
+                raise ValueError(STORAGE_FULL)
             _atomic_write_json(_pending_path(upload_id), {
                 "kind": req.kind, "name": name, "size": req.size, "content_type": req.content_type,
                 "created": time.time()})
@@ -225,7 +229,7 @@ def build_router(cloud) -> APIRouter:
                 pending_file.unlink(missing_ok=True)
                 if remote != pending["size"]:
                     raise ValueError("Upload size does not match what was declared; upload it again")
-                raise ValueError("Not enough storage: the 10 GB limit would be exceeded. Delete some files first.")
+                raise ValueError(STORAGE_FULL)
             ext = os.path.splitext(pending["name"])[1].lower()
             asset_id = "a" + secrets.token_hex(6)
             assets = _assets_dir()

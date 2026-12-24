@@ -57,11 +57,19 @@ def _title(p: Project) -> str:
     return str(p.settings.get("title") or Path(p.source).stem)
 
 
+def _size(path: Path) -> int | None:
+    """None when it is not there (any more: the sweep or another page may delete it at any moment)."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
+
+
 def summary(p: Project) -> dict:
-    has = cp.has_video(p)
+    size = _size(Path(p.source)) if cp.has_video(p) else None
     return {"id": p.id, "title": _title(p), "rev": sync_bundle.rev_of(p), "updated": p.last_activity or p.created,
-            "has_video_in_cloud": has, "expired": bool(p.settings.get("expired")),
-            "video_bytes": Path(p.source).stat().st_size if has else 0}
+            "has_video_in_cloud": size is not None, "expired": bool(p.settings.get("expired")),
+            "video_bytes": size or 0}
 
 
 def _check_idle(engine, pid: str, copy_: str = BUSY_PROJECT) -> None:
@@ -133,17 +141,24 @@ def build_router(engine, cloud, probe) -> APIRouter:
     router = APIRouter()
     storage = cloud.storage
 
-    def video_url(p: Project) -> str:
+    def video_url(p: Project) -> str | None:
         """A link to the project's video, published to R2 (the Volume copy stays the project's source). The copy
-        is reused while it has at least MIN_LINK_LIFE left, and the link never outlives it."""
+        is reused while it has at least MIN_LINK_LIFE left, and the link never outlives it. None: no video any more."""
         user = _home().name
         key = cs.sync_video_key(user, p.id)
         src = Path(p.source)
+        have = _size(src)
+        if have is None:
+            return None
         now = datetime.now(timezone.utc)
         left = next((cloud_cleanup.ZIP_TTL - (now - modified) for k, size, modified in storage.list(cs.zips_prefix(user))
-                     if k == key and size == src.stat().st_size), None)
+                     if k == key and size == have), None)
         if left is None or left < MIN_LINK_LIFE:
-            storage.upload(src, key, "video/mp4" if src.suffix.lower() in (".mp4", ".m4v") else "application/octet-stream")
+            try:
+                storage.upload(src, key,
+                               "video/mp4" if src.suffix.lower() in (".mp4", ".m4v") else "application/octet-stream")
+            except FileNotFoundError:
+                return None
             left = cloud_cleanup.ZIP_TTL
         name = " ".join(_UNSAFE_NAME.sub("", _title(p)).split()).strip(" .") or "video"
         return storage.presign_get(key, name + src.suffix.lower(), int(left.total_seconds()))
@@ -159,8 +174,10 @@ def build_router(engine, cloud, probe) -> APIRouter:
             p = _load(pid)
             bundle = sync_bundle.export_bundle(p)
         bundle.update(id=p.id, rev=sync_bundle.rev_of(p), has_video_in_cloud=cp.has_video(p))
-        if bundle["has_video_in_cloud"]:
-            bundle["video_url"] = video_url(p)
+        url = video_url(p) if bundle["has_video_in_cloud"] else None
+        bundle["has_video_in_cloud"] = url is not None
+        if url is not None:
+            bundle["video_url"] = url
         return bundle
 
     def put(pid: str, body: dict) -> dict:
@@ -224,10 +241,10 @@ def build_router(engine, cloud, probe) -> APIRouter:
                 discard_upload()
                 raise ValueError("Upload size does not match what was declared; upload it again")
             old = Path(_load(pid).source)
-            replaced = old.stat().st_size if old.is_file() else 0
+            replaced = _size(old) or 0
             if cloud_assets.storage_bytes(storage, user, upload_id) - replaced + remote > cloud_assets.STORAGE_LIMIT:
                 discard_upload()
-                raise ValueError("Not enough storage: the 10 GB limit would be exceeded. Delete some files first.")
+                raise ValueError(cloud_assets.STORAGE_FULL)
             ext = Path(str(pending["name"])).suffix.lower()
             part = old.parent / f"incoming-{upload_id}{ext}.part"
             try:
