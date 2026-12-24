@@ -623,10 +623,8 @@ class Engine:
                         if self.cloud is not None:  # new clips and highlights: the desktop must see a newer bundle
                             sync_bundle.bump_rev(p)
                     elif raw.kind == "export":
-                        result = self._finish_export(raw)
-                        if self.cloud is not None:  # the downloads are the files the job published to R2
-                            result["files"] = self._take_published(raw.id)
-                        self._set_overlay(raw.id, result=result)
+                        self._set_overlay(raw.id, result=self._finish_export(
+                            raw, self._take_published(raw.id) if self.cloud is not None else None))
                     elif raw.kind == "story":
                         self._set_overlay(raw.id, result={"files": self._take_published(raw.id)}
                                           if self.cloud is not None else self._finish_story(raw))
@@ -785,8 +783,10 @@ class Engine:
         self._set_media(p, wd)
         return {"clips": 1, "new": 1, "reason": None}
 
-    def _finish_export(self, job: Job) -> dict:
-        """Finished files (+ .srt) and, on failure, which render failed. Always removes the temp edits."""
+    def _finish_export(self, job: Job, published: list[dict] | None = None) -> dict:
+        """Finished files (+ .srt) and, on failure, which render failed. Always removes the temp edits. Cloud: `published`
+        is what the job put in R2; those are the files, and nothing it rendered stays on the Volume."""
+        there = {f["name"] for f in published or ()}
         with self._meta_lock:
             plan = self._exports.pop(job.id, [])
         by_stage = {}
@@ -808,7 +808,8 @@ class Engine:
                 if out.with_suffix(extra).is_file():
                     files.append(str(out.with_suffix(extra)))
             thumb_ran = job.state == "done" or (job.state == "failed" and e is finished[-1] and job.stage.startswith("thumb "))
-            if e.get("thumb") and thumb_ran and not out.with_suffix(".jpg").is_file():
+            thumb = out.with_suffix(".jpg")
+            if e.get("thumb") and thumb_ran and thumb.name not in there and not thumb.is_file():
                 warnings.append({"hid": e["hid"], "aspect": e["aspect"], "kind": "thumbnail"})
         if job.state in ("failed", "cancelled") and plan and not (job.stage.startswith("thumb ") or job.stage == "publish"):
             # the render that was cut short left a video that will not play and its subtitles: remove what this job wrote
@@ -823,7 +824,10 @@ class Engine:
                     pass
         for e in plan:
             Path(e["tmp"]).unlink(missing_ok=True)
-        result = {"renders": _public_renders(plan), "files": files}
+            if published is not None:  # a failed or cancelled job publishes nothing: its finished clips would only fill
+                for extra in (".mp4", ".srt", ".jpg", ".chapters.txt"):  # the account
+                    Path(e["path"]).with_suffix(extra).unlink(missing_ok=True)
+        result = {"renders": _public_renders(plan), "files": files if published is None else published}
         if warnings:
             result["warnings"] = warnings
         if failed is not None:
