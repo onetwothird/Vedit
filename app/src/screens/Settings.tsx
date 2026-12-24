@@ -31,6 +31,35 @@ const PLATFORMS: Platform[] = ["reels", "shorts", "tiktok"];
 const PROVIDERS: AiProvider[] = ["anthropic", "openai"];
 const THEMES: Theme[] = ["dark", "light"];
 
+/** One setting: its name and what it does on the left, the control on the right (stacked on a phone).
+    A group of radio buttons takes its name and explanation from the row. */
+function Row({ label, note, radios, children }: { label: string; note?: ReactNode; radios?: boolean; children: ReactNode }) {
+  const id = useId();
+  const named = radios ? { role: "radiogroup", "aria-labelledby": id, "aria-describedby": note ? `${id}-n` : undefined } : {};
+  return (
+    <div className="set-row">
+      <div className="set-row-text">
+        <span className="set-row-label" id={id}>{label}</span>
+        {note && <p className="set-note" id={`${id}-n`}>{note}</p>}
+      </div>
+      <div className="set-row-control" {...named}>{children}</div>
+    </div>
+  );
+}
+
+function Options<T extends string>(props: { name: string; options: { value: T; label: string }[]; value: T; onChange(v: T): void }) {
+  return (
+    <div className="seg">
+      {props.options.map((o) => (
+        <label key={o.value} className="seg-opt">
+          <input type="radio" name={props.name} value={o.value} checked={props.value === o.value} onChange={() => props.onChange(o.value)} />
+          <span>{o.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function Seg<T extends string>(props: {
   legend: string;
   name: string;
@@ -41,14 +70,7 @@ function Seg<T extends string>(props: {
   return (
     <fieldset className="field">
       <legend>{props.legend}</legend>
-      <div className="seg">
-        {props.options.map((o) => (
-          <label key={o.value} className="seg-opt">
-            <input type="radio" name={props.name} value={o.value} checked={props.value === o.value} onChange={() => props.onChange(o.value)} />
-            <span>{o.label}</span>
-          </label>
-        ))}
-      </div>
+      <Options {...props} />
     </fieldset>
   );
 }
@@ -75,9 +97,6 @@ function Section({ id, title, note, children }: { id: SectionId; title: string; 
   return (
     <section className="set-sec" id={id} aria-labelledby={head} tabIndex={-1}>
       <header className="set-head">
-        <span className="set-icon" aria-hidden="true">
-          <SectionIcon id={id} />
-        </span>
         <h2 id={head}>{title}</h2>
         {note && <p className="set-note">{note}</p>}
       </header>
@@ -185,8 +204,9 @@ function GeneralSection() {
 
   return (
     <Section id="general" title={t("settings.general")}>
-      <div className="set-grid">
+      <Row label={t("settings.language")} note={t("settings.language.note")}>
         <LanguagePicker
+          bare
           label={t("settings.language")}
           value={language}
           onChange={(v) => {
@@ -194,8 +214,9 @@ function GeneralSection() {
             setLanguage(v);
           }}
         />
-        <Seg<Platform>
-          legend={t("settings.platform")}
+      </Row>
+      <Row label={t("settings.platform")} note={t("settings.platform.note")} radios>
+        <Options<Platform>
           name="platform"
           options={PLATFORMS.map((p) => ({ value: p, label: t(`import.platform.${p}`) }))}
           value={platform}
@@ -204,29 +225,34 @@ function GeneralSection() {
             setPlatform(v);
           }}
         />
-        <fieldset className="field">
-          <legend>{t("settings.tours")}</legend>
-          <div className="seg">
-            {(["on", "off"] as const).map((v) => (
-              <label key={v} className="seg-opt">
-                <input type="radio" name="tours" value={v} checked={tours === (v === "on")} onChange={() => { setTours(v === "on"); setToursState(v === "on"); }} />
-                <span>{t(`settings.tours.${v}`)}</span>
-              </label>
-            ))}
-          </div>
-          <p className="set-note">{t("settings.tours.note")}</p>
-          <button type="button" className="secondary" onClick={() => { resetTours(); setReplayed(true); }}>{t("settings.tours.replay")}</button>
-          {replayed && <p className="set-note" role="status">{t("settings.tours.replayed")}</p>}
-        </fieldset>
-        <Seg<Theme>
-          legend={t("settings.theme")}
-          name="theme"
-          options={THEMES.map((th) => ({ value: th, label: t(`settings.theme.${th}`) }))}
-          value={theme}
-          onChange={switchTheme}
+      </Row>
+      <Row label={t("settings.theme")} note={t("settings.theme.note")} radios>
+        <div className="set-themes">
+          {THEMES.map((th) => (
+            <label key={th} className={`set-theme ${th}`}>
+              <input type="radio" name="theme" value={th} checked={theme === th} onChange={() => switchTheme(th)} />
+              {/* a small window of the app in that theme */}
+              <span className="set-theme-win" aria-hidden="true"><i /><b /><b /><b /></span>
+              <span className="set-theme-name">{t(`settings.theme.${th}`)}</span>
+            </label>
+          ))}
+        </div>
+      </Row>
+      <Row label={t("settings.tours")} note={t("settings.tours.note")} radios>
+        <Options<"on" | "off">
+          name="tours"
+          options={(["on", "off"] as const).map((v) => ({ value: v, label: t(`settings.tours.${v}`) }))}
+          value={tours ? "on" : "off"}
+          onChange={(v) => {
+            setTours(v === "on");
+            setToursState(v === "on");
+          }}
         />
-        {!isWeb() && <fieldset className="field">
-          <legend>{t("settings.output")}</legend>
+        <button type="button" className="secondary" onClick={() => { resetTours(); setReplayed(true); }}>{t("settings.tours.replay")}</button>
+        {replayed && <p className="set-note" role="status">{t("settings.tours.replayed")}</p>}
+      </Row>
+      {!isWeb() && (
+        <Row label={t("settings.output")} note={desktop ? undefined : t("settings.output.browser")} radios>
           <div className="seg">
             <label className="seg-opt">
               <input type="radio" name="output" checked={settings.outputMode === "next"} onChange={() => update({ ...settings, outputMode: "next" })} />
@@ -247,9 +273,8 @@ function GeneralSection() {
           {settings.outputMode === "folder" && settings.outputFolder && (
             <p className="set-note mono-line" title={settings.outputFolder}>{t("settings.output.chosen", { path: settings.outputFolder })}</p>
           )}
-          {!desktop && <p className="set-note">{t("settings.output.browser")}</p>}
-        </fieldset>}
-      </div>
+        </Row>
+      )}
     </Section>
   );
 }
@@ -335,45 +360,48 @@ function AiSection() {
 
   return (
     <Section id="ai" title={t("settings.ai")} note={tw("settings.ai.note")}>
-      <Seg<AiProvider>
-        legend={t("settings.ai.provider")}
-        name="provider"
-        options={PROVIDERS.map((p) => ({ value: p, label: t(`settings.ai.${p}`) }))}
-        value={provider}
-        onChange={(p) => {
-          setProvider(p);
-          setAiProvider(p);
-        }}
-      />
-      <form onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <div className="field">
-        <label htmlFor={inputId} className="field-label">{t("settings.ai.key")}</label>
-        <div className="set-key">
-          <input
-            id={inputId}
-            ref={inputEl}
-            className="ed-input"
-            type={shown ? "text" : "password"}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder={saved ? t("settings.ai.placeholder") : ""}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button type="button" className="secondary" aria-pressed={shown} onClick={() => setShown((s) => !s)}>
-            {shown ? t("settings.ai.hide") : t("settings.ai.show")}
-          </button>
+      <Row label={t("settings.ai.provider")} radios>
+        <Options<AiProvider>
+          name="provider"
+          options={PROVIDERS.map((p) => ({ value: p, label: t(`settings.ai.${p}`) }))}
+          value={provider}
+          onChange={(p) => {
+            setProvider(p);
+            setAiProvider(p);
+          }}
+        />
+      </Row>
+      <form className="set-row" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <div className="set-row-text">
+          <label htmlFor={inputId} className="set-row-label">{t("settings.ai.key")}</label>
+          <p className={status?.bad ? "error" : `set-note${saved ? " set-ok" : ""}`} role="status">
+            {status?.text ?? (saved ? tw("settings.ai.saved") : tw("settings.ai.none"))}
+          </p>
         </div>
-      </div>
-      <div className="row wrap">
-        <button type="submit" className="primary">{tw("settings.ai.save")}</button>
-        <button type="button" className="secondary" onClick={test} disabled={busy}>{t("settings.ai.test")}</button>
-        <button type="button" className="secondary" onClick={remove}>{t("settings.ai.remove")}</button>
-      </div>
+        <div className="set-row-control">
+          <div className="set-key">
+            <input
+              id={inputId}
+              ref={inputEl}
+              className="ed-input"
+              type={shown ? "text" : "password"}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder={saved ? t("settings.ai.placeholder") : ""}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="button" className="set-show" aria-pressed={shown} onClick={() => setShown((s) => !s)}>
+              {shown ? t("settings.ai.hide") : t("settings.ai.show")}
+            </button>
+          </div>
+          <div className="row wrap">
+            <button type="submit" className="primary">{tw("settings.ai.save")}</button>
+            <button type="button" className="secondary" onClick={test} disabled={busy}>{t("settings.ai.test")}</button>
+            <button type="button" className="secondary" onClick={remove}>{t("settings.ai.remove")}</button>
+          </div>
+        </div>
       </form>
-      <p className={status?.bad ? "error" : "set-note"} role="status">
-        {status?.text ?? (saved ? tw("settings.ai.saved") : tw("settings.ai.none"))}
-      </p>
     </Section>
   );
 }
@@ -600,7 +628,7 @@ type CaptionStyle = (typeof CAPTION_STYLES)[number];
 
 /**
  * A one-group caption track drawn the way scripts/captions.py draws `style` on a 9:16 video (its default size, outline,
- * baseline, box and capitals), held at the moment "galing" is half spoken, for the real CaptionOverlay to paint.
+ * baseline, box and capitals), held while its second word is half spoken, for the real CaptionOverlay to paint.
  */
 export function sampleTrack(style: CaptionStyle, font: string, color: string, highlight: string): { track: CaptionTrack; at: number } {
   const clean = style === "clean";
@@ -668,6 +696,7 @@ function BrandSection() {
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const base = useId();
 
   useEffect(() => {
@@ -687,6 +716,7 @@ function BrandSection() {
 
   const set = (patch: Partial<Brand>) => {
     setBrand((b) => ({ ...b, ...patch }));
+    setDirty(true);
     setStatus(null);
   };
 
@@ -694,6 +724,7 @@ function BrandSection() {
     setBusy(true);
     try {
       setBrand(await engine.saveBrand(brand));
+      setDirty(false);
       setStatus({ text: t("settings.brand.saved"), bad: false });
     } catch {
       setStatus({ text: t("settings.brand.error"), bad: true });
@@ -754,6 +785,7 @@ function BrandSection() {
                     const fonts = { ...(b.fonts ?? {}) };
                     if (v) fonts[w] = v;
                     else delete fonts[w];
+                    setDirty(true);
                     setStatus(null);
                     return { ...b, fonts };
                   })} />
@@ -764,10 +796,12 @@ function BrandSection() {
       </div>
       <CaptionPreview brand={brand} />
       </div>
-      <div className="row wrap">
+      {/* unsaved changes keep the Save button in view while you scroll the kit */}
+      <div className={`set-save${dirty ? " dirty" : ""}`}>
         <button type="button" className="primary" onClick={save} disabled={busy || !loaded}>{t("settings.brand.save")}</button>
+        {status ? <p className={status.bad ? "error" : "set-note"} role="status">{status.text}</p>
+          : dirty && <p className="set-note">{t("settings.brand.unsaved")}</p>}
       </div>
-      {status && <p className={status.bad ? "error" : "set-note"} role="status">{status.text}</p>}
     </Section>
   );
 }
@@ -835,8 +869,12 @@ function UpdatesSection() {
 
   return (
     <Section id="updates" title={t("settings.updates")}>
-      <p className="set-version">{version && t("settings.updates.version", { v: version })}</p>
-      <div className="row wrap">
+      <div className="set-row">
+        <div className="set-row-text">
+          <span className="set-row-label">{version && t("settings.updates.version", { v: version })}</span>
+          <p className={state.kind === "error" ? "error" : "set-note"} role="status">{message}</p>
+        </div>
+        <div className="set-row-control">
         {state.kind === "ready" ? (
           <button type="button" className="primary" onClick={() => void restartApp()}>{t("settings.updates.restart")}</button>
         ) : state.kind === "found" ? (
@@ -846,12 +884,12 @@ function UpdatesSection() {
             {state.kind === "checking" ? t("settings.updates.checking") : state.kind === "installing" ? t("settings.updates.installing") : t("settings.updates.check")}
           </button>
         )}
+        </div>
       </div>
-      <p className={state.kind === "error" ? "error" : "set-note"} role="status">{message}</p>
       <div className="set-news">
         <h3 className="set-group-label">{t("settings.updates.new.title")}</h3>
         <ul>
-          {[1, 2, 3, 4].map((n) => <li key={n}>{t(`settings.updates.new.${n}`)}</li>)}
+          {[1, 2, 3, 4, 5, 6].map((n) => <li key={n}>{t(`settings.updates.new.${n}`)}</li>)}
         </ul>
       </div>
     </Section>
@@ -941,10 +979,7 @@ export default function Settings() {
       <div className="imp set-page">
         <div className="set-top">
           <h1 className="title imp-title">{t("settings.title")}</h1>
-          <div className="set-banner" role="note">
-            <strong>{t("settings.banner.title")}</strong>
-            <span>{tw("settings.banner.text")}</span>
-          </div>
+          <p className="set-lead">{tw("settings.lead")}</p>
         </div>
         <div className="set-layout">
           <SectionNav sections={web ? WEB_SECTIONS : DESKTOP_SECTIONS} />
@@ -956,6 +991,10 @@ export default function Settings() {
             {!web && <ModelsSection />}
             <BrandSection />
             <UpdatesSection />
+            <p className="set-legal">
+              <Link to="/terms">{t("legal.terms.link")}</Link>
+              <Link to="/privacy">{t("legal.privacy.link")}</Link>
+            </p>
           </div>
         </div>
       </div>
