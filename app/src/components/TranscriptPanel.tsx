@@ -11,6 +11,8 @@ export interface TranscriptPanelProps {
   w0: number;
   w1: number;
   kept: ReadonlySet<number>;
+  /** The stretches of the source the clip plays, in seconds. */
+  ranges: readonly [number, number][];
   /** Caption spelling fixes (edl.captions.replace). */
   replace: Record<string, string>;
   /** The word under the playhead. */
@@ -38,7 +40,7 @@ const clock = (s: number): string => {
 };
 
 /** The clip's words: click to cut, restore or fix one, shift-click for a range, and the count of what is cut. */
-function TranscriptPanel({ words, w0, w1, kept, replace, now, active, onCut, onRestore, onFix, onPlayFrom, onTogglePlay }: TranscriptPanelProps) {
+function TranscriptPanel({ words, w0, w1, kept, ranges, replace, now, active, onCut, onRestore, onFix, onPlayFrom, onTogglePlay }: TranscriptPanelProps) {
   const [sel, setSel] = useState<Sel | null>(null);
   const [menu, setMenu] = useState<"menu" | "fix" | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -150,11 +152,13 @@ function TranscriptPanel({ words, w0, w1, kept, replace, now, active, onCut, onR
     setMenu(null);
   }
 
-  // footer: what the cuts in this clip remove
+  // footer: the words cut, and how much shorter that and the pauses Vedit took out make the clip
   const segs = laneSegments(words, w0, w1, kept);
   const gaps = segs.filter((s) => s.kind === "gap");
   const cutN = gaps.reduce((n, s) => n + s.w1 - s.w0 + 1, 0);
-  const saved = gaps.reduce((n, s) => n + s.end - s.start, 0);
+  const from = words[w0]?.start ?? 0;
+  const to = words[w1]?.end ?? from;
+  const saved = Math.max(0, to - from - ranges.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0));
 
   const speakers = new Map<string, number>();
   const items: React.ReactNode[] = [];
