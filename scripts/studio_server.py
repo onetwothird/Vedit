@@ -66,6 +66,7 @@ WHOLE_ID = "h01"
 PRESET_FOR = {"vlog": "youtube"}  # clip and reel projects use their platform's preset
 TERMINAL = ("done", "failed", "cancelled")
 WS_QUEUE_MAX = 256
+MAX_EVENT_SOCKETS = 5  # open pages (/events connections) per user, cloud only
 CLOUD_PARALLEL_JOBS = 4  # cloud: jobs of different users run side by side (each user is capped at 2)
 OVERLAP_DROP = 0.5  # a new highlight overlapping a kept clip by more than this share of the shorter one is dropped
 
@@ -823,8 +824,19 @@ class Engine:
 
     # -- websocket fan-out --
     def add_client(self, client: tuple[asyncio.AbstractEventLoop, asyncio.Queue]) -> None:
+        """Cloud: a user keeps MAX_EVENT_SOCKETS connections; one more closes the oldest (None in its queue ends it)."""
+        home, extra = USER_HOME.get(), []
         with self._clients_lock:
-            self._clients[client] = USER_HOME.get()
+            self._clients[client] = home
+            if self.scoped:
+                extra = [c for c, h in self._clients.items() if h == home][:-MAX_EVENT_SOCKETS]
+                for old in extra:
+                    del self._clients[old]
+        for loop, q in extra:
+            try:
+                loop.call_soon_threadsafe(_offer, q, None)
+            except RuntimeError:  # loop already closed
+                pass
 
     def remove_client(self, client) -> None:
         with self._clients_lock:
@@ -1751,8 +1763,9 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             _offer(q, _event(job))
 
         async def pump():
-            while True:
-                await ws.send_json(await q.get())
+            while (msg := await q.get()) is not None:
+                await ws.send_json(msg)
+            await ws.close(code=4429, reason="Too many open pages")
 
         async def drain():
             while (await ws.receive())["type"] != "websocket.disconnect":
@@ -1765,7 +1778,10 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             engine.remove_client(client)
             for t in tasks:
                 t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.wait(tasks)  # not gather(): when the server cancels this too, gather swaps in its own cancel
+            for t in tasks:
+                if not t.cancelled():
+                    t.exception()  # seen: a page that left while a message was being sent is no error
 
     if cloud is None:  # desktop only: the sync client's side of the engine (the cloud has /sync/projects instead)
         @app.get("/projects/{pid}/bundle")

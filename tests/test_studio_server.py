@@ -706,6 +706,57 @@ def test_events_websocket(client, auth, app, fake_queue, analyzed_project):
             ws.receive_json()
 
 
+@pytest.mark.parametrize("steps", range(8))
+def test_an_events_socket_cancelled_while_it_closes_ends_as_that_cancel(app, steps):
+    """The page leaves and, a loop step or a few later, the server cancels the socket's task. If the clean-up swaps that
+    cancel for one of its own, it leaks out of the scope that asked for it (every websocket test failed now and then)."""
+    import anyio
+
+    async def go():
+        accepted, leaving = anyio.Event(), anyio.Event()
+        sent = [{"type": "websocket.connect"}]
+
+        async def receive():
+            if sent:
+                return sent.pop()
+            await leaving.wait()
+            return {"type": "websocket.disconnect", "code": 1000}
+
+        async def send(message):
+            if message["type"] == "websocket.accept":
+                accepted.set()
+
+        scope = {"type": "websocket", "path": "/events", "raw_path": b"/events", "root_path": "", "scheme": "ws",
+                 "query_string": f"token={TOKEN}".encode(), "headers": [], "subprotocols": [], "app": app,
+                 "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 80), "state": {}}
+        ended = []
+
+        async def server(task_status=anyio.TASK_STATUS_IGNORED):
+            try:
+                with anyio.CancelScope() as cs:
+                    task_status.started(cs)
+                    await app(scope, receive, send)
+                    await anyio.sleep_forever()
+                ended.append("by its scope")
+            except BaseException as e:
+                ended.append(repr(e))
+                raise
+
+        async with anyio.create_task_group() as tg:
+            cs = await tg.start(server)
+            with anyio.fail_after(5):
+                await accepted.wait()
+            await anyio.wait_all_tasks_blocked()
+            leaving.set()
+            for _ in range(steps):
+                await anyio.sleep(0)
+            cs.cancel()
+        assert app.state.engine._clients == {}
+        return ended
+
+    assert anyio.run(go) == ["by its scope"]
+
+
 def test_ws_queue_drops_oldest_when_full():
     import asyncio
 

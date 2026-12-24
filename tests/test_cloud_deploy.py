@@ -37,3 +37,9 @@ def test_everything_copied_into_the_image_exists_and_is_in_git():
             pytest.skip("not a git checkout")
         tracked = subprocess.run(["git", "ls-files", "--", p], cwd=ROOT, capture_output=True, text=True).stdout
         assert tracked.strip(), f"{p} is not in git"
+
+
+def test_the_one_api_container_has_room_for_every_open_page():
+    """An open page holds one input (its /events socket) all the time: 100 pages would have locked everybody out."""
+    assert keywords(decorator("api", "concurrent"))["max_inputs"].value == 1000
+    assert keywords(decorator("api", "function"))["max_containers"].value == 1

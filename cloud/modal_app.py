@@ -147,7 +147,7 @@ def _keep_warm_while_busy(engine, web_state, interval: float = 60.0) -> None:
 
 @app.function(image=image, volumes={DATA: volume}, secrets=secrets, max_containers=1, scaledown_window=300,
               timeout=3600)
-@modal.concurrent(max_inputs=100)
+@modal.concurrent(max_inputs=1000)  # every open page holds one for as long as it is open (its /events socket)
 @modal.asgi_app()
 def api():
     sys.path.insert(0, f"{REPO}/scripts")
