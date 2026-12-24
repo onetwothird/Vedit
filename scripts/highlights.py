@@ -26,7 +26,7 @@ from typing import TypedDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from categories import CATEGORIES  # noqa: E402
-from languages import cues, text_width, word_gap  # noqa: E402
+from languages import cues, signs_off, text_width, word_gap  # noqa: E402
 from common import (ffmpeg_bin, load_json, norm_word, progress, run, save_json, ts,  # noqa: E402
                     workdir_for)
 
@@ -197,6 +197,17 @@ def _barriers(sents: list[dict], silences: list[dict], duration: float) -> list[
     return bar
 
 
+def _without_goodbyes(words: list[dict], sents: list[dict], bar: list[bool]) -> list[bool]:
+    """`bar`, and no window runs into or out of a goodbye: a clip that ends on "Thank you for watching" feels over."""
+    bar = list(bar)
+    for j, s in enumerate(sents):
+        if signs_off(" ".join(w["text"] for w in words[s["w0"]:s["w1"] + 1])):
+            bar[j] = True
+            if j + 1 < len(bar):
+                bar[j + 1] = True
+    return bar
+
+
 def _candidates(sents, bar, min_len, max_len) -> list[tuple[int, int]]:
     out = []
     for i, s in enumerate(sents):
@@ -231,7 +242,8 @@ def find_highlights(wd: Path, max_clips: int = 12, min_len: float = 20,
         bounds[(0, last)] = (0.0, duration)
     else:
         bar = _barriers(sents, ana.get("silences") or [], duration)
-        spans = _candidates(sents, bar, min_len, max_len)
+        spans = _candidates(sents, _without_goodbyes(words, sents, bar), min_len, max_len) \
+            or _candidates(sents, bar, min_len, max_len)
         if not spans and sents[last]["end"] - sents[0]["start"] <= max_len:  # all speech fits one clip
             bounds[(0, last)] = _padded(sents[0]["start"], sents[last]["end"], min_len, 0.0, duration)
         elif not spans:  # sparse speech: each barrier-separated run, padded into its own silence
