@@ -304,3 +304,22 @@ def test_game_mode_honours_explicit_length_limits(tmp_path, ffmpeg_ok):
     wd = _game_wd(tmp_path)
     run_script("highlights.py", wd, "--mode", "event", "--min-len", "20", "--max-len", "25")
     assert all(20 <= h["end"] - h["start"] <= 25 for h in load_json(wd / "highlights.json")["highlights"])
+
+
+STORY = "We drove for nine hours and the road was gone, so we walked the rest of the way to the village."  # 20 words
+
+
+@pytest.mark.parametrize("goodbye", ["Thank you for watching and see you in the next one.", "Maraming salamat sa panonood!",
+                                     "Gracias por ver el video.", "ご視聴ありがとうございました。"])
+def test_a_clip_never_runs_into_the_goodbye(tmp_path, goodbye):
+    wd = _synthetic_wd(tmp_path, [(STORY, 2.5, 0.4)] * 5 + [(goodbye, 2.5, 0.4)])
+    words = load_json(wd / "transcript.main.json")["words"]
+    first = len(words) - len(goodbye.split())  # the goodbye's first word
+    hs, _ = find_highlights(wd)
+    assert hs and all(h["w1"] < first for h in hs)
+
+
+def test_a_video_that_is_only_long_enough_with_its_goodbye_still_gives_a_clip(tmp_path):
+    wd = _synthetic_wd(tmp_path, [(STORY, 2.5, 0.4)] * 2 + [("Thank you for watching, see you next time everyone.", 2.0, 1.0)])
+    hs, _ = find_highlights(wd)
+    assert len(hs) == 1
