@@ -44,6 +44,7 @@ function previous(edl: Edl, op: Extract<Op, { op: "patch" }>): Record<string, un
   for (const k of Object.keys(op.patch)) {
     let v: unknown;
     if (op.section === "overlays") v = edl.overlays;
+    else if (op.section === "clips") v = edl.clips;
     else if (op.section === "framing") v = FIT_KEYS.includes(k) ? edl[k] : (edl.clips[0] as Record<string, unknown> | undefined)?.[k];
     else v = ((edl[op.section] ?? {}) as Record<string, unknown>)[k];
     prev[k] = v === undefined ? null : v; // null = the key was absent; the server drops it
