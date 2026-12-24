@@ -549,6 +549,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
     { id: "en-GB-SoniaNeural", name: "Sonia (United Kingdom)", language: "en" }, { id: "en-GB-RyanNeural", name: "Ryan (United Kingdom)", language: "en" },
     { id: "fil-PH-BlessicaNeural", name: "Blessica", language: "tl" }, { id: "fil-PH-AngeloNeural", name: "Angelo", language: "tl" },
     { id: "ja-JP-NanamiNeural", name: "Nanami", language: "ja" }, { id: "ja-JP-KeitaNeural", name: "Keita", language: "ja" },
+    { id: "es-ES-ElviraNeural@eu", name: "Elvira (Spanish voice)", language: "eu", borrowed: true },
   ];
   const IMAGE = ["jpg", "jpeg", "png", "webp", "bmp"];
   const VIDEO = ["mp4", "mov", "m4v", "mkv", "avi", "webm", "mts", "3gp"];
@@ -936,4 +937,7 @@ const sessionStore = (): Storage | undefined => {
   }
 };
 
-export const mockEngine: MockEngine = createMockEngine({ persist: sessionStore() });
+/** Only in a mock build or a test: a release build leaves the whole mock out of its script. */
+export const mockEngine: MockEngine = import.meta.env.VITE_ENGINE === "mock" || import.meta.env.MODE === "test"
+  ? createMockEngine({ persist: sessionStore() })
+  : (undefined as unknown as MockEngine);
