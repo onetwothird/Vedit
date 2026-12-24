@@ -167,7 +167,7 @@ test("framing and sound settings save to the clip", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "Remove background noise: On" })).toBeChecked();
   await page.locator('input[type="file"][accept*="audio"]').setInputFiles({ name: "lofi.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("x") });
   await expect(page.locator(".tl-music")).toContainText("lofi.mp3");
-  await expect(page.getByText("Music and color are applied on export.")).toBeVisible();
+  await expect(page.getByText("Music and color look files are added on export.")).toBeVisible();
   await page.getByRole("tab", { name: "Framing" }).click();
   await expect(page.getByRole("radio", { name: "Blur" })).toBeChecked();
 });
