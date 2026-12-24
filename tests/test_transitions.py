@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from common import load_json, save_json
 from conftest import probe, run_script
 from edl import TRANSITION_DURATION, Timeline, transition_of
 from edl_ops import patch_section
@@ -228,3 +229,18 @@ def test_transitions_change_the_picture_only_at_the_cuts(renders):
             assert np.abs(frame(out[kind], at - 0.02, w, h) - frame(hard, at - 0.02, w, h)).mean() > 5, (kind, at)
             if mid is not None and mid < at - 0.4 and mid > c["t0"] + 0.4:
                 assert np.abs(frame(out[kind], mid, w, h) - frame(hard, mid, w, h)).mean() < 3, (kind, mid)
+
+
+def test_a_video_in_a_folder_with_a_quote_in_its_name_exports(pipeline_workdir, tmp_path):
+    """Captions, a title, a colour look and the joined clips all pass file names to ffmpeg inside quotes."""
+    d = tmp_path / "Lito's videos" / "clip.edit"
+    shutil.copytree(pipeline_workdir, d, ignore=shutil.ignore_patterns("*.mp4", ".render_cache"))
+    (d / "look.cube").write_text(
+        "LUT_3D_SIZE 2\n" + "".join(f"{r} {g} {b}\n" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
+    e = load_json(d / "edl.json")
+    e["output"]["path"] = str(d / "out.mp4")
+    e["color"] = {"lut": "look.cube"}
+    e["overlays"] = [{"type": "text", "text": "Lito's trip", "at": 0, "duration": 1, "position": "top"}]
+    save_json(e, d / "edl.json")
+    run_script("render.py", d / "edl.json", "--preview")
+    assert list(d.glob("*.mp4"))
