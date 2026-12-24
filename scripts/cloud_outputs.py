@@ -33,7 +33,7 @@ from studio_projects import PLATFORM_FOR, _atomic_write_json, _home, create_proj
 
 URL_SECONDS = 24 * 3600
 CONTENT_TYPES = {".mp4": "video/mp4", ".srt": "application/x-subrip", ".jpg": "image/jpeg",
-                 ".zip": "application/zip"}
+                 ".txt": "text/plain; charset=utf-8", ".zip": "application/zip"}
 TTS_ENV = {"openai": "OPENAI_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY"}
 STORY_TOO_LONG = "Stories can be up to 3 minutes"
 OUTSIDE = "This edit uses a file that is not in your library"
@@ -152,7 +152,7 @@ def start_export(engine, cloud, pid: str, body, *, in_batch: bool = False, job_i
                     out = []
                     for r in renders:
                         video = Path(r["path"])
-                        for f in (video, video.with_suffix(".srt"), video.with_suffix(".jpg")):
+                        for f in (video, *(video.with_suffix(x) for x in (".srt", ".jpg", ".chapters.txt"))):
                             if f.is_file():
                                 out.append((f, cs.export_key(user, pid, f.name)))
                     return out

@@ -50,6 +50,8 @@ class Runner:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"mp4:" + out.name.encode())
             out.with_suffix(".srt").write_text("1\n", encoding="utf-8")
+            if load_json(argv[2]).get("chapters"):
+                out.with_suffix(".chapters.txt").write_text("0:00 Intro\n", encoding="utf-8")
         elif script == "story.py" and argv[2] == "build":
             out = Path(load_json(argv[3])["output"]["path"])
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -159,6 +161,16 @@ def export(client, pid, headers=A, **kw):
 
 
 # ---- exports ---------------------------------------------------------------------------------------------------
+
+def test_chapters_are_published_as_text(client, storage, cfg):
+    pid = make_project(client, storage).json()["id"]
+    add_clip(cfg, pid, "h01", 30, "Best bit", extra={"chapters": [{"at": 0, "title": "Intro"}]})
+    job = wait_state(client, export(client, pid, clips=["h01"]).json()["id"])
+    assert "01 Best bit.chapters.txt" in [f["name"] for f in job["result"]["files"]]
+    key = cs.export_key(UID_A, pid, "01 Best bit.chapters.txt")
+    assert storage.objects[key].strip() == b"0:00 Intro"
+    assert storage.content_types[key] == "text/plain; charset=utf-8"
+
 
 def test_the_pieces_of_an_export_go_once_the_project_has_no_other_one_running(client, storage, usage, cfg, runner):
     """.render_cache holds every clip again; two exports of one project may run side by side and share it."""
