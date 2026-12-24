@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import type { CaptionTrack } from "../engine/types";
 import { activeCaption } from "./playback";
 import { cssFont } from "../edit/captionFonts";
+import { wordGap } from "../lib/words";
 
 function rgba(hex: string, alpha: number): string {
   const h = hex.replace("#", "");
@@ -56,13 +57,13 @@ export default function CaptionOverlay({ track, outT, frameHeight }: { track: Ca
         color: "transparent", WebkitBackgroundClip: "text", backgroundClip: "text",
         backgroundImage: `linear-gradient(90deg, ${hl} ${fill}%, ${track.color} ${fill}%)`,
       };
-    } else if (active) {
-      style.display = "inline-block";
-      if (track.active_scale !== 100) style.transform = `scale(${track.active_scale / 100})`;
+    } else if (active && track.active_scale !== 100) {
+      // a bigger font, not a transform: the export makes room for the bigger word, so the spaces around it stay
+      style.fontSize = `${track.active_scale / 100}em`;
     }
     return (
       <span key={i}>
-        {i > 0 && " "}
+        {i > 0 && (w.br ? <br /> : wordGap(event.words[i - 1].text, w.text))}
         <span data-word="" data-active={active ? "true" : undefined} data-fill={fill} style={style}>{w.text}</span>
         {w.emoji && <span data-emoji="" style={{ color: groupColor }}>{" "}{w.emoji}</span>}
       </span>
@@ -70,7 +71,7 @@ export default function CaptionOverlay({ track, outT, frameHeight }: { track: Ca
   });
 
   return (
-    <div data-caption="" style={wrap} aria-hidden="true">
+    <div data-caption="" style={wrap} dir="auto" lang={track.language ?? undefined} aria-hidden="true">
       {box ? <span data-box="" style={boxStyle}>{words}</span> : words}
     </div>
   );

@@ -25,11 +25,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import captions as cap  # noqa: E402
 from common import even, ffmpeg_bin, ffprobe, filter_path, need, number, parse_time, progress, ts  # noqa: E402
+from captions import TEXT_FONT, text_font_has  # noqa: E402
 from edl import Timeline  # noqa: E402
 
 
 
-TEXT_FONT = Path(__file__).resolve().parent.parent / "fonts" / "Poppins-Bold.ttf"
 TEXT_Y = {"top": "h*0.12", "center": "(h-text_h)/2", "bottom": "h*0.70-text_h"}
 TEXT_WIDTH = 0.88  # of the frame: the box, padding included, stays inside this (the preview's left/right 6%)
 
@@ -59,8 +59,9 @@ def wrap_text(text: str, fs: int, max_w: float) -> str:
 def _text_overlays(tl, fc: list[str], vlab: str, OW: int, OH: int) -> str:
     """The editor's text layers as drawtext filters: white bold text on a dark box, centred, at the top, middle or bottom. The text
     goes through a file so nothing in it can break the filter graph; expansion is off so % is literal."""
-    # the editor's text layers (they carry an id); hand-written text overlays go through the captions file instead
-    items = [o for o in (tl.edl.get("overlays") or []) if o.get("type") == "text" and o.get("id")]
+    # the editor's text layers (they carry an id) whose letters the font has, see captions.text_font_has; hand-written text overlays go through the captions file instead
+    items = [o for o in (tl.edl.get("overlays") or []) if o.get("type") == "text" and o.get("id")
+             and text_font_has(str(o.get("text", "")))]
     if not items:
         return vlab
     cache = tl.dir / ".render_cache"

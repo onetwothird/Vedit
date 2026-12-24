@@ -78,62 +78,75 @@
   font-style: normal;
   font-display: swap;
 }
+/* Titles: Bricolage Grotesque, the headline font of the Vedit website. */
 @font-face {
-  font-family: "Geist Pixel";
-  src: url("../fonts/GeistPixel-Square.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Bricolage Grotesque";
+  src: url("../fonts/BricolageGrotesque-latin.woff2") format("woff2");
+  font-weight: 200 800;
   font-style: normal;
   font-display: swap;
 }
 
+/* Two colours carry meaning on every screen: yellow is what Vedit keeps (clips, the cropped frame, the word being
+   said, progress), red is what it cuts. Everything else is black, white and grey. */
 :root {
   /* One corner scale for every screen: surfaces (cards, drop zone, stage), media (video, thumbnails, tile art),
      controls (buttons, segmented pickers, icon buttons), chips (small labels, segmented options). */
-  --r-surface: 16px;
-  --r-media: 10px;
-  --r-control: 8px;
+  --r-surface: 12px;
+  --r-media: 9px;
+  --r-control: 9px;
   --r-chip: 6px;
-  --page: #0c0c0f;
-  --panel: #18181b;
-  --bg: #0c0c0f;
-  --chip: #1e1e22;
-  --chip-2: #2a2a30;
-  --ink: #f4f4f5;
-  --body: #a0a0a8;
-  /* Bryl gray 400 (dark): 4.5:1 or better on --panel and --bg */
-  --muted: #8a8a92;
-  --line: #2a2a30;
-  --line-2: #3a3a42;
-  --accent: #f4f4f5;
-  --accent-ink: #0c0c0f;
-  --accent-soft: #f4f4f512;
-  --stage: #060608;
-  --danger: #f87171;
+  --page: #121214;
+  --panel: #1a1a1d;
+  --bg: #121214;
+  --chip: #26262a;
+  --chip-2: #333338;
+  --ink: #f6f6f7;
+  --body: #b6b7bd;
+  /* 4.5:1 or better on --panel, --bg and --chip */
+  --muted: #9a9ba3;
+  --line: #ffffff17;
+  --line-2: #ffffff2b;
+  --accent: #f6f6f7;
+  --accent-ink: #18181b;
+  --accent-soft: #ffffff14;
+  --stage: #0b0b0c;
+  --keep: #ffd60a;
+  --keep-ink: #18181b;
+  --keep-edge: #ffd60a;
+  --keep-soft: #ffd60a26;
+  --cut: #ff7a6b;
+  --danger: #ff8577;
+  --lift: 0 1px 0 #ffffff0a inset;
   --sans: Geist, Inter, system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
-  --pixel: "Geist Pixel", "Geist Mono", monospace;
+  --display: "Bricolage Grotesque", Geist, system-ui, sans-serif;
 }
 html.light {
-  --page: #dcdcdc;
-  --panel: #f4f4f3;
-  --bg: #fff;
-  --chip: #efefee;
-  --chip-2: #e4e4e3;
-  --ink: #18181a;
-  --body: #4b4e53;
-  /* mockup #85888d: darkened to reach 4.5:1 (WCAG AA) on --page, --panel, --bg */
-  --muted: #5e6166;
-  --line: #18181a14;
-  --line-2: #18181a26;
-  --accent: #18181a;
+  --page: #eceef0;
+  --panel: #fff;
+  --bg: #f5f6f7;
+  --chip: #eceef0;
+  --chip-2: #dfe2e5;
+  --ink: #18181b;
+  --body: #46494f;
+  /* 4.5:1 (WCAG AA) on --page, --panel, --bg and --chip */
+  --muted: #5d6067;
+  --line: #18181b17;
+  --line-2: #18181b2e;
+  --accent: #18181b;
   --accent-ink: #fff;
-  --accent-soft: #18181a12;
-  --stage: #d1d1d1;
-  --danger: #c0392b;
+  --accent-soft: #18181b0f;
+  --stage: #e2e5e8;
+  --keep-edge: #a88400;
+  --keep-soft: #fff1ad;
+  --cut: #d63a2b;
+  --danger: #b92c1f;
+  --lift: 0 1px 2px #18181b0f, 0 10px 24px -18px #18181b3d;
 }
 
-/* The video viewer is black in both themes, so its accent stays light even when the theme's accent is dark. */
-.viewer { --accent: #f4f4f5; --accent-ink: #0c0c0f; }
+/* The video viewer is black in both themes. Its accent is the "kept" yellow: the frame Vedit will cut, the time. */
+.viewer { --accent: var(--keep); --accent-ink: var(--keep-ink); }
 
 * { box-sizing: border-box; margin: 0; }
 html, body, #root { height: 100%; }
@@ -150,8 +163,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   outline-offset: 2px;
   border-radius: 6px;
 }
-.mono { font-family: var(--mono); }
-.pixel { font-family: var(--pixel); font-weight: 400; font-synthesis: none; }
+/* times and counts: the text font with equal-width digits, so a running clock never jitters */
+.mono { font-family: var(--sans); font-variant-numeric: tabular-nums; }
+/* page and section titles */
+.display { font-family: var(--display); font-weight: 720; letter-spacing: -.03em; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

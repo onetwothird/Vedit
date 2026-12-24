@@ -1,8 +1,8 @@
 """The daily retention sweep (cloud mode): large media goes 7 days after the last activity, documents are kept.
 
-Deleted: a project's source video, preview copy (proxy), local exports folder and its R2 exports (the project is
-marked `settings.expired = true`; its transcript, edits and project.json stay), a story's rendered output (the story
-document stays), "Download all" zips after 24 h, uploads never committed after 24 h, finished job files after 7 days.
+Deleted: a project's source video, what was made from it (preview copy, timeline pictures, the pieces of past exports),
+local exports folder and its R2 exports (the project is marked `settings.expired = true`; its transcript, edits and
+project.json stay), a story's rendered output and build folder (the story document stays), "Download all" zips after 24 h, uploads never committed after 24 h, finished job files after 7 days.
 Never touched: brand.json, stories/*/story.doc.json, assets/, transcripts, edls.
 
 It runs beside the API, so it skips whatever has a job still queued or running, is safe to run twice, and an error
@@ -28,6 +28,23 @@ UPLOAD_TTL = timedelta(hours=24)  # a pending upload nobody committed
 ZIP_TTL = timedelta(hours=24)
 STALE_CLAIM = timedelta(hours=1)  # a commit takes seconds: an older claim marker is a crashed one
 COUNTS = ("projects_expired", "story_outputs", "upload_objects", "zips", "job_files", "stale_claims", "errors")
+
+
+DERIVED = ("proxy.mp4", "proxy.json", "filmstrip.jpg", "filmstrip.json")
+RENDER_CACHE = ".render_cache"  # render.py's pieces of an export: every clip again, at full quality
+
+
+def drop_render_cache(wd: Path) -> None:
+    """Forget the pieces of past exports of a cloud project's workdir; the next export makes its own. (A link instead of
+    a folder is not followed: rmtree refuses it.)"""
+    shutil.rmtree(wd / RENDER_CACHE, ignore_errors=True)
+
+
+def drop_derived(wd: Path) -> None:
+    """Everything in a cloud project's workdir that was made from its video. Transcript, highlights and edits stay."""
+    for name in DERIVED:
+        (wd / name).unlink(missing_ok=True)
+    drop_render_cache(wd)
 
 
 def _warn(what: str, e: BaseException) -> None:
@@ -111,14 +128,13 @@ def _expire_projects(home: Path, uid: str, storage, now: datetime, days: int, co
                 todo = [m for m in fresh if not m[0].settings.get("expired")]
                 for _p, _f, pid in todo:
                     storage.delete_prefix(cs.exports_prefix(uid, pid))
-                for f in folder.glob("source.*"):
-                    if f.is_file():
-                        f.unlink(missing_ok=True)
-                edit = folder / "source.edit"
-                for name in ("proxy.mp4", "proxy.json"):
-                    (edit / name).unlink(missing_ok=True)
+                videos = [f for f in folder.glob("source.*") if f.is_file()]
+                for f in videos:
+                    f.unlink(missing_ok=True)
+                drop_derived(folder / "source.edit")
                 shutil.rmtree(folder / "exports", ignore_errors=True)
-                for p, f, _pid in todo:
+                # synced from the desktop without its video (or it was removed): nothing of it has expired
+                for p, f, _pid in todo if videos else ():
                     p.settings["expired"] = True
                     _atomic_write_json(f, project_doc(p))
                     counts["projects_expired"] += 1
@@ -144,10 +160,10 @@ def _expire_story_outputs(home: Path, uid: str, storage, now: datetime, days: in
                 if fresh.get("updated") != doc.get("updated") or sid in _active_ids(home):
                     continue  # built or edited since the sweep looked
                 removed = storage.delete_prefix(cs.exports_prefix(uid, sid))
-                out = doc_path.parent / "output"
-                if out.exists():
-                    shutil.rmtree(out)
-                    removed += 1
+                for made in (doc_path.parent / "output", *doc_path.parent.glob("*.build")):  # .build: voices and scenes
+                    if made.exists():
+                        shutil.rmtree(made)
+                        removed += 1
             if removed:
                 counts["story_outputs"] += 1
         except Exception as e:  # noqa: BLE001
@@ -209,10 +225,12 @@ def _expire_job_files(home: Path, now: datetime, days: int, counts: dict) -> Non
             _warn(f"job file {f}", e)
 
 
-def sweep(data_root: Path, storage, now: datetime, days: int = DAYS, lock: UserLock = _no_lock) -> dict:
+def sweep(data_root: Path, storage, now: datetime, days: int = DAYS, lock: UserLock = _no_lock,
+          files: Callable[[], ContextManager] = contextlib.nullcontext) -> dict:
     """Run the retention rules over every user under <data_root>/users; returns what was removed.
 
-`lock(uid)` is the per-user lock the API holds while it starts jobs: a project is re-checked and deleted under it."""
+`lock(uid)` is the per-user lock the API holds while it starts jobs: a project is re-checked and deleted under it.
+`files()` goes around each part of the work, so a finished step elsewhere never waits for the whole sweep."""
     counts = dict.fromkeys(COUNTS, 0)
     users = Path(data_root) / "users"
     if not users.is_dir():
@@ -226,7 +244,8 @@ def sweep(data_root: Path, storage, now: datetime, days: int = DAYS, lock: UserL
                  lambda: _expire_job_files(home, now, days, counts))
         for step in steps:
             try:
-                step()
+                with files():
+                    step()
             except Exception as e:  # noqa: BLE001 - a bad user folder or a storage outage: count it, go on
                 counts["errors"] += 1
                 _warn(f"user {uid}", e)

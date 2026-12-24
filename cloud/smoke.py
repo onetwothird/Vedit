@@ -4,9 +4,11 @@ deploy"):
 
     modal run cloud/smoke.py
 
-It checks the API (/health, /doctor, /usage, a tiny image upload that is committed, listed and deleted again) and
-the Modal behaviour the engine relies on but that could not be tested offline:
+It checks the API (/health, /doctor, /usage, a tiny image upload that is committed, listed and deleted again), makes a
+3-second export with a text layer, captions and a crossfade in the deployed image, and checks the Modal behaviour the
+engine relies on but that could not be tested offline:
   - Volume.reload() with uncommitted writes in the container: it must not raise or drop them
+  - Volume.reload() with a file open: it may raise, and must work again once the file is closed (the engine retries)
   - Function.update_autoscaler() called from inside a running function
   - the exception FunctionCall.get(timeout=0) raises while the call is still running
 
@@ -148,6 +150,16 @@ def upload_round_trip(base: str, token: str, request: Http = http) -> None:
         report("upload cleanup", status == 200, "test image deleted" if status == 200 else _why(status, raw))
 
 
+def render_checks(render: Callable[[], dict] | None = None) -> None:
+    """The deployed image's own ffmpeg, fonts and render script (modal_app.py's render_check)."""
+    name = "export with text and captions"
+    try:
+        out = (render or modal.Function.from_name("vedit-engine", "render_check").remote)()
+        report(name, out["ok"], out["ffmpeg"] if out["ok"] else "; ".join(out["problems"])[:400])
+    except Exception as e:  # noqa: BLE001 - not deployed, or its container failed
+        report(name, False, f"could not run: {type(e).__name__}")
+
+
 # ---- Modal behaviour (runs in this temporary app's own CPU containers) -------------------------------------------
 
 @app.function(image=image, volumes={PROBE: probe_volume}, timeout=120)
@@ -168,6 +180,42 @@ def volume_reload_probe() -> dict:
     folder.rmdir()
     probe_volume.commit()
     return {"raised": raised, "kept": kept}
+
+
+_opened = None  # the probe's open file
+
+
+@app.function(image=image, volumes={PROBE: probe_volume}, timeout=120)
+def volume_open_file_probe() -> dict:
+    """What scripts/cloud_volume.py counts on: an open file only delays a reload."""
+    global _opened
+    folder = Path(PROBE) / uuid.uuid4().hex
+    folder.mkdir(parents=True)
+    held = folder / "held.txt"
+    held.write_text("open", encoding="utf-8")
+    probe_volume.commit()
+
+    def reload() -> str | None:
+        try:
+            probe_volume.reload()
+            return None
+        except Exception as e:  # noqa: BLE001 - the type is the answer
+            return f"{type(e).__module__}.{type(e).__name__}"
+
+    with open(held, "rb") as _opened:
+        while_open = reload()
+    after_close = reload()
+    held.unlink(missing_ok=True)
+    folder.rmdir()
+    probe_volume.commit()
+    return {"while_open": while_open, "after_close": after_close}
+
+
+def report_open_file(out: dict) -> None:
+    report("Volume.reload with an open file", out["after_close"] is None,
+           f"still raises {out['after_close']} after the file was closed" if out["after_close"]
+           else f"raises {out['while_open']} while it is open; the engine tries again" if out["while_open"]
+           else "does not mind")
 
 
 @app.function(image=image, timeout=120)
@@ -198,6 +246,11 @@ def modal_checks() -> None:
                else ("writes kept" if out["kept"] else "the uncommitted file was dropped"))
     except Exception as e:  # noqa: BLE001 - the probe itself failed to run
         report(name, False, f"probe failed: {type(e).__name__}")
+
+    try:
+        report_open_file(volume_open_file_probe.remote())
+    except Exception as e:  # noqa: BLE001
+        report("Volume.reload with an open file", False, f"probe failed: {type(e).__name__}")
 
     name = "update_autoscaler from inside a function"
     try:
@@ -248,6 +301,7 @@ def main() -> None:
     print(f"Vedit smoke test against {urlsplit(base).netloc}")
     try:
         api_checks(base, token)
+        render_checks()
         modal_checks()
     finally:
         delete_probe_volume()

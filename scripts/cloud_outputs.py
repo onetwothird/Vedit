@@ -23,16 +23,17 @@ from types import SimpleNamespace
 from typing import Callable
 
 import cloud_assets
+import cloud_cleanup
 import cloud_projects as cp
 import cloud_storage as cs
 import edl_check
 import studio_stories as stories
-from common import load_json, py_cmd
+from common import load_json, py_cmd, workdir_for
 from studio_projects import PLATFORM_FOR, _atomic_write_json, _home, create_project, load_project, save_project
 
 URL_SECONDS = 24 * 3600
 CONTENT_TYPES = {".mp4": "video/mp4", ".srt": "application/x-subrip", ".jpg": "image/jpeg",
-                 ".zip": "application/zip"}
+                 ".txt": "text/plain; charset=utf-8", ".zip": "application/zip"}
 TTS_ENV = {"openai": "OPENAI_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY"}
 STORY_TOO_LONG = "Stories can be up to 3 minutes"
 OUTSIDE = "This edit uses a file that is not in your library"
@@ -68,7 +69,8 @@ def _link(storage, key: str, name: str) -> dict:
     return {"name": name, "url": storage.presign_get(key, name, URL_SECONDS)}
 
 
-def publish_step(engine, cloud, job_id: str, files: Callable[[], list[tuple[Path, str]]]) -> Callable[[], None]:
+def publish_step(engine, cloud, job_id: str, files: Callable[[], list[tuple[Path, str]]],
+                 after: Callable[[], None] = lambda: None) -> Callable[[], None]:
     """The job's last step: upload each (local file, R2 key), drop the volume copy, and record the 24 h links the
     job's result will carry. It runs on the queue's worker, before the job is marked done; raising fails the job
     (which refunds it)."""
@@ -80,6 +82,7 @@ def publish_step(engine, cloud, job_id: str, files: Callable[[], list[tuple[Path
             with engine._meta_lock:
                 engine.published[job_id] = list(done)
             path.unlink(missing_ok=True)  # R2 is the download now; the volume copy would count twice
+        after()
     return run
 
 
@@ -149,12 +152,17 @@ def start_export(engine, cloud, pid: str, body, *, in_batch: bool = False, job_i
                     out = []
                     for r in renders:
                         video = Path(r["path"])
-                        for f in (video, video.with_suffix(".srt"), video.with_suffix(".jpg")):
+                        for f in (video, *(video.with_suffix(x) for x in (".srt", ".jpg", ".chapters.txt"))):
                             if f.is_file():
                                 out.append((f, cs.export_key(user, pid, f.name)))
                     return out
 
-                steps = steps + [("publish", publish_step(engine, cloud, job_id, files), 0.0)]
+                def tidy() -> None:
+                    # two exports of one project may run side by side and share the folder: the last one removes it
+                    if not any(j.project_id == pid and j.id != job_id for j in engine.active_jobs()):
+                        cloud_cleanup.drop_render_cache(workdir_for(p.source))
+
+                steps = steps + [("publish", publish_step(engine, cloud, job_id, files, tidy), 0.0)]
                 return cp.submit_charged(engine, cloud, job_id, seconds,
                                          lambda: engine.submit(pid, "export", steps, renders=renders, job_id=job_id))
             except BaseException:
@@ -448,7 +456,7 @@ def _advance(engine, cloud, run: dict) -> None:
             run["current"] = job_id  # before the submit, so the job is never counted twice toward the cap
         try:
             p = load_project(pid)
-            cp.start_analyze(engine, cloud, p, h.analyze_steps(p, run["analyze"]), h.probe, in_batch=True,
+            cp.start_analyze(engine, cloud, p, lambda q: h.analyze_steps(q, run["analyze"]), h.probe, in_batch=True,
                              job_id=job_id)
         except Exception as e:  # noqa: BLE001 - one item that cannot start never stops the batch
             _record_item(run, pid, error=_detail(e))

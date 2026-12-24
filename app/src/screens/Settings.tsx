@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/auth";
+import LanguagePicker from "../components/LanguagePicker";
 import Avatar from "../components/Avatar";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
@@ -26,7 +27,6 @@ import { appVersion, checkForUpdate, restartApp, type FoundUpdate } from "../lib
 import { getTheme, onThemeChange, switchTheme, type Theme } from "../theme/theme";
 import poster from "./home/podcast-poster.jpg";
 
-const LANGUAGES: Language[] = ["en", "tl", "taglish"];
 const PLATFORMS: Platform[] = ["reels", "shorts", "tiktok"];
 const PROVIDERS: AiProvider[] = ["anthropic", "openai"];
 const THEMES: Theme[] = ["dark", "light"];
@@ -186,10 +186,8 @@ function GeneralSection() {
   return (
     <Section id="general" title={t("settings.general")}>
       <div className="set-grid">
-        <Seg<Language>
-          legend={t("settings.language")}
-          name="language"
-          options={LANGUAGES.map((l) => ({ value: l, label: t(`import.language.${l}`) }))}
+        <LanguagePicker
+          label={t("settings.language")}
           value={language}
           onChange={(v) => {
             setLang(v);
@@ -944,7 +942,6 @@ export default function Settings() {
         <div className="set-top">
           <h1 className="title imp-title">{t("settings.title")}</h1>
           <div className="set-banner" role="note">
-            <span className="set-banner-kicker">{t("settings.banner.kicker")}</span>
             <strong>{t("settings.banner.title")}</strong>
             <span>{tw("settings.banner.text")}</span>
           </div>

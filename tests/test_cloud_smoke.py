@@ -114,3 +114,39 @@ def test_wrong_token_fails_without_printing_it(smoke, capsys):
     out = capsys.readouterr().out
     assert "FAIL  API /doctor: HTTP 401 unauthorized" in out and "wrong-token-value" not in out
     assert "PASS  API /health" in out
+
+
+class ProbeVolume:
+    """Refuses a reload while the probe has its file open, as Modal documents; `broken` refuses it always."""
+
+    def __init__(self, smoke, broken=False):
+        self.smoke, self.broken = smoke, broken
+
+    def commit(self):
+        pass
+
+    def reload(self):
+        if self.broken or not self.smoke._opened.closed:
+            raise RuntimeError("volume busy")
+
+
+def test_open_file_probe(smoke, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(smoke, "PROBE", str(tmp_path))
+    monkeypatch.setattr(smoke, "probe_volume", ProbeVolume(smoke))
+    out = smoke.volume_open_file_probe()
+    assert out == {"while_open": "builtins.RuntimeError", "after_close": None}
+    assert list(tmp_path.iterdir()) == []
+    smoke.report_open_file(out)
+    assert smoke.results[-1][1] is True and "tries again" in capsys.readouterr().out
+    monkeypatch.setattr(smoke, "probe_volume", ProbeVolume(smoke, broken=True))
+    smoke.report_open_file(smoke.volume_open_file_probe())
+    assert smoke.results[-1][1] is False
+
+
+def test_the_render_check_is_reported(smoke, capsys):
+    smoke.render_checks(lambda: {"ok": True, "ffmpeg": "ffmpeg version 7.1", "problems": []})
+    smoke.render_checks(lambda: {"ok": False, "ffmpeg": "x", "problems": ["the captions are not drawn"]})
+    smoke.render_checks()  # nothing deployed: the stand-in has no Function
+    assert [ok for _, ok, _ in smoke.results] == [True, False, False]
+    out = capsys.readouterr().out
+    assert "PASS  export with text and captions: ffmpeg version 7.1" in out and "the captions are not drawn" in out

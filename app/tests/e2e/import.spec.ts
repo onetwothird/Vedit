@@ -99,10 +99,14 @@ test("the whole flow works with the keyboard alone", async ({ page }) => {
   await (await chooser).setFiles(video("keyboard.mp4"));
   await expect(page.getByRole("group", { name: "Video file" }).getByText("keyboard.mp4")).toBeVisible();
 
-  // arrow keys move within a radio group
+  // the language list opens, is searched and picked from without a mouse
   await tabTo("English");
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("radio", { name: "Filipino" })).toBeChecked();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("combobox", { name: "Search languages" })).toBeFocused();
+  await page.keyboard.type("espanol");
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Language spoken in the video Spanish" })).toBeFocused();
 
   await tabTo("Start");
   await page.keyboard.press("Enter");

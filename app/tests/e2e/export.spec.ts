@@ -7,7 +7,7 @@ const URL = "/#/p/mock-1/export";
 async function only(page: Page, titles: string[]) {
   const all = page.getByRole("list").filter({ has: page.getByRole("checkbox") }).first().getByRole("checkbox");
   for (const box of await all.all()) {
-    const name = (await box.evaluate((el) => el.closest("label")?.textContent ?? "")).trim();
+    const name = (await box.evaluate((el) => el.closest("label")?.querySelector(".ex-title")?.textContent ?? "")).trim();
     await box.setChecked(titles.includes(name), { force: true });
   }
 }

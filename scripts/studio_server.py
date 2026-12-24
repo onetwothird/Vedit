@@ -30,10 +30,10 @@ from typing import Literal, Optional
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from fastapi import Body, FastAPI, Request, WebSocket  # noqa: E402
+from fastapi import Body, Depends, FastAPI, Request, WebSocket  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse, Response  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt  # noqa: E402
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
@@ -44,16 +44,17 @@ from sync_transfer import check_url  # noqa: E402
 import broll  # noqa: E402
 import models  # noqa: E402
 import vedit  # noqa: E402
+import voices  # noqa: E402
 from captions import caption_events  # noqa: E402
-from categories import resolve  # noqa: E402
+from categories import CATEGORIES, resolve  # noqa: E402
 from common import child_env, ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
 from edl import Timeline, parse_aspect  # noqa: E402
 from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, restore_words, trim  # noqa: E402
 from highlights_llm import HID_RE  # noqa: E402
-from suggest import suggestion_for  # noqa: E402
 from studio_jobs import Job, JobQueue, LocalRunner  # noqa: E402
 import studio_stories as stories  # noqa: E402
-from studio_projects import (LANG_MODEL, use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
+from languages import CHOICES, model_for, whisper_code  # noqa: E402
+from studio_projects import (use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
                              create_project, list_recent, load_project, output_dir, output_name, save_project)
 
 ALLOWED_ORIGINS = ("tauri://localhost", "http://tauri.localhost", "http://localhost:5173")
@@ -102,10 +103,13 @@ class PublishBody(BaseModel):
     url: str  # https:// only: a presigned PUT URL from the cloud's POST /uploads
 
 
+Language = Literal[tuple(sorted(CHOICES))]  # type: ignore[valid-type]  # what a video can be in
+
+
 class NewProject(BaseModel):
     source: Optional[str] = None  # desktop: a path on this computer
     upload_key: Optional[str] = None  # cloud: a video the visitor uploaded to R2
-    language: Literal["en", "tl", "taglish"]
+    language: Language
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     type: Literal["clip", "vlog", "reel"] = "clip"
     category: Optional[Literal["talk", "game", "tutorial", "webinar", "event"]] = None  # None: keep or start as talk
@@ -163,7 +167,7 @@ class BuildStoryBody(BaseModel):
 class BatchBody(BaseModel):
     sources: list[str] = Field(min_length=1, max_length=50)
     type: Literal["clip", "vlog", "reel"] = "clip"
-    language: Literal["en", "tl", "taglish"]
+    language: Language
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     ai: Optional[AIOptions] = None
     max_clips: Optional[int] = Field(default=None, ge=1, le=60)
@@ -332,12 +336,17 @@ MEDIA_EXT = {".mp4": "video/mp4", ".mov": "video/quicktime", ".m4v": "video/mp4"
              ".webp": "image/webp"}
 
 
-def _media_response(path: Path) -> FileResponse:
-    """The file with its media type, answering Range requests so the player can seek."""
+def _media_response(path: Path, gate=None) -> Response:
+    """The file with its media type, answering Range requests so the player can seek. `gate` (cloud): it may not stay
+    open while the player takes it, see cloud_volume.py."""
     if not path.is_file():
         raise NotFound(path.name)
-    return FileResponse(path, media_type=MEDIA_EXT.get(path.suffix.lower(), "application/octet-stream"),
-                        headers={"Cache-Control": "no-store"})
+    kind = MEDIA_EXT.get(path.suffix.lower(), "application/octet-stream")
+    if gate is not None:
+        from cloud_media import MediaResponse
+
+        return MediaResponse(path, kind, gate, {"cache-control": "no-store"})
+    return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-store"})
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -442,9 +451,9 @@ class Engine:
             self.queue = job_queue
         elif cloud is not None and cloud.runner_factory is not None:  # cloud: jobs are also written to their files
             self.queue = JobQueue(self.on_event, max_parallel=CLOUD_PARALLEL_JOBS, runner=cloud.runner_factory(),
-                                  persist=True)
+                                  persist=True, guard=cloud.gate.using)
         elif cloud is not None:
-            self.queue = JobQueue(self.on_event, runner=LocalRunner(cloud=True), persist=True)
+            self.queue = JobQueue(self.on_event, runner=LocalRunner(cloud=True), persist=True, guard=cloud.gate.using)
         else:
             self.queue = JobQueue(self.on_event)
         self._dispatcher = threading.Thread(target=self._dispatch, name="vedit-dispatch", daemon=True)
@@ -579,7 +588,7 @@ class Engine:
                         if last[j.id] == k:  # newest snapshot of this job: post-process + persist, then send
                             owner = self._owner(j.id) if self.scoped else None
                             if owner is not None:  # the dispatcher thread works as the job's owner
-                                with use_home(owner):
+                                with use_home(owner), self._files():
                                     self._handle(j)
                             else:
                                 self._handle(j)
@@ -594,6 +603,10 @@ class Engine:
                     self._events.task_done()
             if any(j is None for j in batch):
                 return
+
+    def _files(self):
+        """Cloud: around file work that is not a request's (see cloud_volume.py)."""
+        return self.cloud.gate.using() if self.cloud is not None else contextlib.nullcontext()
 
     def _take_published(self, job_id: str) -> list[dict]:
         with self._meta_lock:
@@ -615,10 +628,8 @@ class Engine:
                         if self.cloud is not None:  # new clips and highlights: the desktop must see a newer bundle
                             sync_bundle.bump_rev(p)
                     elif raw.kind == "export":
-                        result = self._finish_export(raw)
-                        if self.cloud is not None:  # the downloads are the files the job published to R2
-                            result["files"] = self._take_published(raw.id)
-                        self._set_overlay(raw.id, result=result)
+                        self._set_overlay(raw.id, result=self._finish_export(
+                            raw, self._take_published(raw.id) if self.cloud is not None else None))
                     elif raw.kind == "story":
                         self._set_overlay(raw.id, result={"files": self._take_published(raw.id)}
                                           if self.cloud is not None else self._finish_story(raw))
@@ -700,7 +711,7 @@ class Engine:
             return self._finish_whole(p)
         wd = workdir_for(p.source)
         data = load_json(wd / "highlights.json")
-        language = LANG_MODEL[p.language][0]
+        language = _spoken(p, wd)
         preserved = [c for c in p.clips if _valid_hid(c.highlight.get("id")) and (wd / c.edl_file).is_file()]
         used = {c.highlight["id"] for c in preserved}
         added = []
@@ -732,7 +743,7 @@ class Engine:
         p.clips = preserved + added
         self._set_media(p, wd)
         return {"clips": len(p.clips), "new": len(added), "reason": data.get("reason"),
-                "suggestion": suggestion_for(wd, p.category)}
+                "suggestion": _suggested(data)}
 
     def _brand_file(self) -> Path | None:
         """The brand kit edits are built with. Cloud: its asset references resolved to this user's files now."""
@@ -763,7 +774,7 @@ class Engine:
             self._set_media(p, wd)
             return {"clips": 1, "new": 0, "reason": None}
         h = whole_highlight(wd, p.source)
-        language = LANG_MODEL[p.language][0]
+        language = _spoken(p, wd)
         try:
             preset = resolve(p.category)["preset"] or PRESET_FOR.get(p.type, p.platform)
             edl = clip_edl(wd, h, preset, language, self._brand_file())
@@ -777,10 +788,14 @@ class Engine:
         self._set_media(p, wd)
         return {"clips": 1, "new": 1, "reason": None}
 
-    def _finish_export(self, job: Job) -> dict:
-        """Finished files (+ .srt) and, on failure, which render failed. Always removes the temp edits."""
+    def _finish_export(self, job: Job, published: list[dict] | None = None) -> dict:
+        """Finished files (+ .srt) and, on failure, which render failed. Always removes the temp edits. Cloud: `published`
+        is what the job put in R2; those are the files, and nothing it rendered stays on the Volume."""
+        there = {f["name"] for f in published or ()}
         with self._meta_lock:
             plan = self._exports.pop(job.id, [])
+            # cloud: the same clip may be exporting twice at once, to the same names; those are the other job's files now
+            others = {e["path"] for es in self._exports.values() for e in es} if published is not None else set()
         by_stage = {}
         for i, e in enumerate(plan):
             by_stage[e["stage"]] = i
@@ -800,13 +815,14 @@ class Engine:
                 if out.with_suffix(extra).is_file():
                     files.append(str(out.with_suffix(extra)))
             thumb_ran = job.state == "done" or (job.state == "failed" and e is finished[-1] and job.stage.startswith("thumb "))
-            if e.get("thumb") and thumb_ran and not out.with_suffix(".jpg").is_file():
+            thumb = out.with_suffix(".jpg")
+            if e.get("thumb") and thumb_ran and thumb.name not in there and not thumb.is_file():
                 warnings.append({"hid": e["hid"], "aspect": e["aspect"], "kind": "thumbnail"})
         if job.state in ("failed", "cancelled") and plan and not (job.stage.startswith("thumb ") or job.stage == "publish"):
             # the render that was cut short left a video that will not play and its subtitles: remove what this job wrote
             # (an older export of the same name, from before the job, stays)
             e = plan[at]
-            for extra in (".mp4", ".srt"):
+            for extra in (".mp4", ".srt") if e["path"] not in others else ():
                 f = Path(e["path"]).with_suffix(extra)
                 try:
                     if f.is_file() and f.stat().st_mtime >= e.get("t0", float("inf")) - 0.01:
@@ -815,7 +831,11 @@ class Engine:
                     pass
         for e in plan:
             Path(e["tmp"]).unlink(missing_ok=True)
-        result = {"renders": _public_renders(plan), "files": files}
+            if published is not None and e["path"] not in others:
+                # a failed or cancelled job publishes nothing: its finished clips would only fill the account
+                for extra in (".mp4", ".srt", ".jpg", ".chapters.txt"):
+                    Path(e["path"]).with_suffix(extra).unlink(missing_ok=True)
+        result = {"renders": _public_renders(plan), "files": files if published is None else published}
         if warnings:
             result["warnings"] = warnings
         if failed is not None:
@@ -957,11 +977,30 @@ def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=No
     return steps, renders
 
 
+def _suggested(highlights: dict) -> str | None:
+    """The category the highlights step would offer instead (None: the chosen one fits, or it did not measure)."""
+    name = highlights.get("suggestion")
+    return name if isinstance(name, str) and name in CATEGORIES else None
+
+
+def _check_category(p: Project, category: str) -> None:
+    if category != "talk" and resolve(category)["type"] != p.type:
+        raise ValueError(f"a {category} project is a {resolve(category)['type']} project, not {p.type}")
+
+
+def _spoken(p: Project, wd: Path) -> str | None:
+    """The language the captions are in: the one chosen, or what Whisper heard when it was left to decide."""
+    code = whisper_code(p.language)
+    if code is None and (wd / "transcript.main.json").is_file():
+        code = load_json(wd / "transcript.main.json").get("language")
+    return code
+
+
 def analyze_steps(p: Project, body: Optional[AnalyzeBody]) -> list:
     """The steps of analysing a project (the desktop route adds the model download step when it is needed)."""
-    lang, model = LANG_MODEL[p.language]
+    model = model_for(p.language)
     src = str(Path(p.source))
-    hl_args: list[str] = []
+    hl_args = ["--category", p.category] if p.category in CATEGORIES else []
     mode = resolve(p.category)["mode"]
     if mode != "speech":  # game and event find moments by loudness and motion, not by speech
         hl_args += ["--mode", mode]
@@ -972,7 +1011,7 @@ def analyze_steps(p: Project, body: Optional[AnalyzeBody]) -> list:
         hl_args += ["--ai", body.ai.provider] + (["--ai-model", body.ai.model] if body.ai.model else [])
         step_env["highlights"] = {"VEDIT_AI_KEY": body.ai.api_key}  # only the step that calls the AI sees it
     argv = {"proxy": py_cmd("proxy.py", src),
-            "analyze": py_cmd("analyze.py", src, "--model", model, "--language", lang),
+            "analyze": py_cmd("analyze.py", src, "--model", model, "--language", p.language),
             "highlights": py_cmd("highlights.py", src, *hl_args),
             "framing": py_cmd("highlights.py", src, "--framing")}
     stages = ANALYZE_STEPS if p.type == "clip" else WHOLE_STEPS
@@ -1231,8 +1270,14 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         yield
         await asyncio.to_thread(engine.close)
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    if cloud is not None:
+        import cloud_volume
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan,
+                  dependencies=[Depends(cloud_volume.enter_request)] if cloud is not None else None)
     app.state.engine = engine
+
+    def media_response(path: Path) -> Response:
+        return _media_response(path, cloud.gate if cloud is not None else None)
 
     def origin_ok(origin: str | None) -> bool:
         return origin is None or origin in allowed_origins
@@ -1255,7 +1300,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
                 home = await asyncio.to_thread(user_home, given)
             except PermissionError:
                 return _error(401, "unauthorized", "missing or wrong token")
-            with use_home(home):  # call_next's endpoint task copies this context
+            with use_home(home), cloud.gate.request():  # call_next's endpoint task copies this context
                 return await call_next(request)
         if not token_ok(given):
             return _error(401, "unauthorized", "missing or wrong token")
@@ -1302,11 +1347,11 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             import cloud_projects as cp
 
             try:
-                app.state.last_sweep = cloud_cleanup.sweep(cloud.data_root, cloud.storage,
-                                                           datetime.now(timezone.utc), lock=cp.lock_for_user)
+                app.state.last_sweep = cloud_cleanup.sweep(cloud.data_root, cloud.storage, datetime.now(timezone.utc),
+                                                           lock=cp.lock_for_user, files=cloud.gate.using)
                 print(f"vedit retention sweep: {app.state.last_sweep}", file=sys.stderr)
-                if cloud.commit is not None:
-                    cloud.commit()  # this process is the Volume's only writer: publish what the sweep changed
+                # this process is the Volume's only writer: publish what the sweep changed
+                cloud_volume.settle(cloud.commit, "commit", cloud.gate)
             except Exception as e:  # noqa: BLE001
                 print(f"vedit: retention sweep failed: {type(e).__name__}: {e}", file=sys.stderr)
             finally:
@@ -1439,15 +1484,17 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     @app.post("/projects/{pid}/analyze")
     def analyze(pid: str, body: Optional[AnalyzeBody] = None):
         p = _video_project(pid)
-        if body is not None and body.category is not None and body.category != p.category:
-            if body.category != "talk" and resolve(body.category)["type"] != p.type:
-                raise ValueError(f"a {body.category} project is a {resolve(body.category)['type']} project, not {p.type}")
-            p.category = body.category
-            save_project(p)
-        model = LANG_MODEL[p.language][1]
-        steps = analyze_steps(p, body)
+        category = body.category if body is not None else None
+        if category is not None:
+            _check_category(p, category)
         if cloud is not None:  # models live on the Volume and the step runs on a GPU: no model step, no CPU stand-in
-            return _job_dict(cloud_projects.start_analyze(engine, cloud, p, steps, lambda f: cached_probe(f)))
+            return _job_dict(cloud_projects.start_analyze(engine, cloud, p, lambda q: analyze_steps(q, body),
+                                                          lambda f: cached_probe(f), category=category))
+        if category is not None and category != p.category:
+            p.category = category
+            save_project(p)
+        model = model_for(p.language)
+        steps = analyze_steps(p, body)
         # the model this computer will run: without a GPU, the faster stand-in (see accel.speech_plan)
         need = model if accel.gpu_ready() else accel.CPU_SWAP.get(model, model)
         if not models.status()[need]["installed"]:  # fetch the speech model first, as 30% of the job
@@ -1474,11 +1521,11 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     def media(pid: str):
         """What the player plays: the proxy analysis made, else the source video."""
         p = _video_project(pid)
-        return _media_response(Path(p.settings.get("proxy") or p.source))
+        return media_response(Path(p.settings.get("proxy") or p.source))
 
     @app.get("/projects/{pid}/filmstrip.jpg")
     def filmstrip_image(pid: str):
-        return _media_response(workdir_for(_video_project(pid).source) / "filmstrip.jpg")
+        return media_response(workdir_for(_video_project(pid).source) / "filmstrip.jpg")
 
     @app.get("/file")
     def broll_file(path: str):
@@ -1486,13 +1533,13 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         own assets (`asset:<id>`); a plain path is never read, another user's id is not found."""
         if cloud is not None:
             try:
-                return _media_response(cloud_assets.resolve(path))
+                return media_response(cloud_assets.resolve(path))
             except ValueError:
                 raise NotFound("file") from None
         used = _used_broll(Path(path), list_recent(50))
         if used is None:
             raise NotFound("file")
-        return _media_response(used)
+        return media_response(used)
 
     @app.get("/projects/{pid}/clips/{hid}")
     def get_clip(pid: str, hid: str):
@@ -1591,7 +1638,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
 
     @app.get("/stories/voices")
     def story_voices():
-        return [{"id": k, "name": v} for k, v in stories.VOICES.items()]
+        return [{"id": v, "name": voices.label(v), "language": voices.language_of(v)} for v in voices.VOICES]
 
     @app.post("/stories")
     def new_story(body: dict = Body(default={})):
@@ -1619,8 +1666,8 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         if path not in stories.story_media(doc):
             raise NotFound("file")
         if cloud is not None:  # an asset reference of this user; a plain path is never read
-            return _media_response(cloud_assets.resolve(path))
-        return _media_response(Path(path))
+            return media_response(cloud_assets.resolve(path))
+        return media_response(Path(path))
 
     if cloud is not None:
         @app.get("/stories/{sid}/exports")

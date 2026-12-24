@@ -79,8 +79,8 @@ def main():
     ap.add_argument("--min-silence", type=float, default=0.35)
     a = ap.parse_args()
     from transcribe import default_model, normalize_language
+    a.model = a.model or default_model(a.language)  # before "auto" becomes None: a language to be found needs the big model
     a.language = normalize_language(a.language)
-    a.model = a.model or default_model(a.language)
     need("ffmpeg")
 
     names = a.names or []

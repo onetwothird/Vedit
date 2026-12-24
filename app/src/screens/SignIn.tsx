@@ -7,6 +7,7 @@ import { t } from "../i18n/t";
 import { ClipArt, bars } from "./home/HomeArt";
 import "./home/home.css";
 import TourCoach from "../components/TourCoach";
+import { ForgotPassword, NewPassword } from "./ResetPassword";
 import "./signin.css";
 import "./legal.css";
 
@@ -34,18 +35,25 @@ export default function SignIn() {
   const navigate = useNavigate();
   const from = (useLocation().state as { from?: string } | null)?.from;
   const web = isWeb();
-  const { account, busy, error, run, clearError } = useAuth();
+  const { account, busy, error, run, clearError, canRecover, recovering } = useAuth();
   const [mode, setMode] = useState<Mode>("signin");
+  const [forgot, setForgot] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   useEffect(() => {
-    if (account) navigate(from && from.startsWith("/") ? from : "/", { replace: true });
-  }, [account, navigate, from]);
+    if (account && !recovering) navigate(from && from.startsWith("/") ? from : "/", { replace: true });
+  }, [account, recovering, navigate, from]);
 
   function switchMode(m: Mode) {
     setMode(m);
+    clearError();
+  }
+
+  function showForgot(on: boolean, typed = email) {
+    setEmail(typed);
+    setForgot(on);
     clearError();
   }
 
@@ -79,7 +87,6 @@ export default function SignIn() {
     <div className="signin">
       <TourCoach screen="signin" />
       <aside className="signin-show" aria-hidden="true">
-        <span className="signin-marks"><i /><i /><i /><i /></span>
         <div className="signin-brand">
           <Logo size={26} />
           <span className="signin-word">{t("app.name")}</span>
@@ -99,6 +106,9 @@ export default function SignIn() {
           <WaveStrip />
         </div>
         <div className="signin-card">
+          {recovering ? <NewPassword email={recovering.email} />
+            : forgot ? <ForgotPassword email={email} onBack={(typed) => showForgot(false, typed)} /> : (
+          <>
           <h1 className="signin-title">{t(mode === "signin" ? "signin.title" : "signup.title")}</h1>
 
           <div ref={tabs} className="seg signin-modes" role="tablist" aria-label={t("signin.modes")}>
@@ -168,6 +178,9 @@ export default function SignIn() {
                 />
                 {mode === "signup" && <small>{t("signup.password.hint", { n: MIN_PASSWORD })}</small>}
               </label>
+              {mode === "signin" && canRecover && (
+                <button type="button" className="signin-alt signin-forgot" onClick={() => showForgot(true)}>{t("signin.forgot")}</button>
+              )}
               {error === "check_email" ? (
                 <p className="notice" role="status">{t("auth.error.check_email")}</p>
               ) : error ? (
@@ -178,6 +191,8 @@ export default function SignIn() {
               </button>
             </form>
           </div>
+          </>
+          )}
         </div>
         {web ? (
           <p className="legal-links">

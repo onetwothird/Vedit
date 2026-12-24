@@ -2,25 +2,16 @@
    The mode switch is the app's segmented control, full width. One surface, no cards. */
 .signin { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(440px, 1fr); height: 100vh; overflow-y: auto; background: var(--panel); }
 
-/* The product side is a monitor, like Import's viewer: black in both themes, crop marks in the corners. */
+/* The product side shows an edit at work, on the page grey in light and near-black in dark. */
 .signin-show {
   position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
-  padding: 40px 56px 48px; background: #000; color: #f2f2f0; overflow: hidden; isolation: isolate;
-  background-image: radial-gradient(ellipse 70% 55% at 50% 48%, #ffffff0d, transparent 72%);
-  /* the monitor is dark in both themes: its art reads the dark theme's inks, never the light page's */
-  --accent: #f4f4f5; --accent-ink: #0c0c0f; --ink: #f4f4f5; --body: #a0a0a8; --muted: #8a8a92; --line: #2a2a30; --line-2: #3a3a42;
+  padding: 40px 56px 48px; background: var(--page); color: var(--ink); overflow: hidden;
 }
-.signin-marks i { position: absolute; z-index: 1; width: 26px; height: 26px; border: 0 solid #ffffff4d; }
-.signin-marks i:nth-child(1) { top: 20px; left: 20px; border-top-width: 2px; border-left-width: 2px; }
-.signin-marks i:nth-child(2) { top: 20px; right: 20px; border-top-width: 2px; border-right-width: 2px; }
-.signin-marks i:nth-child(3) { bottom: 20px; left: 20px; border-bottom-width: 2px; border-left-width: 2px; }
-.signin-marks i:nth-child(4) { bottom: 20px; right: 20px; border-bottom-width: 2px; border-right-width: 2px; }
-.signin-show .signin-word { color: #f2f2f0; }
 .signin-brand { display: flex; align-items: center; gap: 9px; line-height: 1; }
-.signin-word { font: 400 22px/1 var(--pixel); font-synthesis: none; letter-spacing: .01em; color: var(--ink); }
+.signin-word { font: 720 21px/1 var(--display); letter-spacing: -.03em; color: var(--ink); }
 .signin-art { display: grid; place-items: center; }
 .signin-art .hero-art { justify-self: center; max-width: 720px; }
-.signin-line { max-width: 22ch; font: 400 34px/1.15 var(--pixel); font-synthesis: none; letter-spacing: 0; color: #f2f2f0; }
+.signin-line { max-width: 22ch; font: 720 40px/1.05 var(--display); letter-spacing: -.035em; color: var(--ink); }
 
 .signin-main { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; min-width: 0; }
 
@@ -33,7 +24,7 @@
 /* Room for two lines, text set on the bottom one: switching modes grows the title upward and the switch stays put. */
 .signin-title {
   display: flex; align-items: flex-end; min-height: 2.2em;
-  font: 400 40px/1.1 var(--pixel); font-synthesis: none; letter-spacing: 0; color: var(--ink);
+  font: 720 40px/1.1 var(--display); letter-spacing: -.035em; color: var(--ink);
 }
 
 .signin-modes { display: flex; margin: 24px 0; }
@@ -75,9 +66,11 @@
 .signin-submit { justify-content: center; height: 44px; margin-top: 4px; font-size: 14px; }
 
 /* The way past sign in sits just outside the frame: not part of the form. */
-.signin-skip { margin-top: 16px; padding: 0; font: 500 13px/20px var(--sans); color: var(--body); }
-.signin-skip:hover { color: var(--ink); }
-.signin-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.signin-skip, .signin-alt { margin-top: 16px; padding: 0; font: 500 13px/20px var(--sans); color: var(--body); }
+.signin-skip:hover, .signin-alt:hover { color: var(--ink); }
+.signin-skip:focus-visible, .signin-alt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.signin-forgot { align-self: flex-start; margin-top: -8px; }
+.signin-text { margin: 12px 0 20px; font-size: 13px; line-height: 20px; color: var(--body); overflow-wrap: anywhere; }
 
 .signin-form .notice {
   padding: 10px 12px; border-radius: var(--r-control); background: var(--chip);

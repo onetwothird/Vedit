@@ -26,9 +26,20 @@ GPU = "L4"  # the Task 15 cost/speed check may switch this to "T4"
 
 app = modal.App("vedit-engine")
 
+# Debian trixie, whose signed packages hold ffmpeg 7.1. debian_slim is still bookworm (ffmpeg 5.1) on older Modal image
+# builders, and that one cannot draw text layers. To update: the digest of this tag on hub.docker.com/_/python.
+BASE = "python:3.11-slim-trixie@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf"
+# what render.py asks of ffmpeg: when a part is missing the image does not build, and the deploy stops with the old one up
+FFMPEG_CHECK = ("ffmpeg -hide_banner -h filter=drawtext | grep text_align > /dev/null"
+                " && ffmpeg -hide_banner -filters | grep ' ass ' > /dev/null"
+                " && ffmpeg -hide_banner -filters | grep ' xfade ' > /dev/null"
+                " && ffmpeg -hide_banner -encoders | grep libx264 > /dev/null")
+
 image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg", "fonts-dejavu")
+    modal.Image.from_registry(BASE)
+    # Noto draws captions in every alphabet, Symbola the emoji (one colour: libass cannot draw colour fonts)
+    .apt_install("ffmpeg", "fonts-dejavu", "fonts-noto-core", "fonts-noto-cjk", "fonts-symbola")
+    .run_commands(FFMPEG_CHECK)
     .env({"VEDIT_CLOUD": "1", "VEDIT_DATA_ROOT": DATA, "VEDIT_MODELS": f"{DATA}/models",
           "PYTHONPATH": f"{REPO}/scripts", "PYTHONIOENCODING": "utf-8"})
     # the package is installed from the repo itself (pip install -e .[cloud]); fastapi/uvicorn come with [studio]
@@ -36,7 +47,9 @@ image = (
     .add_local_file(ROOT / "README.md", f"{REPO}/README.md", copy=True)
     .add_local_dir(ROOT / "scripts", f"{REPO}/scripts", copy=True, ignore=["**/__pycache__/**"])
     .run_commands(f"pip install -e '{REPO}[studio,cloud]'")
-    .pip_install("faster-whisper", "ctranslate2", "nvidia-cublas-cu12", "nvidia-cudnn-cu12")
+    .pip_install("faster-whisper", "ctranslate2", "nvidia-cublas-cu12", "nvidia-cudnn-cu12",
+                 "edge-tts>=7.0",  # story voices
+                 "opencv-python-headless<5")  # finds the faces for vertical framing (headless: no screen libraries)
     .add_local_dir(ROOT / "fonts", f"{REPO}/fonts")
 )
 
@@ -77,6 +90,15 @@ def step_gpu(job_id: str, stage: str, argv: list[str], env: dict[str, str], home
 @app.function(image=image, cpu=4, timeout=3600, volumes={DATA: volume})
 def step_cpu(job_id: str, stage: str, argv: list[str], env: dict[str, str], home: str | None) -> dict:
     return _step(job_id, stage, argv, env, home)
+
+
+@app.function(image=image, cpu=2, timeout=300)
+def render_check() -> dict:
+    """For cloud/smoke.py: a tiny export with a text layer, captions and a crossfade, in the image visitors' steps use."""
+    sys.path.insert(0, f"{REPO}/scripts")
+    import render_check as checks
+
+    return checks.check()
 
 
 @app.function(image=image, timeout=3600, volumes={DATA: volume})
@@ -120,7 +142,7 @@ def _cloud_config():
     cfg.commit = volume.commit  # the sweep (run in this process) publishes its changes
     cfg.runner_factory = lambda: cloud_runner.ModalRunner(
         step_gpu, step_cpu, lambda job_id: cloud_runner.ModalLines(lines_queue, job_id), secret_dict,
-        reload=volume.reload, commit=volume.commit, from_id=modal.FunctionCall.from_id)
+        reload=volume.reload, commit=volume.commit, from_id=modal.FunctionCall.from_id, gate=cfg.gate)
     return cfg
 
 

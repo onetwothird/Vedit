@@ -1,3 +1,4 @@
+import { joinWords } from "../lib/words";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import ClipList from "../components/ClipList";
@@ -338,7 +339,7 @@ function ClipDetails({ clip, words, onToggleKept, onEdit }: {
   onEdit(): void;
 }) {
   const h = clip.highlight;
-  const said = words?.slice(h.w0, h.w1 + 1).filter((w) => !w.filler).map((w) => w.text).join(" ");
+  const said = words && joinWords(words.slice(h.w0, h.w1 + 1).filter((w) => !w.filler).map((w) => w.text));
   const why = whyPicked(h.features);
   return (
     <section className="pick-info" aria-labelledby="pick-info-title">

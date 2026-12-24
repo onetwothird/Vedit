@@ -1,6 +1,7 @@
 """Cloud exports, stories, batches, zips and the brand kit: published to R2, charged, scoped to the caller."""
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,7 @@ class Runner:
         self.code = 0
         self.fail_stage = None
         self.block = False
+        self.no_thumb = False
         self.calls, self.homes = [], []
         self.gates: dict[str, threading.Event] = {}
 
@@ -50,6 +52,10 @@ class Runner:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"mp4:" + out.name.encode())
             out.with_suffix(".srt").write_text("1\n", encoding="utf-8")
+            if load_json(argv[2]).get("chapters"):
+                out.with_suffix(".chapters.txt").write_text("0:00 Intro\n", encoding="utf-8")
+        elif script == "thumb_frame.py" and not self.no_thumb:
+            Path(argv[3]).write_bytes(b"jpg")
         elif script == "story.py" and argv[2] == "build":
             out = Path(load_json(argv[3])["output"]["path"])
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -159,6 +165,148 @@ def export(client, pid, headers=A, **kw):
 
 
 # ---- exports ---------------------------------------------------------------------------------------------------
+
+# the contract with the website's Export screen: one job with several clips, or one job per clip, two at a time
+
+def three_clips(client, storage, cfg):
+    pid = make_project(client, storage).json()["id"]
+    for n, (hid, seconds) in enumerate((("h01", 30), ("h02", 20), ("h03", 10)), 1):
+        add_clip(cfg, pid, hid, seconds, f"Clip {n}")
+    return pid
+
+
+def exports_folder(cfg, pid):
+    with use_home(home_of(cfg)):
+        return Path(load_project(pid).source).parent / "exports"
+
+
+def test_one_job_with_several_clips(client, storage, usage, cfg, runner):
+    pid = three_clips(client, storage, cfg)
+    runner.block = True
+    with client.websocket_connect(f"/events?token={make_token(UID_A)}") as ws:
+        job = export(client, pid, clips=["h01", "h02", "h03"], thumbnail=True).json()
+        assert used(usage) == 30 + 20 + 10  # the sum, charged at once
+        other = make_project(client, storage).json()["id"]
+        assert client.post(f"/projects/{other}/analyze", headers=A, json={}).status_code == 200  # it is one job of the two
+        assert export(client, pid, clips=["h01"]).status_code == 409
+        runner.release_all()
+        seen = []
+        while True:
+            msg = ws.receive_json()
+            if msg["type"] == "job" and msg["job"]["id"] == job["id"]:
+                seen.append(msg["job"])
+                if msg["job"]["state"] == "done":
+                    break
+    stages = list(dict.fromkeys(j["stage"] for j in seen if j["stage"]))
+    assert set(stages) <= {"render 1/3", "thumb 1/3", "render 2/3", "thumb 2/3", "render 3/3", "thumb 3/3", "publish"}
+    assert stages[-1] == "publish" and [j["pct"] for j in seen] == sorted(j["pct"] for j in seen)
+    result = seen[-1]["result"]
+    assert [(r["stage"], r["hid"], r["aspect"], Path(r["path"]).name) for r in result["renders"]] == [
+        ("render 1/3", "h01", "9:16", "01 Clip 1.mp4"), ("render 2/3", "h02", "9:16", "02 Clip 2.mp4"),
+        ("render 3/3", "h03", "9:16", "03 Clip 3.mp4")]
+    assert [f["name"] for f in result["files"]] == [
+        f"0{n} Clip {n}{end}" for n in (1, 2, 3) for end in (".mp4", ".srt", ".jpg")]
+    assert all(DAY in f["url"] for f in result["files"])
+    assert "warnings" not in result and "failed" not in result  # every thumbnail is there, published and removed here
+
+
+def test_a_missing_thumbnail_is_told_in_the_cloud_too(client, storage, cfg, runner):
+    pid = three_clips(client, storage, cfg)
+    runner.no_thumb = True
+    job = wait_state(client, export(client, pid, clips=["h02"], thumbnail=True).json()["id"])
+    assert job["result"]["warnings"] == [{"hid": "h02", "aspect": "9:16", "kind": "thumbnail"}]
+
+
+def test_one_bad_clip_fails_its_whole_job_and_costs_nothing(client, storage, usage, cfg, runner):
+    pid = three_clips(client, storage, cfg)
+    runner.fail_stage = "render 2/3"
+    job = wait_state(client, export(client, pid, clips=["h01", "h02", "h03"]).json()["id"])
+    assert job["state"] == "failed" and job["result"]["failed"] == {"hid": "h02", "aspect": "9:16"}
+    assert job["result"]["files"] == [] and [r["hid"] for r in job["result"]["renders"]] == ["h01", "h02", "h03"]
+    assert used(usage) == 0
+    assert not any(k.startswith("exports/") for k in storage.objects)
+    assert list(exports_folder(cfg, pid).glob("*")) == []  # the finished first clip is not left behind, uncounted for
+    # an edit the website may not render is refused before anything starts, whichever clip it is
+    add_clip(cfg, pid, "h04", 10, "Bad", extra={"color": {"brightness": "x"}})
+    r = export(client, pid, clips=["h01", "h04"])
+    assert r.status_code == 400 and used(usage) == 0
+
+
+def test_a_failed_export_leaves_the_files_of_a_running_one_alone(client, storage, cfg, runner):
+    """The same clip sent twice (two tabs): both jobs write the same names into the project's exports folder."""
+    pid = three_clips(client, storage, cfg)
+    runner.block = True
+    good = export(client, pid, clips=["h01"]).json()
+    bad = export(client, pid, clips=["h01", "h02"]).json()
+    rendered = exports_folder(cfg, pid) / "01 Clip 1.mp4"
+    for _ in range(500):  # the good one is held in its render: this is what it has written so far
+        if len(runner.gates) == 2:
+            break
+        time.sleep(0.01)
+    rendered.parent.mkdir(exist_ok=True)
+    rendered.write_bytes(b"half")
+    assert client.post(f"/jobs/{bad['id']}/cancel", headers=A).status_code == 200
+    assert wait_state(client, bad["id"])["state"] == "cancelled"
+    assert rendered.is_file()
+    runner.release_all()
+    assert wait_state(client, good["id"])["state"] == "done"
+
+
+def test_one_job_per_clip_two_at_a_time(client, storage, usage, cfg, runner):
+    pid = three_clips(client, storage, cfg)
+    runner.block = True
+
+    def send(hid, number):
+        return export(client, pid, clips=[hid], first_number=number)
+
+    one, two = send("h01", 1).json(), send("h02", 2).json()
+    assert used(usage) == 30 + 20
+    r = send("h03", 3)
+    assert r.status_code == 409 and "jobs running" in r.json()["detail"] and used(usage) == 50
+    runner.gates.setdefault(one["id"], threading.Event()).set()
+    first = wait_state(client, one["id"])
+    three = send("h03", 3)  # the moment the page hears of the first one's end there is room
+    assert three.status_code == 200 and used(usage) == 60
+    runner.release_all()
+    runner.block = False
+    done = [first, wait_state(client, two["id"]), wait_state(client, three.json()["id"])]
+    assert [j["state"] for j in done] == ["done"] * 3
+    names = [[f["name"] for f in j["result"]["files"]] for j in done]
+    assert names == [[f"0{n} Clip {n}.mp4", f"0{n} Clip {n}.srt"] for n in (1, 2, 3)]
+    assert len(client.get(f"/projects/{pid}/exports", headers=A).json()) == 6
+
+
+def test_chapters_are_published_as_text(client, storage, cfg):
+    pid = make_project(client, storage).json()["id"]
+    add_clip(cfg, pid, "h01", 30, "Best bit", extra={"chapters": [{"at": 0, "title": "Intro"}]})
+    job = wait_state(client, export(client, pid, clips=["h01"]).json()["id"])
+    assert "01 Best bit.chapters.txt" in [f["name"] for f in job["result"]["files"]]
+    key = cs.export_key(UID_A, pid, "01 Best bit.chapters.txt")
+    assert storage.objects[key].strip() == b"0:00 Intro"
+    assert storage.content_types[key] == "text/plain; charset=utf-8"
+
+
+def test_the_pieces_of_an_export_go_once_the_project_has_no_other_one_running(client, storage, usage, cfg, runner):
+    """.render_cache holds every clip again; two exports of one project may run side by side and share it."""
+    pid = project_with_clips(client, storage, cfg)
+    with use_home(home_of(cfg)):
+        cache = workdir_for(load_project(pid).source) / ".render_cache"
+    cache.mkdir()
+    (cache / "seg0.mp4").write_bytes(b"x")
+    runner.block = True
+
+    def release(job_id):
+        runner.gates.setdefault(job_id, threading.Event()).set()
+
+    one = export(client, pid, clips=["h01"]).json()["id"]
+    two = export(client, pid, clips=["h02"]).json()["id"]
+    release(one)
+    assert wait_state(client, one)["state"] == "done"
+    assert cache.exists()  # the other export is still using it
+    release(two)
+    assert wait_state(client, two)["state"] == "done"
+    assert not cache.exists()
+
 
 def test_export_publishes_24h_links_and_charges_output_duration(client, storage, usage, cfg, runner):
     pid = project_with_clips(client, storage, cfg)

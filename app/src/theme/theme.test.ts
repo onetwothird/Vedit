@@ -8,7 +8,12 @@ describe("theme", () => {
     document.head.innerHTML = '<meta name="color-scheme" content="dark">';
   });
 
-  it("defaults to dark", () => {
+  it("is light on a first visit", () => {
+    expect(getTheme()).toBe("light");
+  });
+
+  it("stays dark for someone who chose dark", () => {
+    localStorage.setItem("vedit.theme", "dark");
     expect(getTheme()).toBe("dark");
   });
 

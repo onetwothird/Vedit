@@ -58,4 +58,4 @@ def test_proxy_codec_keeps_a_keyframe_every_second_on_both_encoders():
 def test_turbo_is_a_managed_model():
     import models
 
-    assert models.MODELS["large-v3-turbo"]["for"] == ["tl", "taglish"]
+    assert models.MODELS["large-v3-turbo"]["for"] == models.MODELS["large-v3"]["for"]

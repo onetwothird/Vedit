@@ -1,7 +1,6 @@
 /* Photos + script and Batch share Import's layout (import.css): a black monitor on the left, a narrow column of
    settings and one button on the right. Here: the story's live preview and scene list, the batch's bin and queue. */
 
-.st .legend, .st legend { font: 500 12px var(--sans); color: var(--body); }
 .st select {
   height: 34px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg);
   color: var(--ink); font: 13px var(--sans);
@@ -60,7 +59,7 @@
 /* ---- the scenes, in order ---- */
 .st-scenes { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
 .st-scenes-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.st-scenes h2 { font: 600 15px var(--sans); color: var(--ink); }
+.st-scenes h2 { font: 720 22px/1.2 var(--display); letter-spacing: -.03em; color: var(--ink); }
 .sc-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; counter-reset: none; }
 .sc {
   position: relative; display: grid; grid-template-columns: 26px 88px minmax(0, 1fr); gap: 12px; align-items: start;
@@ -69,7 +68,7 @@
 }
 .sc:hover { border-color: color-mix(in srgb, var(--ink) 28%, transparent); }
 .sc.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); cursor: default; }
-.sc-num { padding-top: 4px; font: 400 15px/1 var(--pixel); font-synthesis: none; color: var(--muted); }
+.sc-num { padding-top: 4px; font: 600 14px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--muted); }
 .sc.active .sc-num { color: var(--ink); }
 .sc-thumb {
   width: 88px; aspect-ratio: 1; border-radius: var(--r-media); overflow: hidden; background: var(--stage);
@@ -98,7 +97,6 @@
 .sc-opts select { height: 30px; }
 .sc-motion { display: flex; align-items: center; gap: 8px; }
 .sc-own { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.sc-own input { accent-color: var(--accent); }
 
 .st-add {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%; padding: 14px 16px; cursor: pointer;
@@ -161,14 +159,14 @@
 .bin-thumb svg { width: 28px; height: 28px; }
 .bin-num {
   position: absolute; top: 6px; left: 6px; z-index: 1; padding: 2px 6px; border-radius: 4px; background: #000000b3;
-  font: 400 12px/1.2 var(--pixel); font-synthesis: none; color: var(--accent);
+  font: 600 11.5px/1.2 var(--sans); font-variant-numeric: tabular-nums; color: #f6f6f7;
 }
 .bin-remove {
   position: absolute; top: 6px; right: 6px; z-index: 1; width: 26px; height: 26px; display: grid; place-items: center;
   border: 0; border-radius: 50%; background: #000000b3; color: #f2f2f0; cursor: pointer;
 }
 .bin-remove svg { width: 14px; height: 14px; }
-.bin-remove:hover { background: #dc2626; }
+.bin-remove:hover { background: #d63a2b; }
 .bin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #f2f2f0; }
 .bin-add {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 16 / 9;
@@ -182,15 +180,15 @@
 /* the batch's settings column */
 .st-auto { display: flex; flex-direction: column; gap: 10px; }
 .st-switch { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink); cursor: pointer; }
-.st-switch input { accent-color: var(--accent); width: 16px; height: 16px; }
+.st-switch input { width: 16px; height: 16px; }
 .batch-formats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
 .fmt-chip {
   display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--line-2); font-size: 12.5px; color: var(--body);
 }
-.fmt-chip input { accent-color: var(--accent); margin: 0; }
-.fmt-chip:has(input:checked) { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
-.imp-start-note.warn { color: var(--danger, #dc2626); }
+.fmt-chip input { margin: 0; }
+.fmt-chip:has(input:checked) { border-color: var(--keep-edge); color: var(--ink); background: var(--keep-soft); }
+.imp-start-note.warn { color: var(--danger); }
 
 /* ---- the batch while it runs: one row per video, and a tally beside them ---- */
 .bq.q-list { gap: 8px; }
@@ -200,21 +198,21 @@
 }
 .bq .q-row:first-child { padding-top: 10px; }
 .bq .q-row.done { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
-.bq .q-row.failed { border-color: color-mix(in srgb, #dc2626 55%, var(--line-2)); }
+.bq .q-row.failed { border-color: color-mix(in srgb, var(--danger) 55%, var(--line-2)); }
 .bq-thumb { position: relative; }
 .bq-thumb .bin-thumb { width: 100%; }
 .bq-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 2px; }
 .bq .q-state { font-weight: 500; }
 .bq .q-row.done .q-state { color: var(--accent); }
-.bq .q-row.failed .q-state { color: #dc2626; }
+.bq .q-row.failed .q-state { color: var(--danger); }
 .batch-open { align-self: flex-start; }
 
 .bq-tally { display: flex; flex-direction: column; gap: 6px; }
-.bq-num { font: 400 64px/1 var(--pixel); font-synthesis: none; color: var(--ink); font-variant-numeric: tabular-nums; }
+.bq-num { font: 720 72px/1 var(--display); letter-spacing: -.04em; color: var(--ink); font-variant-numeric: tabular-nums; }
 .bq-of { font-size: 28px; color: var(--muted); }
 .bq-label { font-size: 13px; color: var(--body); }
-.bq-bar { display: block; height: 4px; border-radius: 4px; background: var(--line-2); overflow: hidden; margin-top: 6px; }
-.bq-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.bq-bar { display: block; height: 8px; border-radius: 4px; background: var(--chip-2); overflow: hidden; margin-top: 6px; }
+.bq-bar i { display: block; height: 100%; background: var(--keep); transition: width .4s; }
 .bq-tally.done .bq-num { color: var(--accent); }
 .bq-links { display: flex; flex-wrap: wrap; gap: 10px; }
 

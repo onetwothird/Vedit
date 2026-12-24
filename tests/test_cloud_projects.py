@@ -114,12 +114,15 @@ def make_project(client, storage, data=b"video:600", headers=A, language="tl", *
 
 
 def wait_state(client, job_id, headers=A):
+    """The job once the server has finished with it: the queue says "done" a moment before it announces the job, and
+    only then are its result and refund worked out."""
+    engine = client.app.state.engine
     end = time.time() + 5
     while time.time() < end:
         j = client.get(f"/jobs/{job_id}", headers=headers).json()
-        if j["state"] in ("done", "failed", "cancelled"):
-            client.app.state.engine.wait_idle()
-            return j
+        if j["state"] in ("done", "failed", "cancelled") and job_id in engine._finalized:
+            engine.wait_idle()
+            return client.get(f"/jobs/{job_id}", headers=headers).json()
         time.sleep(0.02)
     raise AssertionError("job did not finish")
 
@@ -344,3 +347,69 @@ def test_a_job_with_no_real_length_is_never_charged_or_started(client, storage, 
     with use_home(home_of(cfg)), pytest.raises(ValueError):
         cp.submit_charged(engine, cfg, "job1", seconds, lambda: pytest.fail("the job must not start"))
     assert used(usage) == 600 and "job1" not in engine.charged
+
+
+def test_switching_the_category_happens_with_the_analysis_or_not_at_all(client, storage, usage, runner, cfg):
+    pid = make_project(client, storage).json()["id"]
+
+    def view():
+        p = client.get(f"/projects/{pid}", headers=A).json()
+        return p["category"], p["settings"].get("cloud_rev", 0)
+
+    def switch(category="game"):
+        return client.post(f"/projects/{pid}/analyze", headers=A, json={"category": category})
+
+    assert view() == ("talk", 0)
+    cfg.paused = True
+    assert switch().status_code == 503
+    cfg.paused = False
+    usage._limits[UID_A] = 1
+    assert switch().status_code == 400
+    assert switch("tutorial").status_code == 400  # edits whole videos: another type of project
+    assert view() == ("talk", 0)
+    usage._limits[UID_A] = 36000
+    runner.block = True
+    job = switch().json()
+    category, rev = view()
+    assert category == "game" and rev == 1  # part of the sync bundle: the desktop must see a newer project
+    assert switch("event").status_code == 409
+    assert view() == ("game", 1)
+    runner.release_all()
+    assert wait_state(client, job["id"])["state"] == "done"
+    argv = next(c[2] for c in runner.calls if c[1] == "highlights")
+    assert argv[argv.index("--mode") + 1] == "game" and argv[argv.index("--category") + 1] == "game"
+
+
+def test_the_two_job_answer_keeps_the_words_the_app_waits_on(client, storage, runner):
+    """app/src/lib/exportQueue.ts looks for "jobs running" to let a clip wait instead of fail: change both or none."""
+    p1, p2, p3 = (make_project(client, storage).json()["id"] for _ in range(3))
+    runner.block = True
+    assert analyze(client, p1).status_code == analyze(client, p2).status_code == 200
+    r = analyze(client, p3)
+    assert r.status_code == 409 and "jobs running" in r.json()["detail"]
+
+
+# ---- refunds while Supabase is down ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("failures, given_back", [(0, True), (2, True), (99, False)])
+def test_a_refund_is_tried_again_for_a_while(cfg, usage, monkeypatch, capsys, failures, given_back):
+    import cloud_projects as cp
+
+    monkeypatch.setattr(cp, "REFUND_RETRIES", (0.01, 0.01, 0.01))
+    usage.charge(UID_A, "j1", 600)
+    calls, real = [], usage.refund
+
+    def flaky(job_id):
+        calls.append(job_id)
+        if len(calls) <= failures:
+            raise ConnectionError("supabase is down")
+        real(job_id)
+
+    monkeypatch.setattr(usage, "refund", flaky)
+    later = cp.refund(cfg, "j1")  # returns at once: it is called on the thread that handles every user's events
+    if later is not None:
+        later.join(5)
+    assert (later is not None) is (failures > 0)
+    assert used(usage) == (0 if given_back else 600)
+    assert len(calls) == (failures + 1 if given_back else 4)
+    assert ("could not refund job j1" in capsys.readouterr().err) is (not given_back)

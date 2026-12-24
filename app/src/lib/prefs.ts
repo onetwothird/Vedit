@@ -1,8 +1,8 @@
 // Defaults that the Settings screen writes to localStorage; Import only reads them.
 
 import type { Language, Platform } from "../engine/types";
+import { isLanguage, systemLanguage } from "./languages";
 
-const LANGUAGES: Language[] = ["en", "tl", "taglish"];
 const PLATFORMS: Platform[] = ["reels", "shorts", "tiktok"];
 export type AiProvider = "anthropic" | "openai";
 
@@ -16,7 +16,7 @@ function read(key: string): string | null {
 
 export function getLanguage(): Language {
   const v = read("vedit.language");
-  return LANGUAGES.find((l) => l === v) ?? "en";
+  return isLanguage(v) ? v : systemLanguage();
 }
 
 export function getPlatform(): Platform {
@@ -73,6 +73,24 @@ function write(key: string, value: string): void {
 }
 
 export const setLanguage = (v: Language): void => write("vedit.language", v);
+
+const RECENT = 5;
+
+/** The languages the picker shows first: the ones picked lately, and until there are some, the ones Vedit began with. */
+export function getRecentLanguages(): Language[] {
+  let picked: unknown = [];
+  try {
+    picked = JSON.parse(read("vedit.languages.recent") ?? "[]");
+  } catch {
+    /* damaged: start over */
+  }
+  const list = (Array.isArray(picked) ? picked : []).filter(isLanguage);
+  return [...new Set([...list, getLanguage(), "en", "tl", "taglish"])].slice(0, RECENT);
+}
+
+export function rememberLanguage(v: Language): void {
+  write("vedit.languages.recent", JSON.stringify([v, ...getRecentLanguages().filter((l) => l !== v)].slice(0, RECENT)));
+}
 export const setPlatform = (v: Platform): void => write("vedit.platform", v);
 export const setAiProvider = (v: AiProvider): void => write("vedit.ai.provider", v);
 

@@ -3,7 +3,7 @@ import type { Job } from "./types";
 
 const session = vi.hoisted(() => ({ token: "tok-1" as string | null, calls: 0 }));
 vi.mock("../auth/accessToken", () => ({
-  signedInUserId: () => null, claimPage: () => true,
+  signedInUserId: () => null, claimPage: () => true, tokenIsStale: () => false,
   getAccessToken: async () => {
     session.calls++;
     return session.token;

@@ -22,14 +22,15 @@ Text overlays (titles, lower-thirds, callouts) come from edl.json "overlays" ent
 from __future__ import annotations
 
 import argparse
-import re
+import functools
 import sys
 from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).parent))
-from common import hex_to_ass, norm_word  # noqa: E402
+from common import hex_to_ass, is_word_char, norm_word  # noqa: E402
 from edl import Timeline  # noqa: E402
+from languages import is_rtl, join_words, text_width, upper as capitals, whisper_code, word_gap  # noqa: E402
 
 
 # the default caption font: heavy, rounded and readable at phone size, the usual Reels/TikTok caption look;
@@ -38,6 +39,46 @@ DEFAULT_FONT = "Montserrat ExtraBold"
 
 # bundled display fonts that come in one weight: asking libass for bold would smear them with a fake bold
 SINGLE_WEIGHT = {"Anton", "Bebas Neue", "Bangers", "Archivo Black", "Permanent Marker", "Pacifico", "DM Serif Display"}
+
+
+TEXT_FONT = Path(__file__).resolve().parent.parent / "fonts" / "Poppins-Bold.ttf"  # the editor's text layers
+
+
+@functools.lru_cache(maxsize=256)
+def text_font_has(text: str) -> bool:
+    """The text layers' font has every letter of `text`. render.py draws such a layer with ffmpeg's drawtext, which knows
+    only one font and shows an empty box for a letter it lacks (₱, Japanese, Arabic, an emoji); any other layer is
+    drawn here, where libass finds a font for each letter. True when it cannot be told (no Pillow, no font file)."""
+    try:
+        from PIL import ImageFont
+        font = ImageFont.truetype(str(TEXT_FONT), 40)
+        missing = bytes(font.getmask("\U0010ffff"))
+        return not is_rtl(text) and all(bytes(font.getmask(c)) != missing for c in set(text) if not c.isspace())
+    except Exception:
+        return True
+
+
+def _layer_metrics(fs: int) -> int:
+    """libass sizes a font by its line height, drawtext by its em: the libass size that draws letters as big."""
+    try:
+        from PIL import ImageFont
+        return round(sum(ImageFont.truetype(str(TEXT_FONT), fs).getmetrics()))
+    except Exception:
+        return round(fs * 1.4)
+
+
+def wrap_unspaced(text: str, width: int) -> str:
+    """Line breaks (\\N) for writing without spaces, which libass never breaks itself."""
+    out = []
+    for para in text.split("\n"):
+        line = ""
+        for c in para:
+            if line and text_width(line + c) > width and word_gap(line, c) == "" and c not in PAUSES + "」』）)":
+                out.append(line)
+                line = ""
+            line += c
+        out.append(line)
+    return "\n".join(out)
 
 
 def _pct(v, default: float = 100.0, lo: float = 0.0, hi: float = 300.0) -> float:
@@ -102,15 +143,39 @@ def esc(s: str) -> str:
     return s.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", r"\N")
 
 
+# after one of these a caption may end: also Chinese and Japanese, Arabic, Hindi and Burmese marks
+PAUSES = ".?!,;:。？！，、；：…؟،؛۔।။"
+
+
+def line_width(words) -> int:
+    return text_width(join_words([w["text"] for w in words]))
+
+
+def line_breaks(g, max_chars: int) -> set[int]:
+    """The words of a caption that start a new line, for writing without spaces: libass only breaks a line at a space, so
+    a long Japanese or Thai caption would run off the frame. Lines come out about equally long. Writing with spaces needs
+    none of this and gets an empty set."""
+    if not any(word_gap(a["text"], b["text"]) == "" for a, b in zip(g, g[1:])) or line_width(g) <= max_chars:
+        return set()
+    aim = line_width(g) / -(-line_width(g) // max_chars)
+    out, line = set(), [g[0]]
+    for k, w in enumerate(g[1:], 1):
+        if line_width([*line, w]) > max_chars or line_width(line) >= aim:
+            out.add(k)
+            line = []
+        line.append(w)
+    return out
+
+
 def group_words(words, max_words: int, max_chars: int, gap: float = 0.45):
     groups, cur = [], []
     for w in words:
         if cur:
             prev = cur[-1]
-            text_len = sum(len(x["text"]) + 1 for x in cur) + len(w["text"])
+            text_len = line_width([*cur, w])
             if (len(cur) >= max_words or text_len > max_chars or w["clip"] != prev["clip"]
                     or w.get("speaker") != prev.get("speaker")
-                    or w["ostart"] - prev["oend"] > gap or prev["text"][-1:] in ".?!,;:"):
+                    or w["ostart"] - prev["oend"] > gap or prev["text"][-1:] in PAUSES):
                 groups.append(cur)
                 cur = []
         cur.append(w)
@@ -148,7 +213,7 @@ def join_hyphen_pieces(words):
     out = []
     for w in words:
         if out and w["text"].startswith("-") and len(w["text"]) > 1 and w["clip"] == out[-1]["clip"] \
-                and out[-1]["text"][-1:] not in ".?!,;:":
+                and out[-1]["text"][-1:] not in PAUSES:
             out[-1] = {**out[-1], "text": out[-1]["text"] + w["text"], "oend": w["oend"]}
         else:
             out.append(w)
@@ -162,7 +227,10 @@ def apply_replacements(words, repl: dict):
         key = norm_word(w["text"])
         for k, v in repl.items():
             if key == norm_word(k):
-                trail = re.sub(r"^[\w']+", "", w["text"])
+                word = len(w["text"])
+                while word and not is_word_char(w["text"][word - 1]):
+                    word -= 1
+                trail = w["text"][word:]
                 w["text"] = v + trail
 
 
@@ -178,6 +246,8 @@ class _Plan(NamedTuple):
     H: int
     style: str
     upper: bool
+    language: str | None
+    line_chars: int  # what fits on one line, in ordinary letters
     size: int
     margin_v: float
     font: str
@@ -205,7 +275,7 @@ def _plan(tl: Timeline):
         size = cfg.get("size") or round((W * 0.085) if vertical else (H * 0.075))
         max_words, max_chars = cfg.get("max_words", 3), cfg.get("max_chars", 16 if vertical else 24)
     base_size, size = size, max(8, round(size * scale))
-    max_chars = max(6, round(max_chars / scale))  # bigger letters, fewer per line, so a line still fits the frame
+    max_chars = line_chars = max(6, round(max_chars / scale))  # bigger letters, fewer per line, so a line still fits the frame
     # max_words chosen in edl.json (the editor's "Words at a time") is exact: never more words on screen, and a group
     # may wrap to a second line instead of splitting early. Unset: the style's default, and fast speech may join two.
     exact = "max_words" in (tl.edl.get("captions") or {})
@@ -238,12 +308,17 @@ def _plan(tl: Timeline):
                 g_end = min(g_end, raw[gi + 1][0]["ostart"])
             groups.append((g, g_end))
 
+    # the language decides the capitals: the one the edit was made in, else the transcript's own
+    language = whisper_code(cfg.get("language")) or (tl.sources[tl.ref]["transcript"] or {}).get("language")
+    if any("\u10d0" <= c <= "\u10ff" for g, _ in groups for w in g for c in w["text"]):
+        upper = False  # Georgian is not written in capitals, and most fonts have none
     box = style == "box"
     emoji = style == "emoji"
     spk = {k: _hex(v) for k, v in (cfg.get("speaker_colors") or {}).items()}
     events = []
     for g, g_end in groups:
         words = []
+        breaks = line_breaks(g, line_chars)
         for k, w in enumerate(g):
             # highlight window = the ASS per-word event: first word from group start, each word until the next
             # word starts, the last until the group ends
@@ -251,6 +326,8 @@ def _plan(tl: Timeline):
                           "hl_start": g[0]["ostart"] if k == 0 else w["ostart"],
                           "hl_end": g[k + 1]["ostart"] if k + 1 < len(g) else g_end,
                           "speaker": w.get("speaker")})
+            if k in breaks:
+                words[-1]["br"] = True
             if emoji and emoji_for(w["text"]):
                 words[-1]["emoji"] = emoji_for(w["text"])
         events.append({"start": g[0]["ostart"], "end": g_end, "words": words})
@@ -259,6 +336,7 @@ def _plan(tl: Timeline):
     lead_in = next((c["t0"] for c in tl.clips if not c.get("_bumper")), 0.0)
     public = {
         "style": style, "font": font, "bold": bold, "size_frac": size / H, "baseline_frac": margin_v, "uppercase": bool(upper),
+        "language": language,
         "color": _hex(cfg.get("color", "#FFFFFF")), "highlight": _hex(cfg.get("highlight", "#FFD400")),
         "outline_frac": outline / H, "active_scale": act,
         "outline_color": _hex(cfg.get("outline_color"), "#000000"),
@@ -269,10 +347,11 @@ def _plan(tl: Timeline):
         "lead_in": round(lead_in, 4),
         "events": events,
     }
-    return public, _Plan(cfg, W, H, style, bool(upper), size, margin_v, font, outline, act, bold, base_size, base_outline, groups)
+    return public, _Plan(cfg, W, H, style, bool(upper), language, line_chars, size, margin_v, font, outline, act, bold,
+                         base_size, base_outline, groups)
 
 
-def karaoke_text(g, texts, g_end, hi: str, col: str, spk_colors: dict) -> str:
+def karaoke_text(g, texts, gaps, g_end, hi: str, col: str, spk_colors: dict) -> str:
     r"""One line for the whole group: words wait in the base colour (SecondaryColour while karaoke runs) and each fills
     left to right with the highlight (PrimaryColour) over the time it is spoken (\kf); pauses between words are
     empty \k syllables so the next word starts filling exactly when it is said. Times are centiseconds from the group
@@ -290,7 +369,7 @@ def karaoke_text(g, texts, g_end, hi: str, col: str, spk_colors: dict) -> str:
         sc = spk_colors.get(w.get("speaker"))
         if sc:
             tag += r"\1c" + sc
-        out.append(("{" + tag + "}") + (" " if k else "") + t)
+        out.append(("{" + tag + "}") + gaps[k] + t)
         cur = e
     return "".join(out)
 
@@ -310,6 +389,13 @@ def build(tl: Timeline):
     col, hi = hex_to_ass(cfg.get("color", "#FFFFFF")), hex_to_ass(cfg.get("highlight", "#FFD400"))
     oc = hex_to_ass(cfg["outline_color"]) if cfg.get("outline_color") else "&H00000000"
     shadow = cfg.get("shadow", 1 if style != "box" else 0)
+    # -1: libass works out the reading direction itself, so Arabic or Hebrew words keep their order around a highlight
+    shown = [w["text"] for g, _ in x.groups for w in g] + [str(o.get("text", "")) for o in tl.edl.get("overlays") or []]
+    enc = -1 if any(map(is_rtl, shown)) else 1
+    layers = [o for o in tl.edl.get("overlays") or []
+              if o.get("type") == "text" and o.get("id") and not text_font_has(str(o.get("text", "")))]
+    layer_style = (f"Style: Layer,Poppins,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H73000000,-1,0,0,0,100,100,0,0,4,0,12,8,{round(W * 0.08)},{round(W * 0.08)},{round(H * 0.12)},{enc}\n"
+                   if layers else "")
     border_style, back = (3, "&H70000000") if style == "box" else (1, "&H80000000")
 
     head = f"""[Script Info]
@@ -321,10 +407,10 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{font},{size},{col},{hi},{oc},{back},{b},0,0,0,100,100,0,0,{border_style},{outline},{shadow},2,{round(W * 0.06)},{round(W * 0.06)},{round(H * margin_v)},1
-Style: Title,{font},{round(tsize * 1.15)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,{b},0,0,0,100,100,0,0,1,{tout},2,8,{round(W * 0.05)},{round(W * 0.05)},{round(H * 0.08)},1
-Style: Lower,{font},{round(tsize * 0.75)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,{b},0,0,0,100,100,0,0,3,{round(tout * 1.5)},0,1,{round(W * 0.05)},{round(W * 0.05)},{round(H * 0.12)},1
-
+Style: Cap,{font},{size},{col},{hi},{oc},{back},{b},0,0,0,100,100,0,0,{border_style},{outline},{shadow},2,{round(W * 0.06)},{round(W * 0.06)},{round(H * margin_v)},{enc}
+Style: Title,{font},{round(tsize * 1.15)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,{b},0,0,0,100,100,0,0,1,{tout},2,8,{round(W * 0.05)},{round(W * 0.05)},{round(H * 0.08)},{enc}
+Style: Lower,{font},{round(tsize * 0.75)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,{b},0,0,0,100,100,0,0,3,{round(tout * 1.5)},0,1,{round(W * 0.05)},{round(W * 0.05)},{round(H * 0.12)},{enc}
+{layer_style}
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
@@ -332,14 +418,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     emoji_font = cfg.get("emoji_font") or ("Segoe UI Emoji" if sys.platform == "win32" else "Noto Emoji")
     events, srt = [], []
     for g, g_end in x.groups:
-        texts = [esc(w["text"].upper() if upper else w["text"]) for w in g]
+        texts = [esc(capitals(w["text"], x.language) if upper else w["text"]) for w in g]
+        breaks = line_breaks(g, x.line_chars)
+        # what stands before each word: nothing, a space, or a line break
+        gaps = ["" if k == 0 else r"\N" if k in breaks else word_gap(g[k - 1]["text"], w["text"]) for k, w in enumerate(g)]
         emojis = [emoji_for(w["text"]) if style == "emoji" else None for w in g]
-        srt.append((g[0]["ostart"], g_end, " ".join(t + (" " + e if e else "") for t, e in zip(texts, emojis))))
-        plain = " ".join(texts)
+        srt.append((g[0]["ostart"], g_end, "".join(gap.replace(r"\N", "") + t + (" " + e if e else "")
+                                                   for gap, t, e in zip(gaps, texts, emojis))))
+        plain = "".join(gap + t for gap, t in zip(gaps, texts))
         if style == "karaoke":
             if g_end > g[0]["ostart"]:  # like pop, a group with no time on screen (a cut retake) draws nothing
                 events.append(f"Dialogue: 0,{ass_time(g[0]['ostart'])},{ass_time(g_end)},Cap,,0,0,0,,"
-                              + karaoke_text(g, texts, g_end, hi, col, spk_colors))
+                              + karaoke_text(g, texts, gaps, g_end, hi, col, spk_colors))
             continue
         if style == "clean":
             sc = spk_colors.get(g[0].get("speaker"))
@@ -361,12 +451,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if emojis[j]:  # drawn in the base colour, unscaled, in a font that has the glyph
                     parts[-1] += r" {\fn" + emoji_font + "}" + emojis[j] + r"{\fn" + font + "}"
             pop = r"{\fad(0,0)}" if k else r"{\fscx90\fscy90\t(0,80,\fscx100\fscy100)}"
-            events.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{pop}{' '.join(parts)}")
+            events.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{pop}{''.join(gap + p for gap, p in zip(gaps, parts))}")
 
     for ov in tl.edl.get("overlays") or []:
-        # layers made in the editor carry an id and are drawn by render.py (drawtext, matching the preview); these
-        # are the hand-written ones (titles, lower-thirds) from edl.json
-        if ov.get("type") != "text" or ov.get("id"):
+        # layers made in the editor carry an id and are drawn by render.py (drawtext, matching the preview), or here when
+        # its font lacks a letter; the others are the hand-written ones (titles, lower-thirds) from edl.json
+        if ov.get("type") != "text":
+            continue
+        if ov.get("id"):
+            if ov in layers and (at := tl.anchor(ov.get("at", 0))) is not None:
+                fs = max(12, round(H * 0.05 * float(ov.get("size", 1))))
+                pad = max(6, fs // 3)
+                an, my = {"center": (5, 0), "bottom": (2, round(H * 0.30))}.get(ov.get("position", "top"), (8, round(H * 0.12)))
+                text = esc(wrap_unspaced(str(ov["text"]), int((W * 0.88 - 2 * pad) / (fs * 0.5))))
+                events.append(f"Dialogue: 2,{ass_time(at)},{ass_time(at + float(ov.get('duration', 3)))},Layer,,0,0,{my},,"
+                              rf"{{\an{an}\fs{_layer_metrics(fs)}\shad{pad}}}{text}")
             continue
         start = tl.anchor(ov.get("at", 0))
         if start is None:

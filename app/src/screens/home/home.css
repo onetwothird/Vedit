@@ -69,8 +69,7 @@
 .cuts { display: flex; gap: 2cqw; }
 .cuts-col { display: flex; flex-direction: column; gap: 2cqw; width: 19.6cqw; }
 .cut { margin: 0; }
-.cut-frame { position: relative; overflow: hidden; background: #000; outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
-html.light .cut-frame { outline-color: #18181a; }
+.cut-frame { position: relative; overflow: hidden; background: #000; outline: 2px solid var(--keep); outline-offset: -2px; }
 .cut-9x16 .cut-frame { width: 18.36cqw; aspect-ratio: 9 / 16; border-radius: 1.6cqw; }
 .cut-1x1 .cut-frame { aspect-ratio: 1; border-radius: 1.2cqw; }
 .cut-16x9 .cut-frame { aspect-ratio: 16 / 9; border-radius: 1cqw; }
@@ -84,7 +83,7 @@ html.light .cut-frame { outline-color: #18181a; }
 .cut-frame p { position: absolute; left: 0; right: 0; margin: 0; text-align: center; }
 .cap-pop { bottom: 22%; font: 800 max(9px, 2.1cqw)/1 var(--sans); color: #fff; letter-spacing: 0.01em;
   -webkit-text-stroke: 0.35cqw #000; paint-order: stroke fill; }
-.cap-pop span:nth-child(2) { color: #4ade80; }
+.cap-pop span:nth-child(2) { color: #ffd400; }
 .cap-box {
   bottom: 9%; width: max-content; max-width: 86%; margin: 0 auto !important; padding: 0.5cqw 1cqw; border-radius: 0.5cqw;
   background: #fff; color: #111; font: 600 max(8px, 1.45cqw)/1.2 var(--sans);
@@ -93,8 +92,8 @@ html.light .cut-frame { outline-color: #18181a; }
 .spk-a { color: #fff; }
 .spk-b { color: #fde68a; }
 
-.art-bar { fill: var(--line-2); }
-.art-bar.on { fill: var(--accent); }
+.art-bar { fill: color-mix(in srgb, var(--ink) 30%, transparent); }
+.art-bar.on { fill: var(--keep); stroke: var(--keep-edge); stroke-width: .5; }
 .art-time { font-family: var(--mono) !important; font-size: 10px; fill: var(--muted); }
 
 /* Coming-soon art: real photos, each tile composed around what that mode does. */
@@ -112,7 +111,7 @@ html.light .cut-frame { outline-color: #18181a; }
 .sa-phone { position: relative; flex: none; height: 116px; aspect-ratio: 9 / 16; border-radius: 9px; overflow: hidden; outline: 1px solid var(--line-2); }
 .sa-pop { position: absolute; left: 0; right: 0; bottom: 22%; margin: 0; text-align: center; font: 800 10px/1 var(--sans); color: #fff;
   -webkit-text-stroke: 2px #000; paint-order: stroke fill; }
-.sa-pop span:nth-child(2) { color: #4ade80; }
+.sa-pop span:nth-child(2) { color: #ffd400; }
 .sa-shots { flex: 0 1 auto; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sa-shots li { display: flex; align-items: center; gap: 8px; }
 .sa-shots img { width: min(58px, 30cqw); height: 32px; border-radius: 4px; flex: none; }
@@ -134,7 +133,7 @@ html.light .cut-frame { outline-color: #18181a; }
 .sa-batch { justify-content: center; }
 .sa-mini { position: relative; aspect-ratio: 9 / 16; border-radius: 6px; overflow: hidden; }
 .sa-mini::after { content: ""; position: absolute; inset: 0; background: #0000004d; }
-.sa-tag { position: absolute; z-index: 1; top: 8%; left: 8%; right: 8%; padding: 2px 0; border-radius: 2px; background: #4ade80; color: #06210f;
+.sa-tag { position: absolute; z-index: 1; top: 8%; left: 8%; right: 8%; padding: 2px 0; border-radius: 2px; background: #ffd400; color: #06210f;
   font: 700 7px/1.1 var(--sans); text-align: center; }
 .sa-fact { position: absolute; z-index: 1; left: 6%; right: 6%; bottom: 12%; color: #fff; font: 700 7.5px/1.15 var(--sans); text-align: center; }
 .sa-batch figcaption { margin-top: 3px; text-align: center; font-size: 9px; color: var(--muted); }
@@ -158,7 +157,7 @@ html.light .cut-frame { outline-color: #18181a; }
 }
 @keyframes art-light { from { fill: var(--line-2); } }
 @keyframes art-rise { from { opacity: 0; transform: translateY(8px); } }
-@keyframes pop-word { 0% { color: #4ade80; } 33.34% { color: #fff; } }
+@keyframes pop-word { 0% { color: #ffd400; } 33.34% { color: #fff; } }
 
 /* ---- responsive (last, so it wins over the base rules above) ---- */
 @media (max-width: 1180px) {

@@ -24,15 +24,22 @@ demo accounts, whatever `.env.local` says.)
 - **Site URL:** `http://localhost:5173`
 - **Redirect URLs:** add `http://localhost:5173/`
 
-Google and Facebook send people back to these addresses after they sign in. Anything not listed is refused.
+Google and Facebook, and the links in the confirmation and password reset emails, send people back to these
+addresses. For an address that is not listed, Supabase uses the Site URL instead.
+
+These are the settings for working on the app on your own computer. Once the same project serves the website, the
+**Site URL** must be the website's address, with `http://localhost:5173/` kept under Redirect URLs: the reset email
+asked for in the desktop app always opens the Site URL. See step 3 of the [website guide](../cloud/README.md).
 
 ## 3. Email sign in
 
 **Authentication > Sign In / Providers > Email** is on by default.
 
 - Keep **Confirm email** on. New accounts then get a confirmation link, and vedit shows "Check your inbox".
-- Supabase's built-in mail sender is rate-limited and meant for testing. Before launch, set up your own SMTP
-  under **Authentication > Emails > SMTP Settings**.
+- Signing up and resetting a forgotten password both send an email. Supabase's built-in sender is meant for testing:
+  it writes only to members of your Supabase team, a couple of emails an hour. Before launch, set up your own SMTP
+  under **Authentication > Emails > SMTP Settings**, then check the hourly limit under **Authentication > Rate
+  Limits**.
 - Set the minimum password length to 8 to match the app.
 
 ## 4. Google

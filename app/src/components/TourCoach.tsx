@@ -42,7 +42,7 @@ export function placeCard(box: Box | null, vw: number, vh: number, h = 170): { x
 }
 
 /** A guided tour of the screen the person is on. It plays by itself the first time a screen is opened (when tours are
-    on in Settings), points at the real parts of the screen with a pixel cursor, and the top bar's Tour button, or the
+    on in Settings), points at the real parts of the screen with a cursor, and the top bar's Tour button, or the
     guide page, plays it again. Hover or Pause holds it. */
 export default function TourCoach({ screen, guide = "clip" }: { screen: TourScreen; guide?: GuideKey }) {
   const [params, setParams] = useSearchParams();
@@ -155,7 +155,7 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
   return (
     <div className="tour" aria-live="polite">
       {box && <div className="tour-ring" aria-hidden="true" style={{ left: box.x - 6, top: box.y - 6, width: box.w + 12, height: box.h + 12 }} />}
-      <div className="tour-cursor" aria-hidden="true" style={{ transform: `translate(${tipX}px, ${tipY}px)` }}><PixelCursor /></div>
+      <div className="tour-cursor" aria-hidden="true" style={{ transform: `translate(${tipX}px, ${tipY}px)` }}><Cursor /></div>
       <div ref={card} className="tour-card" role="dialog" aria-label={`${t("tour.label")}: ${tw(step.titleKey)}`}
         style={{ left: where.x, top: where.y, width: Math.min(CARD_W, vw - 32) }}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
@@ -179,13 +179,11 @@ export default function TourCoach({ screen, guide = "clip" }: { screen: TourScre
   );
 }
 
-/** An arrow cursor drawn on a 12×17 pixel grid, like the one on angelitodecatoria.com. */
-function PixelCursor() {
-  const rows = ["1", "11", "121", "1221", "12221", "122221", "1222221", "12222221", "122222221", "1222222221", "12222211111",
-    "1221221", "121 1221", "11  1221", "1    1221", "     1221", "      11"];
+/** A plain arrow cursor, black with a white edge so it shows on any picture. */
+function Cursor() {
   return (
-    <svg width="24" height="34" viewBox="0 0 12 17" shapeRendering="crispEdges" aria-hidden="true">
-      {rows.flatMap((row, y) => [...row].map((c, x) => (c === " " ? null : <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={c === "1" ? "#111" : "#fff"} />)))}
+    <svg width="26" height="32" viewBox="0 0 13 16" aria-hidden="true">
+      <path d="M1.2 1.1v11.6l2.9-2.7 2 4.6 2.3-1-2-4.5h4.1z" fill="#18181b" stroke="#fff" strokeWidth="1.1" strokeLinejoin="round" />
     </svg>
   );
 }

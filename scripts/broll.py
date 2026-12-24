@@ -15,6 +15,8 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import is_word_char  # noqa: E402
+from languages import join_words  # noqa: E402
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
@@ -136,7 +138,7 @@ def match_names(words: list[dict], files: list[Path], ranges: list[tuple[float, 
             continue
         score, k = best
         hit = [w["text"] for w in words[max(0, k - WINDOW): k + WINDOW + 1] if norm(w["text"]) in keys]
-        word = " ".join(dict.fromkeys(re.sub(r"[^\w'-]", "", h) for h in hit)).strip() or words[k]["text"]
+        word = " ".join(dict.fromkeys("".join(c for c in h if is_word_char(c) or c == "-") for h in hit)).strip() or words[k]["text"]
         out.append(_suggestion(f, words[k]["start"], ranges, word, "name", "", score))
     out.sort(key=lambda s: (-s["score"], s["t"]))
     return out
@@ -168,8 +170,8 @@ AI_PROMPT = """You suggest b-roll for a short video. You get the words of the cl
 in seconds, and the file names of the user's photos and videos.
 
 Find moments where the speaker names a concrete thing or place (an object, food, animal, building, city, landmark,
-product) that one of the files plausibly shows, judging by the file name. The speech may be English, Filipino or
-Taglish. Skip abstract talk. Use each file at most once, and only files from the list.
+product) that one of the files plausibly shows, judging by the file name. The speech can be in any language; the
+file names may be in another one. Skip abstract talk. Use each file at most once, and only files from the list.
 
 Reply with JSON only, earliest moment first, no other text:
 {"broll": [{"t": 12.4, "file": "beach-sunset.jpg", "word": "the beach", "why": "one short reason"}]}
@@ -180,7 +182,7 @@ def _lines(words: list[dict], per_line: int = 12) -> str:
     rows = []
     for k in range(0, len(words), per_line):
         chunk = words[k:k + per_line]
-        rows.append(f"[{chunk[0]['start']:.1f}] " + " ".join(w["text"] for w in chunk))
+        rows.append(f"[{chunk[0]['start']:.1f}] " + join_words([w["text"] for w in chunk]))
     return "\n".join(rows)
 
 

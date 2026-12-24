@@ -54,6 +54,6 @@ Premium voices (optional): `setx OPENAI_API_KEY "..."` or `setx ELEVENLABS_API_K
 ## 5. Tips
 - **Brand once:** create `~/.vedit/brand.json` from `examples/brand.example.json` and every video gets your logo, colors, intro/outro and music.
 - **Batch:** `vedit auto *.mp4 --preset shorts` processes a whole folder.
-- **Different language:** `--language tl` (Tagalog), `es`, `ja`...
+- **Different language:** `--language tl` (Tagalog), `es`, `ja`... any of the 100 codes in [languages.py](../scripts/languages.py), or `auto` to let vedit find it
 - **Screen recordings to vertical:** `--preset tutorial --aspect 9:16` uses a blurred background instead of cropping your code away.
 - **Something looks off?** `vedit frames output.mp4 --every 5` makes contact sheets so you can see the whole video at a glance.

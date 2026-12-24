@@ -17,8 +17,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import accel  # noqa: E402
 import models  # noqa: E402
-from common import (FILLER_PHRASES, FILLERS_HARD, FILLERS_SOFT, die, ffmpeg_bin, need, norm_word,  # noqa: E402
-                    progress, run, save_json, ts, workdir_for)
+from common import die, ffmpeg_bin, need, norm_word, progress, run, save_json, ts, workdir_for  # noqa: E402
+from languages import fillers, join_characters, join_words, model_for, whisper_code  # noqa: E402
 
 # Whisper drops disfluencies unless prompted with text that contains them.
 FILLER_PROMPT = "Umm, let me think, like, hmm... Okay, uh, so here's what I'm, you know, thinking."
@@ -33,17 +33,15 @@ TAGLISH_PROMPT = ("Ito ay isang usapan sa Taglish. Okay, so ngayon, pag-usapan n
                   "Hindi ba mas maganda kung araw-araw na itong nararanasan ng mga Pilipino, at hindi lang kapag may kondisyon?")
 
 
-LANG_ALIASES = {"taglish": "tl", "tagalog": "tl", "filipino": "tl", "fil": "tl"}  # Whisper knows Tagalog as "tl"
-
-
 def normalize_language(language: str | None) -> str | None:
-    """The language code Whisper takes: the names people use (taglish, tagalog, filipino) become "tl"."""
-    return LANG_ALIASES.get(language.strip().lower(), language) if language else language
+    """The language code Whisper takes: the names people use (taglish, tagalog, filipino) become "tl". "auto" is None:
+    Whisper listens and decides."""
+    return whisper_code(language)
 
 
 def default_model(language: str | None) -> str:
-    """The model to use when none was asked for: Tagalog and Taglish need the big one, "small" is fine for English."""
-    return "large-v3" if normalize_language(language) == "tl" else "small"
+    """The model to use when none was asked for: "small" is fine for English, every other language needs the big one."""
+    return model_for(language) if language else "small"
 
 
 def _norm(text: str) -> str:
@@ -68,9 +66,10 @@ def echoes_prompt(words: list[tuple[str, float]], prompt: str | None) -> bool:
 
 
 def pick_prompt(language: str | None, keep_fillers: bool):
-    if normalize_language(language) == "tl":
+    code = normalize_language(language)
+    if code == "tl":
         return TAGLISH_PROMPT
-    return FILLER_PROMPT if keep_fillers else None
+    return FILLER_PROMPT if keep_fillers and code == "en" else None  # it would pull any other language towards English
 
 
 def extract_audio(video: str, wav: str):
@@ -92,7 +91,6 @@ def _load_wav16k(path: str):
 
 
 def transcribe_words(wav: str, model_name: str, language: str | None, keep_fillers: bool):
-    prompt = pick_prompt(language, keep_fillers)
     try:
         from faster_whisper import BatchedInferencePipeline, WhisperModel  # type: ignore
         audio = _load_wav16k(wav)  # hand over samples: avoids PyAV decoding (breaks on some av versions)
@@ -106,9 +104,12 @@ def transcribe_words(wav: str, model_name: str, language: str | None, keep_fille
             else:  # plain CLI: faster-whisper downloads into the same managed folder
                 model = WhisperModel(name, device=device, compute_type=plan["compute"],
                                      download_root=str(models.model_dir()))
+            # nobody named the language: hear it first, so the prompt and the decoding are for the right one
+            spoken = language or (model.detect_language(audio, language_detection_segments=4)[0] if audio is not None else None)
+            prompt = pick_prompt(spoken, keep_fillers)
             # batched: speech is cut into chunks at the silences (which are skipped) and the chunks decoded together
             segs, info = BatchedInferencePipeline(model).transcribe(
-                audio if audio is not None else wav, language=language, word_timestamps=True, initial_prompt=prompt,
+                audio if audio is not None else wav, language=spoken, word_timestamps=True, initial_prompt=prompt,
                 condition_on_previous_text=False, beam_size=5, batch_size=plan["batch"])
             words = []
             for s in segs:  # lazy: GPU errors (missing CUDA/cuBLAS DLLs) show up here, not at load
@@ -135,6 +136,7 @@ def transcribe_words(wav: str, model_name: str, language: str | None, keep_fille
         import whisper  # type: ignore
         print(f"[transcribe] openai-whisper model={model_name}", file=sys.stderr)
         model = whisper.load_model(model_name)
+        prompt = pick_prompt(language, keep_fillers)
         res = model.transcribe(wav, language=language, word_timestamps=True, initial_prompt=prompt,
                                condition_on_previous_text=False)
         words = [{"start": w["start"], "end": w["end"], "text": w["word"].strip(), "p": round(w.get("probability", 1), 3)}
@@ -146,14 +148,18 @@ def transcribe_words(wav: str, model_name: str, language: str | None, keep_fille
         die("No transcription backend. Install one:  pip install faster-whisper")
 
 
-def mark_fillers(words: list[dict]):
+def mark_fillers(words: list[dict], language: str | None = None):
+    hard, soft, phrases = fillers(language)
     n = [norm_word(w["text"]) for w in words]
     for i, w in enumerate(words):
-        w["filler"] = "hard" if n[i] in FILLERS_HARD else ("soft" if n[i] in FILLERS_SOFT else None)
-    for a, b in FILLER_PHRASES:
+        w["filler"] = "hard" if n[i] in hard else ("soft" if n[i] in soft else None)
+    for a, b in phrases:
         for i in range(len(words) - 1):
             if n[i] == a and n[i + 1] == b:
                 words[i]["filler"] = words[i + 1]["filler"] = "soft"
+
+
+SENTENCE_END = ".?!。？！｡؟۔।॥။።"  # also Chinese and Japanese, Arabic and Urdu, Hindi, Burmese, Amharic
 
 
 def sentences(words: list[dict], gap: float = 0.6, max_words: int = 40) -> list[dict]:
@@ -163,13 +169,13 @@ def sentences(words: list[dict], gap: float = 0.6, max_words: int = 40) -> list[
             out.append(cur)
             cur = []
         cur.append(i)
-        if w["text"][-1:] in ".?!" and len(cur) >= 3:
+        if w["text"][-1:] in SENTENCE_END and len(cur) >= 3:
             out.append(cur)
             cur = []
     if cur:
         out.append(cur)
     return [{"w0": c[0], "w1": c[-1], "start": words[c[0]]["start"], "end": words[c[-1]]["end"],
-             "text": " ".join(words[j]["text"] for j in c)} for c in out]
+             "text": join_words([words[j]["text"] for j in c])} for c in out]
 
 
 def flag_retakes(words: list[dict], sents: list[dict], k: int = 3, lookahead: int = 3):
@@ -219,11 +225,11 @@ def write_txt(path: Path, data: dict):
 
 
 def build(video: str, words: list[dict], language: str | None, name: str, duration: float) -> dict:
-    words = [w for w in words if w["text"]]
+    words = join_characters([w for w in words if w["text"]], language)
     for i, w in enumerate(words):
         w["i"] = i
         w["start"], w["end"] = round(w["start"], 3), round(max(w["end"], w["start"] + 0.02), 3)
-    mark_fillers(words)
+    mark_fillers(words, language)
     sents = sentences(words)
     flag_retakes(words, sents)
     return {"source": str(Path(video).resolve()), "name": name, "language": language, "duration": duration,
@@ -233,14 +239,14 @@ def build(video: str, words: list[dict], language: str | None, name: str, durati
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
-    ap.add_argument("--model", default=None, help="tiny|base|small|medium|large-v3|distil-large-v3 (default: large-v3 for Tagalog, else small)")
-    ap.add_argument("--language", default=None, help="force language code, e.g. en, tl, es (taglish and tagalog mean tl)")
+    ap.add_argument("--model", default=None, help="tiny|base|small|medium|large-v3|distil-large-v3 (default: small for English, else large-v3)")
+    ap.add_argument("--language", default=None, help="language spoken, e.g. en, tl, es, ja (taglish and tagalog mean tl; auto: listen and decide)")
     ap.add_argument("--name", default="main", help="source alias used in edl.json")
     ap.add_argument("--out", default=None, help="work dir (default: <video>.edit/)")
     ap.add_argument("--no-fillers", action="store_true", help="don't bias Whisper toward transcribing um/uh")
     a = ap.parse_args()
+    a.model = a.model or default_model(a.language)  # before "auto" becomes None: a language to be found needs the big model
     a.language = normalize_language(a.language)
-    a.model = a.model or default_model(a.language)
 
     from common import ffprobe
     info = ffprobe(a.video)

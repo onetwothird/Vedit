@@ -68,14 +68,15 @@ test("the theme control applies at once and stays in step with the header button
 
 test("language, platform and provider defaults are kept where Import reads them", async ({ page }) => {
   await page.goto("/#/settings");
-  await page.getByRole("radio", { name: "Taglish" }).check({ force: true });
+  await page.getByRole("button", { name: /^Default language/ }).click();
+  await page.getByRole("option", { name: "Taglish" }).click();
   await page.getByRole("radio", { name: "TikTok" }).check({ force: true });
   await page.getByRole("radio", { name: "OpenAI" }).check({ force: true });
   const kept = await page.evaluate(() => [localStorage.getItem("vedit.language"), localStorage.getItem("vedit.platform"), localStorage.getItem("vedit.ai.provider")]);
   expect(kept).toEqual(["taglish", "tiktok", "openai"]);
 
   await page.goto("/#/p/new/import");
-  await expect(page.getByRole("radio", { name: "Taglish" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Language spoken in the video Taglish" })).toBeVisible();
 });
 
 test("the brand kit saves and comes back", async ({ page }) => {

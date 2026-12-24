@@ -1,4 +1,4 @@
-import { AuthError, checkCredentials, read, write, type Account, type AuthErrorCode, type AuthProvider, type SocialProvider } from "./core";
+import { AuthError, EMAIL, MIN_PASSWORD, checkCredentials, read, write, type Account, type AuthErrorCode, type AuthProvider, type SocialProvider } from "./core";
 
 /* Supabase accounts, spoken to over Supabase Auth's HTTP API with fetch (no SDK). Email and password, plus
    Google and Facebook through Supabase's PKCE redirect. The session (tokens + account) lives in localStorage;
@@ -77,7 +77,7 @@ function errorCode(status: number, body: Record<string, unknown>): AuthErrorCode
   if (code === "invalid_credentials" || text.includes("invalid login")) return "wrong_password";
   if (code === "user_already_exists" || code === "email_exists" || text.includes("already registered")) return "email_taken";
   if (code === "email_not_confirmed" || text.includes("not confirmed")) return "check_email";
-  if (code === "weak_password") return "weak_password";
+  if (code === "weak_password" || code === "same_password") return code;
   if (code === "email_address_invalid" || code === "validation_failed") return "invalid_email";
   if (status === 429 || code.startsWith("over_")) return "rate_limited";
   if (code === "provider_disabled" || code === "email_provider_disabled" || code === "signup_disabled") return "not_configured";
@@ -94,6 +94,26 @@ export function displayName(meta: { full_name?: string; name?: string; nickname?
     (n) => n && (!first || n.toLowerCase().split(" ")[0] === first),
   );
   return pool.reduce((best, n) => (n.split(" ").length > best.split(" ").length ? n : best), given);
+}
+
+/** What Supabase answers when the refresh token itself is over. Anything else (its servers, a rate limit, the network,
+    a wrong project key) says nothing about the session, which is then kept. */
+const SESSION_OVER = new Set(["refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
+  "user_not_found", "user_banned", "invalid_grant"]);
+
+/** What /recover answers only when the address has an account: asked again within a minute, or the email could not be
+    sent. (An unknown address gets a plain 200.) */
+const TELLS_ACCOUNT = new Set(["over_email_send_rate_limit", "email_address_not_authorized", "unexpected_failure"]);
+
+/** The email inside an access token: shown to the person, never trusted. */
+function emailIn(token: string): string {
+  try {
+    const bytes = Uint8Array.from(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const email = (JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown }).email;
+    return typeof email === "string" ? email : "";
+  } catch {
+    return "";
+  }
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -123,11 +143,11 @@ export function supabaseProvider(opts: SupabaseOptions): AuthProvider {
   const open = opts.open ?? ((u: string) => window.location.assign(u));
   const embedded = opts.embedded ?? (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window);
 
-  async function call(path: string, body: unknown, token?: string): Promise<TokenResponse> {
+  async function call(path: string, body: unknown, token?: string, method = "POST"): Promise<TokenResponse> {
     let res: Response;
     try {
       res = await doFetch(`${opts.url}/auth/v1${path}`, {
-        method: "POST",
+        method,
         // the publishable key goes in apikey only; Authorization carries a user's own token, never the project key
         headers: { apikey: opts.anonKey, "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body),
@@ -142,7 +162,7 @@ export function supabaseProvider(opts: SupabaseOptions): AuthProvider {
     } catch {
       // empty or non-JSON body: fall through on the status alone
     }
-    if (!res.ok) throw new AuthError(errorCode(res.status, json));
+    if (!res.ok) throw new AuthError(errorCode(res.status, json), String(json.error_code ?? json.code ?? json.error ?? ""));
     return json as unknown as TokenResponse;
   }
 
@@ -171,6 +191,9 @@ export function supabaseProvider(opts: SupabaseOptions): AuthProvider {
 
   const saved = () => read<Session | null>(SESSION, null);
 
+  // The session a password link brought, kept here only: it becomes the saved one once the new password is set.
+  let recovery: TokenResponse | null = null;
+
   /** The provider's answer (code or error), exchanged for a session with the PKCE verifier saved before leaving. */
   async function finish(params: URLSearchParams, provider?: SocialProvider): Promise<Account> {
     const failed = params.get("error");
@@ -196,13 +219,33 @@ export function supabaseProvider(opts: SupabaseOptions): AuthProvider {
         window.history.replaceState(null, "", window.location.pathname + window.location.hash);
         return finish(here.searchParams);
       }
+      if (here.hash.length > 1 && !here.hash.startsWith("#/")) {
+        // an email link's return trip comes in the fragment, where the app's own routes are
+        const back = new URLSearchParams(here.hash.slice(1));
+        const [access_token, refresh_token] = [back.get("access_token"), back.get("refresh_token")];
+        const isRecovery = back.get("type") === "recovery" && access_token && refresh_token;
+        if (isRecovery || back.get("error")) window.history.replaceState(null, "", window.location.pathname + "#/signin");
+        if (back.get("error_code") === "otp_expired") throw new AuthError("link_expired");
+        if (back.get("error")) return finish(back);
+        if (isRecovery) {
+          recovery = {
+            access_token, refresh_token,
+            expires_in: Number(back.get("expires_in")) || undefined, expires_at: Number(back.get("expires_at")) || undefined,
+          };
+          return saved()?.account ?? null;
+        }
+      }
       const s = saved();
       if (!s) return null;
       if (s.expires_at * 1000 > Date.now() + 60_000) return s.account;
+      // while waiting, another tab may have refreshed, signed out or signed in as someone else: its session stands
+      const replaced = () => saved()?.refresh_token !== s.refresh_token;
       try {
-        return start(await call("/token?grant_type=refresh_token", { refresh_token: s.refresh_token }), s.account.provider);
+        const t = await call("/token?grant_type=refresh_token", { refresh_token: s.refresh_token });
+        return replaced() ? saved()?.account ?? null : start(t, s.account.provider);
       } catch (e) {
-        if (e instanceof AuthError && e.code === "network") return s.account; // offline: keep working, retry next start
+        if (replaced()) return saved()?.account ?? null;
+        if (!(e instanceof AuthError && SESSION_OVER.has(e.raw))) return s.account; // keep working, retry later
         write(SESSION, null);
         return null;
       }
@@ -261,7 +304,40 @@ export function supabaseProvider(opts: SupabaseOptions): AuthProvider {
     async signOut() {
       const s = saved();
       write(SESSION, null);
-      if (s) await call("/logout", {}, s.access_token).catch(() => undefined);
+      if (s) await call("/logout?scope=local", {}, s.access_token).catch(() => undefined); // this device, not every one
+    },
+
+    async recover(email) {
+      if (!EMAIL.test(email.trim())) throw new AuthError("invalid_email");
+      // No PKCE here: its verifier stays in this tab, and the email is often opened in another browser or on a phone.
+      // The desktop app cannot open the link, so it leaves the address out and Supabase uses the website's (Site URL).
+      const to = embedded ? "" : `?${new URLSearchParams({ redirect_to: window.location.origin + window.location.pathname })}`;
+      try {
+        await call(`/recover${to}`, { email: email.trim().toLowerCase() });
+      } catch (e) {
+        if (!(e instanceof AuthError && TELLS_ACCOUNT.has(e.raw))) throw e;
+      }
+    },
+
+    recovering: () => (recovery ? { email: emailIn(recovery.access_token ?? "") } : null),
+
+    cancelRecovery() {
+      recovery = null;
+    },
+
+    async setPassword(password) {
+      if (!recovery) throw new AuthError("link_expired");
+      if (password.length < MIN_PASSWORD) throw new AuthError("weak_password");
+      try {
+        const user = (await call("/user", { password }, recovery.access_token, "PUT")) as unknown as SupabaseUser;
+        const account = start({ ...recovery, user });
+        recovery = null;
+        return account;
+      } catch (e) {
+        if (!(e instanceof AuthError) || !(SESSION_OVER.has(e.raw) || e.raw === "bad_jwt")) throw e;
+        recovery = null; // the page stayed open past the link's hour
+        throw new AuthError("link_expired");
+      }
     },
   };
 }

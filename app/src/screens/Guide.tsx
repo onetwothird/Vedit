@@ -3,29 +3,22 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import Screen from "../components/Screen";
 import { t } from "../i18n/t";
 import { SAMPLES, isGuideKey, startFor, waveBars, type GuideKey } from "../lib/guides";
+import { PICTURE, PICTURES } from "./home/pictures";
 import "./guide.css";
 
 const STEPS = [1, 2, 3] as const;
 
-/** One picture per step, the same for every category: a file arriving, moments being scored, a clip being finished. */
-function StepArt({ n }: { n: 1 | 2 | 3 }) {
-  if (n === 1) {
-    return (
-      <div className="gd-art gd-drop" aria-hidden="true">
-        <span className="gd-file" /><span className="gd-arrow">→</span><span className="gd-file on" />
-      </div>
-    );
-  }
-  if (n === 2) {
-    return (
-      <div className="gd-art gd-score" aria-hidden="true">
-        {waveBars(4, [6, 7, 18, 19, 27], 30).map((b, i) => <i key={i} className={b.on ? "on" : ""} style={{ height: b.h }} />)}
-      </div>
-    );
-  }
+/** One picture per step, on the category's own footage: the video arriving, its best moments found, a clip finished. */
+function StepArt({ k, n }: { k: GuideKey; n: 1 | 2 | 3 }) {
   return (
-    <div className="gd-art gd-finish" aria-hidden="true">
-      <span className="gd-frame" /><span className="gd-lines"><i /><i /><i /></span>
+    <div className={`gd-art gd-art-${n}`} aria-hidden="true">
+      <img src={PICTURE[k]} alt="" />
+      {n === 2 && (
+        <span className="gd-wave">
+          {waveBars(4, [6, 7, 18, 19, 27], 30).map((b, i) => <i key={i} className={b.on ? "on" : ""} style={{ height: b.h }} />)}
+        </span>
+      )}
+      {n === 3 && <span className="gd-frame"><img src={PICTURE[k]} alt="" /><b /></span>}
     </div>
   );
 }
@@ -35,15 +28,16 @@ function Sample({ k, i }: { k: GuideKey; i: 1 | 2 | 3 }) {
   return (
     <li className="gd-sample" data-sample>
       <div className={`gd-thumb a${s.aspect.replace(":", "x")}`} aria-hidden="true">
+        <img src={(PICTURES[k] ?? [])[i - 1] ?? PICTURE[k]} alt="" style={{ objectPosition: `${i * 30 - 10}% 40%` }} />
         <span className="gd-wave">
-          {waveBars(i + 10, s.hot, 22).map((b, j) => <i key={j} className={b.on ? "on" : ""} style={{ height: b.h * 0.8 }} />)}
+          {waveBars(i + 10, s.hot, 32).map((b, j) => <i key={j} className={b.on ? "on" : ""} style={{ height: b.h }} />)}
         </span>
       </div>
       <div className="gd-meta">
         <span className="gd-tag">{t("guide.example")}</span>
         <strong>{t(`guide.${k}.sample${i}.title`)}</strong>
         <span>{t(`guide.${k}.sample${i}.why`)}</span>
-        {s.score > 0 && <span className="gd-score-n">{s.aspect} · {s.score}</span>}
+        {s.score > 0 && <span className="gd-score-n"><span>{s.aspect}</span><span>{t("guide.score", { n: s.score })}</span></span>}
       </div>
     </li>
   );
@@ -59,7 +53,7 @@ export default function Guide() {
   return (
     <Screen>
       <div className="gd">
-        <Link className="gd-back" to="/">← {t("guide.back")}</Link>
+        <Link className="gd-back" to="/">{t("guide.back")}</Link>
         <h1 className="title">{t(`home.tile.${key}.title`)}</h1>
         <p className="gd-lead">{t(`guide.${key}.lead`)}</p>
         <div className="gd-start">
@@ -83,7 +77,7 @@ export default function Guide() {
               ))}
             </div>
             <div className="gd-panel" role="tabpanel" id="gd-panel" aria-labelledby={`gd-tab-${step}`}>
-              <StepArt n={step} />
+              <StepArt k={key} n={step} />
               <div className="gd-copy">
                 <span className="gd-kicker">{t("guide.step", { n: step })}</span>
                 <h3>{t(`guide.${key}.step${step}.title`)}</h3>

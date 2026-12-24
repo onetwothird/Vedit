@@ -18,8 +18,8 @@ from typing import Literal
 from categories import CATEGORIES
 from common import workdir_for
 from highlights import Highlight
+from languages import is_choice
 
-LANG_MODEL = {"en": ("en", "small"), "tl": ("tl", "large-v3"), "taglish": ("tl", "large-v3")}
 
 PLATFORMS = ("reels", "shorts", "tiktok", "youtube")
 # clip: many highlights cut from a long video. vlog / reel: the whole video as one tidied edit (16:9 or vertical).
@@ -42,7 +42,7 @@ class Project:
     id: str
     type: Literal["clip", "vlog", "reel"]
     source: str
-    language: Literal["en", "tl", "taglish"]
+    language: str  # one of languages.CHOICES
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     created: str
     clips: list[ProjectClip] = field(default_factory=list)
@@ -200,7 +200,7 @@ def create_project(source: Path, language: str, platform: str, kind: str = "clip
     A missing project.json starts fresh; a corrupt one is moved to project.json.bak-<stamp> first; any other
     I/O error propagates so a valid project is never replaced.
     """
-    if language not in LANG_MODEL:
+    if not is_choice(language):
         raise ValueError(f"unsupported language: {language!r}")
     if kind not in TYPES:
         raise ValueError(f"unsupported project type: {kind!r}")

@@ -17,6 +17,7 @@ import time
 from collections import deque
 from typing import Any, Callable, Optional
 
+from cloud_volume import SETTLE_SECONDS, STEP_SETTLE_SECONDS, VolumeGate, settle
 from studio_jobs import INTERRUPTED, TAIL_LINES, LocalRunner
 from studio_projects import USER_HOME
 
@@ -25,6 +26,7 @@ SECRET_SUFFIXES = ("_API_KEY", "_KEY", "_TOKEN", "_SECRET")
 SECRET_REF = "VEDIT_SECRET_REF"
 GPU_STAGES = frozenset({"analyze"})  # transcription; everything else (proxy, highlights, framing, renders) is CPU
 FLUSH_SECONDS = 0.25
+NOT_HANDED_OVER = "This step's files could not be passed on. Please try again."
 
 __all__ = ["INTERRUPTED", "ModalRunner", "ModalLines", "execute_step", "split_secrets"]
 
@@ -45,15 +47,6 @@ def _pop(mapping, key):
         return mapping.pop(key)
     except KeyError:
         return None
-
-
-def _quietly(fn: Optional[Callable[[], Any]], what: str) -> None:
-    if fn is None:
-        return
-    try:
-        fn()
-    except Exception as e:  # noqa: BLE001 - a volume hiccup must never fail or hang a job by itself
-        print(f"vedit: volume {what} failed: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _is_poll_timeout(exc: BaseException) -> bool:
@@ -86,17 +79,20 @@ class ModalRunner:
 
     `queue_factory(job_id)` gives the job's line queue (get_many / clear), `secret_dict` is a modal.Dict, `commit`
     / `reload` are the API container's volume calls (commit before a spawn so the step sees what the API wrote,
-    reload after it returns so the API sees what the step wrote), `from_id` is modal.FunctionCall.from_id.
+    reload after it returns so the API sees what the step wrote; both wait for the API's own file work through `gate`
+    and are tried again for `settle_seconds`, then the step fails), `from_id` is modal.FunctionCall.from_id.
     """
 
     def __init__(self, step_gpu, step_cpu, queue_factory: Callable[[str], Any], secret_dict, *,
                  reload: Optional[Callable[[], Any]] = None, commit: Optional[Callable[[], Any]] = None,
-                 from_id: Optional[Callable[[str], Any]] = None, poll: float = 0.5):
+                 from_id: Optional[Callable[[str], Any]] = None, poll: float = 0.5,
+                 gate: Optional[VolumeGate] = None, settle_seconds: float = SETTLE_SECONDS):
         self._gpu, self._cpu = step_gpu, step_cpu
         self._queue_factory = queue_factory
         self._secrets = secret_dict
         self._reload, self._commit, self._from_id = reload, commit, from_id
         self._poll = poll
+        self._gate, self._settle_seconds = gate, settle_seconds
         self._lock = threading.Lock()
         self._calls: dict[str, Any] = {}
         self._on_spawn: Callable[[str, str], None] = lambda job_id, call_id: None
@@ -151,7 +147,9 @@ class ModalRunner:
             if secrets:
                 self._secrets[job_id] = secrets
                 clean[SECRET_REF] = job_id
-            _quietly(self._commit, "commit")
+            if not settle(self._commit, "commit", self._gate, self._settle_seconds):
+                self._forget(job_id)
+                return -1, [NOT_HANDED_OVER]  # the step would not see its own input: nothing is started
             with self._lock:
                 if cancelled():
                     return -1, []
@@ -194,13 +192,15 @@ class ModalRunner:
         detached = False
         try:
             code, tail, detached = self._follow(stage, call, lines, on_line, cancelled)
-            return code, tail
         finally:
             with self._lock:
                 self._calls.pop(job_id, None)
             if not detached:  # a detached step may not have read its secrets yet: the next container deletes them
                 self._forget(job_id)
-                _quietly(self._reload, "reload")  # the step's files, before the queue reads any output
+        # the step's files, before the queue reads any output
+        if not detached and not settle(self._reload, "reload", self._gate, self._settle_seconds) and code == 0:
+            return -1, [NOT_HANDED_OVER]
+        return code, tail
 
     def _follow(self, stage, call, lines, on_line, cancelled) -> tuple[int, list[str], bool]:
         cancel_sent = False
@@ -247,9 +247,11 @@ def _result(result) -> tuple[int, list[str]]:
 
 def execute_step(job_id: str, stage: str, argv: list[str], env: dict[str, str], home: Optional[str], *, lines,
                  secrets, commit: Optional[Callable[[], Any]] = None, reload: Optional[Callable[[], Any]] = None,
-                 run: Optional[Callable[..., tuple[int, list[str]]]] = None) -> dict:
+                 run: Optional[Callable[..., tuple[int, list[str]]]] = None,
+                 settle_seconds: float = STEP_SETTLE_SECONDS) -> dict:
     """Run one step in a Modal container: secrets from the dict (popped at once), lines to the job's queue, and
-    the volume committed at the end, failure included, so its files and logs reach the API container."""
+    the volume committed at the end, failure included, so its files and logs reach the API container. A step whose
+    input never arrives or whose files cannot be committed has failed, whatever its process said."""
     env = dict(env)
     ref = env.pop(SECRET_REF, None)
     found = _pop(secrets, ref) if ref else None
@@ -281,15 +283,21 @@ def execute_step(job_id: str, stage: str, argv: list[str], env: dict[str, str], 
             flush()
 
     tail: deque[str] = deque(maxlen=TAIL_LINES)
+    code = -1
     try:
-        _quietly(reload, "reload")  # what the API container committed before spawning this step
+        if not settle(reload, "reload", budget=settle_seconds):  # what the API committed before spawning this step
+            tail.append(NOT_HANDED_OVER)
+            return {"code": -1, "tail": list(tail)}
         try:  # cloud=True: the step sees its own env and the visitor's keys, never this container's secrets
             code, out_tail = (run or LocalRunner(cloud=True).run)(job_id, stage, list(argv), env, on_line, lambda: False)
             tail.extend(out_tail)
         except Exception as e:  # noqa: BLE001
             code = -1
             tail.append(f"step '{stage}' could not run: {type(e).__name__}: {e}")
-        return {"code": int(code), "tail": list(tail)}
     finally:
         flush()
-        _quietly(commit, "commit")
+        committed = settle(commit, "commit", budget=settle_seconds)
+    if not committed and code == 0:
+        code = -1
+        tail.append(NOT_HANDED_OVER)
+    return {"code": int(code), "tail": list(tail)}

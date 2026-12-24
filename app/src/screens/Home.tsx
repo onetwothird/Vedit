@@ -11,6 +11,7 @@ import type { CloudProject, Project, Story } from "../engine/types";
 import { t } from "../i18n/t";
 import { baseName } from "../lib/native";
 import { isWhole, projectHome } from "../lib/projectKind";
+import { useBoxWidth } from "../lib/useBoxWidth";
 import { useFilmstrip } from "../lib/useFilmstrip";
 import { projectSyncLabel, type SyncLabel, type SyncView } from "../sync/labels";
 import { useSync } from "../sync/sync";
@@ -39,20 +40,6 @@ function entries(projects: Project[], stories: Story[], cloud: CloudProject[] = 
     return Number.isNaN(n) ? 0 : n;
   };
   return all.sort((a, b) => time(b.at) - time(a.at));
-}
-
-/** The width a thumbnail box is drawn at, so its frame can fill it. */
-function useBoxWidth<T extends HTMLElement>(initial: number): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null);
-  const [w, setW] = useState(initial);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setW(Math.max(1, Math.round(e.contentRect.width))));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, w];
 }
 
 function Chevron({ back }: { back?: boolean }) {

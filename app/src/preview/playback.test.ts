@@ -139,8 +139,10 @@ describe("caption overlay", () => {
     expect(words[0].dataset.active).toBe("true");
     expect(words[1].dataset.active).toBeUndefined();
     expect(words[0].style.color).not.toBe(words[1].style.color);
-    expect(words[0].style.transform).toBe(`scale(${FIXTURE.active_scale / 100})`);
-    expect(words[1].style.transform).toBe("");
+    // a bigger font, not a transform: like the export, the line makes room for the word instead of covering the space
+    expect(words[0].style.fontSize).toBe(`${FIXTURE.active_scale / 100}em`);
+    expect(words[0].style.transform).toBe("");
+    expect(words[1].style.fontSize).toBe("");
   });
 
   it("uses the speaker's colour for the active word, and a box with back_alpha in box style", () => {
@@ -170,7 +172,7 @@ describe("caption overlay", () => {
     expect(Number(mid[0].dataset.fill)).toBeLessThan(60);
     expect(mid[0].getAttribute("style")).toContain("#FFD400 50%"); // FIXTURE highlight, half way
     expect(mid[1].dataset.fill).toBe("0");
-    expect(mid[0].style.transform).toBe(""); // no pop
+    expect(mid[0].style.fontSize).toBe(""); // no pop
     expect(at(w1.start + 0.001)[0].dataset.fill).toBe("100");
   });
 

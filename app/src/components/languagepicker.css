@@ -1,0 +1,28 @@
+/* The language of a video: a button showing the choice, and a searched list under it. */
+.lang { position: relative; }
+.lang-label { display: block; margin-bottom: 8px; font: 600 13px/1.4 var(--sans); color: var(--ink); }
+.lang-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 40px; padding: 0 10px 0 14px;
+  border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--panel); color: var(--ink);
+  font: 500 14px var(--sans); text-align: left; cursor: pointer; transition: background-color .15s;
+}
+.lang-btn:hover:not(:disabled) { background: var(--chip); }
+.lang-btn:disabled { background: var(--chip); color: var(--muted); cursor: not-allowed; }
+.lang-btn svg { width: 18px; height: 18px; color: var(--muted); transition: rotate .15s; }
+.lang-btn[aria-expanded="true"] svg { rotate: 180deg; }
+.lang-pop {
+  position: absolute; z-index: 30; top: 70px; left: 0; right: 0; min-width: 260px; padding: 6px;
+  border-radius: var(--r-surface); background: var(--panel); box-shadow: 0 0 0 1px var(--line-2), var(--lift);
+}
+.lang-search { width: 100%; height: 38px; padding: 0 10px; border: 0; border-radius: var(--r-chip); background: var(--chip); color: var(--ink); font: 500 14px var(--sans); }
+.lang-search::placeholder { color: var(--muted); }
+.lang-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 296px; overflow-y: auto; }
+.lang-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: var(--r-chip); font: 500 13.5px/1.35 var(--sans); color: var(--ink); cursor: pointer; }
+.lang-row.at { background: var(--chip); }
+.lang-row[aria-selected="true"] { background: var(--keep-soft); }
+.lang-row[aria-selected="true"].at { background: var(--keep); color: var(--keep-ink); }
+.lang-row[aria-selected="true"].at .lang-own { color: inherit; }
+.lang-row.last-recent { margin-bottom: 9px; position: relative; }
+.lang-row.last-recent::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; border-bottom: 1px solid var(--line); }
+.lang-own { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lang-none { margin: 10px; color: var(--body); font: 400 13.5px/1.45 var(--sans); }

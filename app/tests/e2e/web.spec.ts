@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
@@ -117,7 +118,7 @@ test.describe("export", () => {
     await page.goto("/#/p/mock-1/export");
     const boxes = page.getByRole("list").filter({ has: page.getByRole("checkbox") }).first().getByRole("checkbox");
     for (const box of await boxes.all()) {
-      const name = (await box.evaluate((el) => el.closest("label")?.textContent ?? "")).trim();
+      const name = (await box.evaluate((el) => el.closest("label")?.querySelector(".ex-title")?.textContent ?? "")).trim();
       await box.setChecked(name === "Nobody tells you this when you start", { force: true });
     }
     await page.getByRole("button", { name: "Export 1 clip" }).click();
@@ -144,7 +145,7 @@ test.describe("export", () => {
     await page.goto("/#/p/mock-1/export");
     const boxes = page.getByRole("list").filter({ has: page.getByRole("checkbox") }).first().getByRole("checkbox");
     for (const box of await boxes.all()) {
-      const name = (await box.evaluate((el) => el.closest("label")?.textContent ?? "")).trim();
+      const name = (await box.evaluate((el) => el.closest("label")?.querySelector(".ex-title")?.textContent ?? "")).trim();
       await box.setChecked(THREE.includes(name), { force: true });
     }
     await page.getByRole("button", { name: "Export 3 clips" }).click();
@@ -451,6 +452,20 @@ test.describe("sign-in gate", () => {
     await page.getByRole("button", { name: "Continue with Google" }).click();
     await expect(page).toHaveURL(/#\/p\/new\/import$/);
     await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
+  });
+
+  test("a forgotten password: the reset form fits a phone and passes the accessibility check", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 720 });
+    await page.goto("/#/signin");
+    await page.getByLabel("Email").fill("ana@example.com");
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await expect(page.getByLabel("Email")).toBeFocused();
+    await page.getByRole("button", { name: "Send link" }).click();
+    await expect(page.getByRole("status")).toContainText("If ana@example.com has an account");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.getByRole("button", { name: "Back to sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Sign in to Vedit" })).toBeVisible();
   });
 
   test("Home is open and asks the visitor to sign in", async ({ page }) => {

@@ -11,8 +11,10 @@ import re
 import secrets
 from pathlib import Path, PureWindowsPath
 
+from categories import CATEGORIES
 from common import load_json, save_json, workdir_for
-from studio_projects import (LANG_MODEL, PLATFORM_FOR, TYPES, Project, ProjectClip, _home, create_project,
+from languages import is_choice
+from studio_projects import (PLATFORM_FOR, TYPES, Project, ProjectClip, _home, create_project,
                              list_recent, project_doc, save_project)
 
 FORMAT = 1
@@ -93,9 +95,14 @@ def _basename(s: str) -> str:
     return PureWindowsPath(s.replace("\\", "/")).name or "file"
 
 
+def _is_video(key: str, in_sources: bool) -> bool:
+    return key == "source" or (in_sources and key != "transcript")
+
+
 def _portable(node, key: str = "", pathy: bool = False, in_sources: bool = False):
-    """Copy of `node` with every absolute path replaced: a `source` key or anything in an edl's `sources` map ->
-    "source:", any other -> "local:<basename>". Cloud `asset:` references and everything that is not a path pass."""
+    """Copy of `node` with every absolute path replaced: a `source` key or a file in an edl's `sources` map ->
+    "source:", any other (a source's transcript too) -> "local:<basename>". Cloud `asset:` references and everything
+    that is not a path pass."""
     in_sources = in_sources or key == "sources"
     pathy = pathy or key in _PATHY
     if isinstance(node, dict):
@@ -103,7 +110,7 @@ def _portable(node, key: str = "", pathy: bool = False, in_sources: bool = False
     if isinstance(node, list):
         return [_portable(v, key, pathy, in_sources) for v in node]
     if isinstance(node, str) and _is_abs(node, pathy, key):
-        return SOURCE if in_sources or key == "source" else LOCAL + _basename(node)
+        return SOURCE if _is_video(key, in_sources) else LOCAL + _basename(node)
     return node
 
 
@@ -118,7 +125,7 @@ def _collect_local(node, out: dict, key: str = "", pathy: bool = False, in_sourc
     elif isinstance(node, list):
         for v in node:
             _collect_local(v, out, key, pathy, in_sources)
-    elif isinstance(node, str) and _is_abs(node, pathy, key) and not (in_sources or key == "source"):
+    elif isinstance(node, str) and _is_abs(node, pathy, key) and not _is_video(key, in_sources):
         out.setdefault(LOCAL + _basename(node), node)
 
 
@@ -164,6 +171,35 @@ def _resolve_source(node, source: str):
     if isinstance(node, list):
         return [_resolve_source(v, source) for v in node]
     return source if node == SOURCE else node
+
+
+def _own_transcripts(content: dict, wd: Path, files: dict) -> dict:
+    """An edl whose sources name their transcript: a file of this project folder again. (Older apps sent "source:",
+    the video, there: left out, the renderer then takes transcript.<name>.json of the folder.)"""
+    sources = content.get("sources")
+    if not isinstance(sources, dict):
+        return content
+    out = {}
+    for alias, s in sources.items():
+        if isinstance(s, dict) and isinstance(s.get("transcript"), str):
+            ref = s["transcript"]
+            name = ref[len(LOCAL):]
+            if ref == SOURCE:
+                s = {k: v for k, v in s.items() if k != "transcript"}
+            elif ref.startswith(LOCAL) and _safe_name(name) and (name in files or (wd / name).is_file()):
+                s = {**s, "transcript": str(wd / name)}
+        out[alias] = s
+    return {**content, "sources": out}
+
+
+def _category(doc: dict, kind: str, current: str) -> str:
+    """The bundle's category when it is one this type of project can have, else the default. An older app sends none:
+    the project keeps its own."""
+    if "category" not in doc:
+        return current
+    name = doc["category"]
+    entry = CATEGORIES.get(name) if isinstance(name, str) else None
+    return name if entry is not None and (name == "talk" or entry["type"] == kind) else "talk"
 
 
 def _swap(node, old: str, new: str):
@@ -269,7 +305,7 @@ def _validate(bundle) -> tuple[dict, dict, dict]:
         if not isinstance(c, dict) or not _safe_name(c.get("edl_file")) or not isinstance(c.get("highlight"), dict):
             raise ValueError("Project bundle has an invalid clip")
     kind = doc.get("type")
-    if (kind not in TYPES or doc.get("language") not in LANG_MODEL or doc.get("platform") not in PLATFORM_FOR[kind]
+    if (kind not in TYPES or not is_choice(doc.get("language")) or doc.get("platform") not in PLATFORM_FOR[kind]
             or not isinstance(doc.get("settings", {}), dict)):
         raise ValueError("Project bundle has an unsupported type, language or platform")
     brand = bundle.get("brand")
@@ -322,6 +358,7 @@ def import_bundle(bundle: dict, source: Path | None, local: dict[str, str] | Non
     wd = workdir_for(p.source)
     resolved = _resolve_source(doc, p.source)
     p.language, p.platform = resolved["language"], resolved["platform"]
+    p.category = _category(doc, p.type, p.category)
     p.clips = [ProjectClip(highlight=c["highlight"], kept=bool(c.get("kept", True)), edl_file=c["edl_file"])
                for c in resolved["clips"]]
     bundled = resolved.get("settings", {})
@@ -330,7 +367,7 @@ def import_bundle(bundle: dict, source: Path | None, local: dict[str, str] | Non
         p.settings["cloud_id"] = cloud_id
     p.settings["cloud_rev"] = rev
     for name, content in files.items():
-        content = _resolve_source(content, p.source)
+        content = _resolve_source(_own_transcripts(content, wd, files), p.source)
         if isinstance(content.get("output"), dict) and "path" in content["output"]:
             content["output"]["path"] = ""  # render targets are assigned by the exporter on this machine
         save_json(content, wd / name)

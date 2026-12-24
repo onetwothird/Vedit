@@ -26,7 +26,13 @@ test("make a story: add scenes, write lines, reorder, and make the video", async
   await page.getByLabel("Use the clip's own sound and captions instead of narration").check();
   await expect(page.getByText("This clip keeps its own sound.")).toBeVisible();
   await page.getByRole("radio", { name: "Wide 16:9" }).check();
-  await page.getByLabel("Narrator's voice").selectOption("fil-PH-BlessicaNeural");
+  await page.getByRole("button", { name: /^Narration language/ }).click();
+  await page.getByRole("combobox", { name: "Search languages" }).fill("swahili"); // the mock has no voice for it
+  await expect(page.getByText("Vedit doesn't know a language by that name.")).toBeVisible();
+  await page.getByRole("combobox", { name: "Search languages" }).fill("fil");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Narrator's voice")).toHaveValue("fil-PH-BlessicaNeural");
+  await page.getByLabel("Narrator's voice").selectOption("fil-PH-AngeloNeural");
   // the edits above save after a short pause; "Saved" may still be showing from an earlier save, so let the last one land
   await page.waitForTimeout(1500);
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
@@ -35,7 +41,7 @@ test("make a story: add scenes, write lines, reorder, and make the video", async
   await page.reload();
   await expect(page.getByLabel("Name")).toHaveValue("Lost wallet");
   await expect(scenes).toHaveCount(2);
-  await expect(page.getByLabel("Narrator's voice")).toHaveValue("fil-PH-BlessicaNeural");
+  await expect(page.getByLabel("Narrator's voice")).toHaveValue("fil-PH-AngeloNeural");
   await expect(page.getByRole("radio", { name: "Wide 16:9" })).toBeChecked();
 
   await page.getByRole("button", { name: "Make video" }).click();

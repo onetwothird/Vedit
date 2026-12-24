@@ -5,6 +5,7 @@
  "size_frac": 0.0484,
  "baseline_frac": 0.24,
  "uppercase": true,
+ "language": "en",
  "color": "#FFFFFF",
  "highlight": "#FFD400",
  "outline_frac": 0.0031,

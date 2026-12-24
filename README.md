@@ -4,7 +4,7 @@
 
 **An open-source AI video editor for content creators. Raw footage in, finished video out: talks, streams, gameplay, events and vlogs.**
 
-**Not a coder? 👉 [START HERE](START_HERE.md): download, double-click to install, drag your video in. Works in English, Filipino and Taglish.**
+**Not a coder? 👉 [START HERE](START_HERE.md): download, double-click to install, drag your video in. Works in about 100 languages, Filipino and Taglish included.**
 
 [![CI](https://github.com/onetwothird/vedit/actions/workflows/ci.yml/badge.svg)](https://github.com/onetwothird/vedit/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -524,7 +524,7 @@ vedit/
 | First run is slow | The Whisper model is downloaded once: `small` 484 MB, `large-v3` 3 GB, `large-v3-turbo` 1.6 GB. Use `--model base` on slower machines |
 | Transcription is slow on a laptop | Without an NVIDIA GPU, Vedit uses `large-v3-turbo` in place of `large-v3` (about 2× real time on a 6-core CPU). With a GPU, check `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12` on Windows |
 | Game or event finds nothing | The video is flat (a static screen or a constant roar). Try another recording, or use Clip a long video if people are talking |
-| Wrong transcription language | Pass `--language en` (or `tl`, `es`, `ja`, …) |
+| Wrong transcription language | Pass `--language en` (or `tl`, `es`, `ja`, … any of the [100 codes](scripts/languages.py)) |
 | Captions use the wrong font | Set `captions.font` to an installed font, or add `.ttf` files to `fonts/` |
 | Vertical crop misses the subject | `pip install opencv-python`, or set `crop_x` per clip (see `vedit frames VIDEO --grid`) |
 | Vedit Studio plays a sample clip, not my video | That is the demo (`npm run dev:mock`, the page says Demo). Start the real app with `VEDIT_DEV_ENGINE=1 npm run tauri dev` |

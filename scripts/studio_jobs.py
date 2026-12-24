@@ -1,6 +1,7 @@
 """Studio background job queue: runs engine steps as child processes with progress and cancellation."""
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -14,7 +15,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Literal, Optional, Protocol, Union
+from typing import Callable, ContextManager, Literal, Optional, Protocol, Union
 
 from common import child_env
 from studio_projects import USER_HOME, _atomic_write_json, use_home
@@ -291,10 +292,12 @@ def _job_from(d: dict) -> Job:
 
 class JobQueue:
     """`persist` (cloud): every job submitted under a home is also written to <home>/jobs/<id>.json on each change,
-    so a fresh queue answers get() for it (only to its owner) and `recover` can finish or fail what was running."""
+    so a fresh queue answers get() for it (only to its owner) and `recover` can finish or fail what was running.
+    `guard` (cloud): a context around this process's own file work (job files, in-process steps)."""
 
     def __init__(self, on_event: Callable[[Job], None], max_parallel: int = 1, runner: StepRunner | None = None,
-                 persist: bool = False):
+                 persist: bool = False, guard: Callable[[], ContextManager] = contextlib.nullcontext):
+        self._guard = guard
         self._on_event = on_event
         self._runner: StepRunner = runner if runner is not None else LocalRunner()
         self._persist = persist
@@ -516,7 +519,7 @@ class JobQueue:
         if payload is None:
             return
         seq, data = payload
-        with entry.wlock:
+        with self._guard(), entry.wlock:
             if seq <= entry.written:
                 return
             for attempt in range(5):
@@ -538,7 +541,8 @@ class JobQueue:
         if not self._persist or home is None or not isinstance(job_id, str) or not _JOB_ID.match(job_id):
             raise KeyError(job_id)
         try:
-            data = json.loads((Path(home) / "jobs" / f"{job_id}.json").read_text(encoding="utf-8"))
+            with self._guard():
+                data = json.loads((Path(home) / "jobs" / f"{job_id}.json").read_text(encoding="utf-8"))
             job = _job_from(data.get("view") or data["job"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             raise KeyError(job_id) from None
@@ -673,7 +677,8 @@ class JobQueue:
             self._update(entry, stage=stage)
             if callable(argv):
                 try:
-                    argv()
+                    with self._guard():
+                        argv()
                 except Exception as exc:  # noqa: BLE001 - any failure of an in-process step fails the job
                     if entry.cancelled:
                         return self._finish(entry, "cancelled")

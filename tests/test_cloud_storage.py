@@ -1,3 +1,4 @@
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -146,13 +147,14 @@ def test_list_keys_pages_and_memory():
 def test_upload_and_download_call_client(tmp_path):
     r = _r2()
     calls = []
-    r._client.upload_file = lambda *a, **k: calls.append(("up", a, k))
-    r._client.download_file = lambda *a, **k: calls.append(("down", a, k))
+    r._client.upload_file = lambda src, *a, **k: calls.append(("up", Path(src).read_bytes(), a, k))
+    r._client.download_file = lambda bucket, key, dest: (calls.append(("down", bucket, key)),
+                                                         Path(dest).write_bytes(b"got"))
+    (tmp_path / "f").write_bytes(b"sent")
     r.upload(tmp_path / "f", "k", "video/mp4")
     r.download("k", tmp_path / "d" / "f")
-    assert calls[0] == ("up", (str(tmp_path / "f"), "bkt", "k"), {"ExtraArgs": {"ContentType": "video/mp4"}})
-    assert calls[1][1] == ("bkt", "k", str(tmp_path / "d" / "f"))
-    assert (tmp_path / "d").is_dir()
+    assert calls == [("up", b"sent", ("bkt", "k"), {"ExtraArgs": {"ContentType": "video/mp4"}}), ("down", "bkt", "k")]
+    assert (tmp_path / "d" / "f").read_bytes() == b"got"
 
 
 def test_prefix_helpers():

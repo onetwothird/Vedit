@@ -545,9 +545,10 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
   const active = (): boolean => [...jobs.values()].some((j) => j.state === "queued" || j.state === "running");
 
   const VOICES = [
-    { id: "en-US-AndrewNeural", name: "Andrew (US English)" }, { id: "en-US-AvaNeural", name: "Ava (US English)" },
-    { id: "en-GB-RyanNeural", name: "Ryan (UK English)" }, { id: "en-GB-SoniaNeural", name: "Sonia (UK English)" },
-    { id: "fil-PH-AngeloNeural", name: "Angelo (Filipino)" }, { id: "fil-PH-BlessicaNeural", name: "Blessica (Filipino)" },
+    { id: "en-US-AvaNeural", name: "Ava (United States)", language: "en" }, { id: "en-US-AndrewNeural", name: "Andrew (United States)", language: "en" },
+    { id: "en-GB-SoniaNeural", name: "Sonia (United Kingdom)", language: "en" }, { id: "en-GB-RyanNeural", name: "Ryan (United Kingdom)", language: "en" },
+    { id: "fil-PH-BlessicaNeural", name: "Blessica", language: "tl" }, { id: "fil-PH-AngeloNeural", name: "Angelo", language: "tl" },
+    { id: "ja-JP-NanamiNeural", name: "Nanami", language: "ja" }, { id: "ja-JP-KeitaNeural", name: "Keita", language: "ja" },
   ];
   const IMAGE = ["jpg", "jpeg", "png", "webp", "bmp"];
   const VIDEO = ["mp4", "mov", "m4v", "mkv", "avi", "webm", "mts", "3gp"];
