@@ -1,5 +1,8 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import type { Overlay } from "../engine/types";
+import { cssFont } from "../edit/captionFonts";
+import { ANIM_TIME } from "../edit/looks";
+import { isMedia } from "../edit/overlays";
 import { overlayUrl } from "../lib/overlayMedia";
 import { useMediaUrl } from "../lib/useMediaUrl";
 import { outputLength, outputStart, toOutputTime, type Range } from "./playback";
@@ -11,7 +14,7 @@ export function overlayStart(ranges: Range[], o: Overlay): number | null {
 
 export type Insert = { o: Extract<Overlay, { type: "image" | "video" }>; at: number };
 
-const isInsert = (o: Overlay): o is Insert["o"] => o.type !== "text" && o.mode === "insert";
+const isInsert = (o: Overlay): o is Insert["o"] => isMedia(o) && o.mode === "insert";
 
 /** The inserts in output order, each with the output second where the main video pauses for it. One anchored in a
     cut stretch waits for the next kept moment (after the last, the end), as the export does. */
@@ -41,7 +44,7 @@ export function activeOverlays(overlays: readonly Overlay[], ranges: Range[], ou
     .map((o) => ({ o, at: overlayStart(ranges, o) }))
     .filter((x): x is { o: Overlay; at: number } => x.at !== null && out >= x.at && out < x.at + x.o.duration && !isInsert(x.o))
     .map(({ o, at }) => ({ o, since: out - at }));
-  return [...on.filter((x) => x.o.type !== "text"), ...on.filter((x) => x.o.type === "text")];
+  return [...on.filter((x) => isMedia(x.o)), ...on.filter((x) => x.o.type === "text")]; // effects and sounds draw nothing here
 }
 
 /** Text and b-roll drawn over the preview frame, matching what the export draws. */
@@ -51,6 +54,25 @@ const FADE = 0.25; // seconds b-roll fades in and out (render.py's default "fade
 export function brollOpacity(since: number, duration: number, fade = FADE): number {
   if (fade <= 0) return 1;
   return Math.max(0, Math.min(1, since / fade, (duration - since) / fade));
+}
+
+type TextLayer = Extract<Overlay, { type: "text" }>;
+
+function textStyle(o: TextLayer, frameHeight: number): CSSProperties {
+  const heavy = !o.font || o.font === "Poppins";
+  return {
+    fontSize: Math.max(10, frameHeight * 0.05 * (o.size ?? 1)), color: o.color ?? "#fff",
+    ...(o.font ? { fontFamily: cssFont(o.font), fontWeight: heavy || o.font.startsWith("Montserrat") ? 800 : 400 } : {}),
+  };
+}
+
+/** How a text comes in and goes, `since` seconds into it: the export's drawtext expressions. */
+export function textMotion(o: TextLayer, since: number, frameHeight: number): CSSProperties {
+  if (o.anim === "blink") return { opacity: since % 0.8 < 0.5 ? 1 : 0 };
+  if (o.anim !== "fade" && o.anim !== "rise" && o.anim !== "drop") return {};
+  const opacity = Math.min(1, Math.max(0, Math.min(since, o.duration - since) / ANIM_TIME));
+  const move = (o.anim === "rise" ? 1 : o.anim === "drop" ? -1 : 0) * 0.04 * frameHeight * (1 - Math.min(1, Math.max(0, since / ANIM_TIME))) ** 2;
+  return { opacity, transform: move ? `translateY(${move.toFixed(1)}px)` : undefined };
 }
 
 export default function OverlayLayer({ overlays, ranges, out, frameWidth, frameHeight, playing }: {
@@ -67,10 +89,10 @@ export default function OverlayLayer({ overlays, ranges, out, frameWidth, frameH
     <div className="pv-ov" aria-hidden="true" style={{ "--m": `${Math.round(frameWidth * 0.04)}px` } as CSSProperties}>
       {shown.map(({ o, since }, i) =>
         o.type === "text" ? (
-          <p key={o.id ?? i} className={`pv-ov-text ${o.position}`} style={{ fontSize: Math.max(10, frameHeight * 0.05 * (o.size ?? 1)) }}>
-            <span>{o.text}</span>
+          <p key={o.id ?? i} className={`pv-ov-text ${o.position}`} style={textStyle(o, frameHeight)}>
+            <span className={o.box === false ? "outline" : undefined} style={textMotion(o, since, frameHeight)}>{o.text}</span>
           </p>
-        ) : (
+        ) : isMedia(o) && (
           <Broll key={o.id ?? i} o={o} since={since} playing={playing} />
         ),
       )}
