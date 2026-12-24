@@ -789,6 +789,8 @@ class Engine:
         there = {f["name"] for f in published or ()}
         with self._meta_lock:
             plan = self._exports.pop(job.id, [])
+            # cloud: the same clip may be exporting twice at once, to the same names; those are the other job's files now
+            others = {e["path"] for es in self._exports.values() for e in es} if published is not None else set()
         by_stage = {}
         for i, e in enumerate(plan):
             by_stage[e["stage"]] = i
@@ -815,7 +817,7 @@ class Engine:
             # the render that was cut short left a video that will not play and its subtitles: remove what this job wrote
             # (an older export of the same name, from before the job, stays)
             e = plan[at]
-            for extra in (".mp4", ".srt"):
+            for extra in (".mp4", ".srt") if e["path"] not in others else ():
                 f = Path(e["path"]).with_suffix(extra)
                 try:
                     if f.is_file() and f.stat().st_mtime >= e.get("t0", float("inf")) - 0.01:
@@ -824,8 +826,9 @@ class Engine:
                     pass
         for e in plan:
             Path(e["tmp"]).unlink(missing_ok=True)
-            if published is not None:  # a failed or cancelled job publishes nothing: its finished clips would only fill
-                for extra in (".mp4", ".srt", ".jpg", ".chapters.txt"):  # the account
+            if published is not None and e["path"] not in others:
+                # a failed or cancelled job publishes nothing: its finished clips would only fill the account
+                for extra in (".mp4", ".srt", ".jpg", ".chapters.txt"):
                     Path(e["path"]).with_suffix(extra).unlink(missing_ok=True)
         result = {"renders": _public_renders(plan), "files": files if published is None else published}
         if warnings:

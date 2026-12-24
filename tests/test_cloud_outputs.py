@@ -1,6 +1,7 @@
 """Cloud exports, stories, batches, zips and the brand kit: published to R2, charged, scoped to the caller."""
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -229,6 +230,26 @@ def test_one_bad_clip_fails_its_whole_job_and_costs_nothing(client, storage, usa
     add_clip(cfg, pid, "h04", 10, "Bad", extra={"color": {"brightness": "x"}})
     r = export(client, pid, clips=["h01", "h04"])
     assert r.status_code == 400 and used(usage) == 0
+
+
+def test_a_failed_export_leaves_the_files_of_a_running_one_alone(client, storage, cfg, runner):
+    """The same clip sent twice (two tabs): both jobs write the same names into the project's exports folder."""
+    pid = three_clips(client, storage, cfg)
+    runner.block = True
+    good = export(client, pid, clips=["h01"]).json()
+    bad = export(client, pid, clips=["h01", "h02"]).json()
+    rendered = exports_folder(cfg, pid) / "01 Clip 1.mp4"
+    for _ in range(500):  # the good one is held in its render: this is what it has written so far
+        if len(runner.gates) == 2:
+            break
+        time.sleep(0.01)
+    rendered.parent.mkdir(exist_ok=True)
+    rendered.write_bytes(b"half")
+    assert client.post(f"/jobs/{bad['id']}/cancel", headers=A).status_code == 200
+    assert wait_state(client, bad["id"])["state"] == "cancelled"
+    assert rendered.is_file()
+    runner.release_all()
+    assert wait_state(client, good["id"])["state"] == "done"
 
 
 def test_one_job_per_clip_two_at_a_time(client, storage, usage, cfg, runner):
