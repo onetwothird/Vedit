@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import transcribe  # noqa: E402
-from common import child_env, ffmpeg_bin, ffprobe, save_json  # noqa: E402
+from common import child_env, ffmpeg_bin, ffprobe, py_cmd, save_json  # noqa: E402
 
 W, H = 360, 640
 TEXT_BAND = (0.12, 0.24)  # where render.py puts a "top" text layer
@@ -52,7 +52,7 @@ def _render(d: Path) -> list[str]:
                "transition": {"type": "crossfade", "duration": 0.3}, "captions": {"style": "clean"},
                "overlays": [{"id": "t", "type": "text", "at": 0.1, "duration": 1.2, "text": "A first long line\nand two",
                              "position": "top"}]}, d / "edl.json")
-    _run([sys.executable, HERE / "render.py", d / "edl.json"])
+    _run(py_cmd("render.py", str(d / "edl.json")))
     problems = []
     info = ffprobe(out)
     if (info.get("width"), info.get("height")) != (W, H) or not info["has_audio"]:
