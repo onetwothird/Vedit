@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal, Optional, Protocol, Union
 
+from common import child_env
 from studio_projects import USER_HOME, _atomic_write_json, use_home
 
 PROGRESS_PREFIX = "@@progress "
@@ -200,9 +201,10 @@ def _parse_progress(line: str) -> dict | None:
 class LocalRunner:
     """Steps as child processes of this machine (the desktop app); kills the whole process tree on cancel."""
 
-    def __init__(self) -> None:
+    def __init__(self, cloud: bool | None = None) -> None:
         self._lock = threading.Lock()
         self._trees: dict[str, _Tree] = {}
+        self._cloud = cloud  # True: steps never see the engine's own secrets (see common.child_env)
 
     def cancel(self, job_id: str) -> None:
         with self._lock:
@@ -212,7 +214,8 @@ class LocalRunner:
 
     def run(self, job_id: str, stage: str, argv: list[str], env: dict[str, str], on_line: Callable[[str], None],
             cancelled: Callable[[], bool]) -> tuple[int, list[str]]:
-        env = {**os.environ, **env, "VEDIT_PROGRESS": "1", "PYTHONIOENCODING": "utf-8"}
+        base = child_env(self._cloud)
+        env = {**(os.environ if base is None else base), **env, "VEDIT_PROGRESS": "1", "PYTHONIOENCODING": "utf-8"}
         kwargs: dict = {}
         if os.name == "nt":
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW

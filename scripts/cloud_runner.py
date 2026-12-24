@@ -283,8 +283,8 @@ def execute_step(job_id: str, stage: str, argv: list[str], env: dict[str, str], 
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     try:
         _quietly(reload, "reload")  # what the API container committed before spawning this step
-        try:
-            code, out_tail = (run or LocalRunner().run)(job_id, stage, list(argv), env, on_line, lambda: False)
+        try:  # cloud=True: the step sees its own env and the visitor's keys, never this container's secrets
+            code, out_tail = (run or LocalRunner(cloud=True).run)(job_id, stage, list(argv), env, on_line, lambda: False)
             tail.extend(out_tail)
         except Exception as e:  # noqa: BLE001
             code = -1

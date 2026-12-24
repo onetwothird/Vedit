@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import captions as cap  # noqa: E402
-from common import even, ffmpeg_bin, ffprobe, filter_path, need, progress, ts  # noqa: E402
+from common import even, ffmpeg_bin, ffprobe, filter_path, need, number, parse_time, progress, ts  # noqa: E402
 from edl import Timeline  # noqa: E402
 
 
@@ -100,7 +100,7 @@ def color_filters(c: dict, d: str | Path) -> list[str]:
     f = []
     eq = {k: c[k] for k in ("brightness", "contrast", "saturation", "gamma") if k in c}
     if eq:
-        f.append("eq=" + ":".join(f"{k}={v}" for k, v in eq.items()))
+        f.append("eq=" + ":".join(f"{k}={number(v)}" for k, v in eq.items()))
     if c.get("lut"):
         lut = Path(c["lut"]) if Path(c["lut"]).is_absolute() else Path(d) / c["lut"]
         f.append(f"lut3d=file='{filter_path(lut)}'")
@@ -156,7 +156,7 @@ def video_chain(tl: Timeline, c: dict) -> str:
         f.append(f"tpad=stop_mode=clone:stop_duration={c['tail']:.4f}")
     fit = c.get("fit", tl.edl.get("fit", "crop"))
     z = c.get("zoom", 1.0)
-    zfrom, zto = (z.get("from", 1.0), z.get("to", 1.15)) if isinstance(z, dict) else (float(z), float(z))
+    zfrom, zto = (number(z.get("from", 1.0)), number(z.get("to", 1.15))) if isinstance(z, dict) else (float(z), float(z))
     pan = isinstance(z, dict) and ("focus_from" in z or "focus_to" in z)
     animated = zfrom != zto or pan
     if fit in ("pad", "blur") and abs(sw / sh - r) > 0.02:
@@ -195,6 +195,7 @@ def video_chain(tl: Timeline, c: dict) -> str:
                 conv = [0.5, 0.5]
             f0 = z.get("focus_from", conv) if isinstance(z, dict) else conv
             f1 = z.get("focus_to", f0) if isinstance(z, dict) else f0
+            f0, f1 = [number(v) for v in f0], [number(v) for v in f1]
             on = "on"
             if c.get("head") or c.get("tail"):  # the move runs over the clip itself; the handles hold its ends
                 on = f"min(max(on-{round(c.get('head', 0) * F)},0),{n})"
@@ -214,9 +215,10 @@ def tail(tl: Timeline, c: dict) -> str:
     f = color_filters({**(tl.edl.get("color") or {}), **(c.get("color") or {})}, tl.dir)
     h = c.get("head", 0.0)
     if c.get("fade_in"):
-        f.append(f"fade=t=in:st={h:g}:d={c['fade_in']}")
+        f.append(f"fade=t=in:st={h:g}:d={number(c['fade_in'])}")
     if c.get("fade_out"):
-        f.append(f"fade=t=out:st={max(0, h + c['dur'] - c['fade_out']):.3f}:d={c['fade_out']}")
+        fo = number(c["fade_out"])
+        f.append(f"fade=t=out:st={max(0, h + c['dur'] - fo):.3f}:d={fo}")
     f += ["format=yuv420p", f"trim=duration={seg_len(c):.4f}"]
     return "," + ",".join(f)
 
@@ -244,7 +246,7 @@ def audio_chain(c: dict) -> str:
     d = c["dur"]
     f = ["asetpts=PTS-STARTPTS"] + atempo_chain(c["speed"])
     if c.get("volume", 1.0) != 1.0:
-        f.append(f"volume={c['volume']}")
+        f.append(f"volume={number(c['volume'])}")
     f += ["aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo", "apad", f"atrim=0:{d:.4f}"]
     fi, fo = max(0.012, float(c.get("fade_in", 0))), max(0.012, float(c.get("fade_out", 0)))
     f += [f"afade=t=in:st=0:d={fi}", f"afade=t=out:st={max(0, d - fo):.4f}:d={fo}"]
@@ -380,7 +382,7 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         if ov["type"] == "image":
             inputs += ["-loop", "1", "-t", f"{dur:.3f}", "-i", str(p)]
         else:
-            inputs += ["-ss", str(ov.get("src_in", 0)), "-t", f"{dur:.3f}", "-i", str(p)]
+            inputs += ["-ss", str(number(parse_time(ov.get("src_in", 0)))), "-t", f"{dur:.3f}", "-i", str(p)]
         mode = ov.get("mode", "full")
         if mode == "full":
             sc = f"scale={OW}:{OH}:force_original_aspect_ratio=increase,crop={OW}:{OH}"
@@ -427,11 +429,11 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         if at is None:
             continue
         p = Path(ov["path"]) if Path(ov["path"]).is_absolute() else wd / ov["path"]
-        inputs += (["-ss", str(ov.get("src_in", 0))] + (["-t", str(ov["duration"])] if "duration" in ov else [])
+        inputs += (["-ss", str(number(parse_time(ov.get("src_in", 0))))] + (["-t", str(number(parse_time(ov["duration"])))] if "duration" in ov else [])
                    + ["-i", str(p)])
         ms = int(round(at * 1000))
         fc.append(f"[{n_in}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                  f"volume={ov.get('volume', 0.8)},adelay={ms}|{ms}[sfx{k}]")
+                  f"volume={number(ov.get('volume', 0.8))},adelay={ms}|{ms}[sfx{k}]")
         sfx.append(f"[sfx{k}]")
         n_in += 1
     if sfx:
@@ -444,7 +446,7 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         mus = {"path": mus} if isinstance(mus, str) else mus
         mp = Path(mus["path"]) if Path(mus["path"]).is_absolute() else wd / mus["path"]
         inputs += ["-stream_loop", "-1", "-i", str(mp)]
-        fi, fo, vol = mus.get("fade_in", 1.0), mus.get("fade_out", 2.5), mus.get("volume", 0.18)
+        fi, fo, vol = (number(mus.get(k, d)) for k, d in (("fade_in", 1.0), ("fade_out", 2.5), ("volume", 0.18)))
         fc.append(f"[{n_in}:a]atrim=0:{D:.3f},asetpts=PTS-STARTPTS,aresample=48000,"
                   f"aformat=sample_fmts=fltp:channel_layouts=stereo,volume={vol},afade=t=in:st=0:d={fi},"
                   f"afade=t=out:st={max(0, D - fo):.3f}:d={fo}[mus]")
@@ -457,11 +459,11 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         alab = "mix"
         n_in += 1
     if au.get("normalize", True):
-        fc.append(f"[{alab}]loudnorm=I={au.get('target_lufs', -14)}:TP=-1.5:LRA=11,aresample=48000[aout]")
+        fc.append(f"[{alab}]loudnorm=I={number(au.get('target_lufs', -14))}:TP=-1.5:LRA=11,aresample=48000[aout]")
     else:
         fc.append(f"[{alab}]anull[aout]")
 
-    q = ["-preset", "veryfast", "-crf", "26"] if preview else ["-preset", tl.out["preset"], "-crf", str(tl.out["crf"])]
+    q = ["-preset", "veryfast", "-crf", "26"] if preview else ["-preset", tl.out["preset"], "-crf", str(number(tl.out["crf"]))]
     cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-stats", *inputs, "-filter_complex", ";".join(fc),
            "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", *q, "-pix_fmt", "yuv420p",
            "-r", str(tl.out["fps"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
@@ -473,9 +475,10 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         sys.exit("error: final render failed (full command in .render_cache/last_final_cmd.txt)")
 
 
-def insert_plan(tl: Timeline) -> list[dict]:
+def insert_plan(tl: Timeline, probe=None, strict: bool = False) -> list[dict]:
     """The inserts, in output order: {"t": output second the main video pauses at, "dur", "path", "image"}.
-    An insert anchored in a cut stretch goes to the next kept moment; after the last kept moment, to the end."""
+    An insert anchored in a cut stretch goes to the next kept moment; after the last kept moment, to the end.
+    `strict` (cloud): a video that cannot be read is a ValueError, not an insert left out of a paid export."""
     plan = []
     for ov in tl.edl.get("overlays") or []:
         if ov.get("type") not in ("image", "video") or ov.get("mode") != "insert":
@@ -492,8 +495,11 @@ def insert_plan(tl: Timeline) -> list[dict]:
         dur = float(ov["duration"])
         if ov["type"] == "video":
             try:
-                dur = min(dur, float(ffprobe(p)["duration"]) - float(ov.get("src_in", 0)))
+                dur = min(dur, float((probe or ffprobe)(p)["duration"]) - float(ov.get("src_in", 0)))
             except (Exception, SystemExit):
+                if strict:
+                    raise ValueError(f"The inserted video {p.name} could not be read. Remove it or choose another "
+                                     "file.") from None
                 print(f"[render] insert {p} unreadable — skipped", file=sys.stderr)
                 continue
         if dur < 0.1:
@@ -552,7 +558,7 @@ def splice_inserts(tl: Timeline, out: Path, plan: list[dict], preview: bool) -> 
         parts.append(f"[mv{k}][ma{k}]")
     fc.append("".join(parts) + f"concat=n={len(parts)}:v=1:a=1[vout][aout]")
     tmp = out.with_name(out.stem + ".spliced" + out.suffix)
-    q = ["-preset", "veryfast", "-crf", "26"] if preview else ["-preset", tl.out["preset"], "-crf", str(tl.out["crf"])]
+    q = ["-preset", "veryfast", "-crf", "26"] if preview else ["-preset", tl.out["preset"], "-crf", str(number(tl.out["crf"]))]
     cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[vout]",
            "-map", "[aout]", "-c:v", "libx264", *q, "-pix_fmt", "yuv420p", "-r", str(F), "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", str(tmp)]
@@ -635,7 +641,10 @@ def render_one(edl: str, aspect: str | None, a) -> Path:
     if ass:
         print(f"[render] {n} caption/text events", file=sys.stderr)
     final_pass(tl, segs, ass, out, a.preview)
-    plan = insert_plan(tl)
+    try:
+        plan = insert_plan(tl, strict=a.strict)
+    except ValueError as e:
+        sys.exit(f"error: {e}")
     if plan:
         progress("render", 95, "Placing inserts")
         splice_inserts(tl, out, plan, a.preview)
@@ -660,6 +669,7 @@ def main():
     ap.add_argument("--formats", help="also export other aspect ratios from the same edit, e.g. 9:16,1:1")
     ap.add_argument("--out", help="override output path")
     ap.add_argument("--crf", type=int, default=None, help="final x264 quality (lower = better; default from the edl, 18)")
+    ap.add_argument("--strict", action="store_true", help="fail when an insert cannot be read, instead of skipping it")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     a = ap.parse_args()
     need("ffmpeg")

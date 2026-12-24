@@ -46,12 +46,12 @@ import models  # noqa: E402
 import vedit  # noqa: E402
 from captions import caption_events  # noqa: E402
 from categories import resolve  # noqa: E402
-from common import ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
+from common import child_env, ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
 from edl import Timeline, parse_aspect  # noqa: E402
 from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, restore_words, trim  # noqa: E402
 from highlights_llm import HID_RE  # noqa: E402
 from suggest import suggestion_for  # noqa: E402
-from studio_jobs import Job, JobQueue  # noqa: E402
+from studio_jobs import Job, JobQueue, LocalRunner  # noqa: E402
 import studio_stories as stories  # noqa: E402
 from studio_projects import (LANG_MODEL, use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
                              create_project, list_recent, load_project, output_dir, output_name, save_project)
@@ -443,7 +443,7 @@ class Engine:
             self.queue = JobQueue(self.on_event, max_parallel=CLOUD_PARALLEL_JOBS, runner=cloud.runner_factory(),
                                   persist=True)
         elif cloud is not None:
-            self.queue = JobQueue(self.on_event, persist=True)
+            self.queue = JobQueue(self.on_event, runner=LocalRunner(cloud=True), persist=True)
         else:
             self.queue = JobQueue(self.on_event)
         self._dispatcher = threading.Thread(target=self._dispatch, name="vedit-dispatch", daemon=True)
@@ -867,8 +867,16 @@ def whole_highlight(wd: Path, source: str) -> dict:
 
 
 def export_seconds(edl_path: Path) -> float:
-    """Output length of one planned render (cloud charges the sum over an export)."""
-    return float(_timeline(edl_path).duration)
+    """Output length of one planned render, inserts included (cloud charges the sum over an export). An edit that
+    cannot be worked out, or an insert that cannot be read, is a ValueError."""
+    import render  # lazy: only the cloud asks before rendering
+
+    try:
+        tl = _timeline(edl_path)
+        return float(tl.duration + sum(p["dur"] for p in render.insert_plan(tl, probe=cached_probe, strict=True)))
+    except (LookupError, TypeError, ZeroDivisionError, OverflowError, OSError) as e:
+        print(f"vedit: could not work out the length of {edl_path.name}: {type(e).__name__}: {e}", file=sys.stderr)
+        raise ValueError("This edit could not be read. Undo the last change and try again.") from None
 
 
 def _check_export_body(body: ExportBody) -> None:
@@ -891,10 +899,11 @@ def submit_export(engine: "Engine", p: Project, body: ExportBody) -> Job:
     return engine.submit(p.id, "export", steps, renders=renders)
 
 
-def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=None) -> tuple[list, list[dict]]:
+def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=None,
+                render_args: tuple = ()) -> tuple[list, list[dict]]:
     """The render steps of an export and their plan; writes each render's edit file. `name` maps the output file
-    name and `check(edl, workdir)` vets each planned edit before anything is written (cloud). The caller holds the
-    project's lock."""
+    name and `check(edl, workdir)` vets each planned edit, and resolves its files, before anything is written
+    (cloud, which also passes `render_args`). The caller holds the project's lock."""
     _check_export_body(body)
     wd = workdir_for(p.source)
     plan = []
@@ -926,7 +935,7 @@ def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=No
         _atomic_write_json(tmp, e)
         stage = f"render {k}/{n}"
         share = 1.0 / n
-        steps.append((stage, py_cmd("render.py", str(tmp), *crf), share * (0.9 if body.thumbnail else 1.0)))
+        steps.append((stage, py_cmd("render.py", str(tmp), *crf, *render_args), share * (0.9 if body.thumbnail else 1.0)))
         if body.thumbnail:
             path.with_suffix(".jpg").unlink(missing_ok=True)  # an older thumbnail must not hide a new failure
             # its own stage, and the script never fails the job
@@ -1101,7 +1110,7 @@ def _ffmpeg_status() -> tuple[bool, bool]:
     exe = ffmpeg_bin("ffmpeg")
     try:
         r = subprocess.run([exe, "-hide_banner", "-filters"], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=15,
+                           errors="replace", timeout=15, env=child_env(),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired):
         return False, False
@@ -1192,6 +1201,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     if cloud is not None:
         import cloud_assets  # lazy: only the cloud needs these
         import cloud_outputs
+        import edl_check
 
         cloud_outputs.attach(engine, cloud, project=_project, story=_load_story, batch_path=_batch_path,
                              plan_export=plan_export, export_seconds=lambda path: export_seconds(path),
@@ -1484,6 +1494,8 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             wd = workdir_for(p.source)
             path = _edl_path(wd, _find_clip(p, hid))
             new = _apply_op(load_json(path), body)
+            if cloud is not None and body.get("op") in ("patch", "fix_word"):
+                edl_check.check_patch(new, str(body.get("section", "captions")))
             fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=wd)
             os.close(fd)
             tmp_path = Path(tmp)

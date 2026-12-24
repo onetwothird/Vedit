@@ -85,7 +85,7 @@ def wait_state(client, job_id, headers=A):
 
 
 def fake_seconds(edl_path):
-    return float(load_json(edl_path).get("_test_seconds", 10))
+    return float(sum(c["out"] - c["in"] for c in load_json(edl_path)["clips"]))
 
 
 @pytest.fixture(autouse=True)
@@ -127,8 +127,8 @@ def add_clip(cfg, pid, hid="h01", seconds=30, title="Best bit", extra=None, uid=
     with use_home(home_of(cfg, uid)):
         p = load_project(pid)
         wd = workdir_for(p.source)
-        edl = {"sources": {"main": {"path": p.source}}, "clips": [], "output": {"aspect": "9:16"},
-               "_test_seconds": seconds, **(extra or {})}
+        edl = {"sources": {"main": {"path": p.source}}, "clips": [{"src": "main", "in": 0, "out": seconds}],
+               "output": {"aspect": "9:16"}, **(extra or {})}
         save_json(edl, wd / f"clip-{hid}.edl.json")
         p.clips.append(ProjectClip(highlight={"id": hid, "start": 0, "end": seconds, "title": title}, kept=True,
                                    edl_file=f"clip-{hid}.edl.json"))
@@ -406,8 +406,8 @@ def wait_batch(client, bid, headers=A):
         client.app.state.engine.wait_idle()
         view = client.get(f"/batches/{bid}", headers=headers).json()
         if all(it["project"] and (it["project"].get("last_job") or {}).get("state") in ("done", "failed", "cancelled")
-               for it in view["items"]) and not client.get("/jobs", headers=headers).json():
-            return view
+               for it in view["items"]) and not client.get("/jobs", headers=headers).json() and not view.get("running"):
+            return view  # `running` ends last: an item's job is "done" a moment before the batch starts the next one
         time.sleep(0.02)
     raise AssertionError("batch did not finish")
 
@@ -450,7 +450,7 @@ def test_batch_runs_items_in_turn_charges_each_and_exports(client, storage, usag
     def with_clip(self, p):
         result = real(self, p)
         wd = workdir_for(p.source)
-        save_json({"sources": {"main": {"path": p.source}}, "clips": [], "output": {}, "_test_seconds": 15},
+        save_json({"sources": {"main": {"path": p.source}}, "clips": [{"in": 0, "out": 15}], "output": {}},
                   wd / "clip-h01.edl.json")
         p.clips = [ProjectClip(highlight={"id": "h01", "start": 0, "end": 15, "title": "Hi"}, kept=True,
                                edl_file="clip-h01.edl.json")]

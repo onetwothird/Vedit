@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from common import die, even, ffprobe, load_json, parse_time  # noqa: E402
+from common import die, even, ffprobe, load_json, number, parse_time  # noqa: E402
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
 RESOLUTIONS = {"480p": 480, "720p": 720, "1080p": 1080, "1440p": 1440, "2160p": 2160}  # named by the short side
@@ -173,6 +173,7 @@ class Timeline:
             o["width"], o["height"] = even(w), even(h)
         ref_img = self.sources[self.ref].get("is_image")
         o.setdefault("fps", 30 if ref_img else min(60, round(first.get("fps", 30)) or 30))
+        o["fps"] = number(o["fps"])
         o["path"] = self._abs(o.get("path", "final.mp4"))
         o.setdefault("crf", 18)  # visually clean after Reels/TikTok re-encode it
         o.setdefault("preset", "medium")
@@ -243,7 +244,7 @@ class Timeline:
                     tout = tin + float(c.get("duration", 3.0))
                 else:
                     tout = s["info"]["duration"] - (s["offset"] if s["synced"] else 0)
-            speed = float(c.get("speed", 1.0))
+            speed = float(number(c.get("speed", 1.0)))
             try:
                 dur, _ = clip_span(tin, tout, speed, fps)
             except ValueError as e:

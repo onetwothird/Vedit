@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -42,6 +43,37 @@ def py_cmd(script: str, *args: str) -> list[str]:
     return [sys.executable, str(Path(__file__).resolve().parent / script), *args]
 
 
+# what a child process of the cloud engine may see of its environment: nothing that could be a secret
+_CHILD_ENV = {"PATH", "HOME", "USER", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TEMP", "TMP", "PYTHONPATH", "PYTHONIOENCODING",
+              "PYTHONUTF8", "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "LD_LIBRARY_PATH", "SSL_CERT_FILE",
+              "SSL_CERT_DIR", "HF_HOME", "XDG_CACHE_HOME", "FONTCONFIG_PATH", "FONTCONFIG_FILE", "OMP_NUM_THREADS",
+              "CUDA_VISIBLE_DEVICES", "VEDIT_CLOUD", "VEDIT_HOME", "VEDIT_MODELS", "VEDIT_FFMPEG_DIR", "VEDIT_DEVICE",
+              "VEDIT_CUDA", "VEDIT_PROGRESS",
+              # Windows (tests): a process does not start without these
+              "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+              "PROGRAMDATA", "NUMBER_OF_PROCESSORS"}
+_CHILD_ENV_PREFIXES = ("LC_", "NVIDIA_")
+
+
+def child_env(cloud: bool | None = None) -> dict[str, str] | None:
+    """The environment for a child process. On this computer: None, the engine's own. In the cloud, where the engine's
+    environment holds the storage, database and platform keys: only the names above."""
+    if not (os.environ.get("VEDIT_CLOUD") == "1" if cloud is None else cloud):
+        return None
+    return {k: v for k, v in os.environ.items()
+            if k.upper() in _CHILD_ENV or k.upper().startswith(_CHILD_ENV_PREFIXES)}
+
+
+def number(v) -> int | float:
+    """`v` as a finite number, for a filter string or an argument: never anything else, whatever an edl says."""
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v
+    f = float(v)
+    if not math.isfinite(f):
+        raise ValueError(f"not a usable number: {v!r}")
+    return f
+
+
 def ffmpeg_bin(name: str) -> str:
     """Path of ffmpeg/ffprobe: $VEDIT_FFMPEG_DIR first, then PATH; the bare name if neither has it."""
     folder = os.environ.get("VEDIT_FFMPEG_DIR")
@@ -62,7 +94,7 @@ def need(binary: str):
 def run(cmd: list[str], capture: bool = False, quiet: bool = True) -> subprocess.CompletedProcess:
     if not quiet:
         print("$ " + " ".join(cmd), file=sys.stderr)
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, env=child_env())
     if res.returncode != 0:
         tail = "\n".join(res.stderr.strip().splitlines()[-25:])
         die(f"command failed ({res.returncode}): {' '.join(cmd[:6])} ...\n{tail}")
