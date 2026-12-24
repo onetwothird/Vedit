@@ -5,6 +5,9 @@
 
 import type { ClipPiece, ClipView, Edl, EdlClip, EditSection, Transcript } from "../engine/types";
 import { parseAspect, RESOLUTIONS } from "../lib/frame";
+import { EFFECTS, FILTERS, SOUNDS, TRANSITIONS } from "./looks";
+
+export { TRANSITIONS, type Transition } from "./looks";
 
 export type Op =
   | { op: "cut"; w0: number; w1: number }
@@ -15,11 +18,10 @@ export type Op =
 
 /** The shapes offered as buttons; an "output" patch may set any shape within 1:3 to 3:1 (lib/frame.ts parseAspect). */
 export const OUTPUT_ASPECTS = ["9:16", "4:5", "1:1", "16:9"] as const;
-/** The effect between kept segments on export (edl.py TRANSITIONS); "none" is a hard cut. */
-export const TRANSITIONS = ["none", "crossfade", "whip"] as const;
-export type Transition = (typeof TRANSITIONS)[number];
 export const TRANSITION_RANGE = [0.1, 1.5] as const; // seconds, as edl.py checks it
 export const TRANSITION_DURATION = 0.4; // when a type is set without one
+export const MAX_FADE = 5; // seconds from and to black
+export const MIN_PIECE = 0.05; // seconds of source, as edl_ops.py checks it
 
 export const DEFAULT_PAD: [number, number] = [0.1, 0.18];
 
@@ -166,6 +168,20 @@ export function trimWords(edl: Edl, wFirst: number, wLast: number): Edl {
   return e;
 }
 
+/** edl_ops._clip_items: the pieces a timeline edit leaves, checked like the engine checks them. */
+function checkPieces(items: unknown): EdlClip[] {
+  if (!Array.isArray(items) || !items.length) throw new Error("an edit needs at least one piece");
+  return items.map((it: EdlClip, i) => {
+    const c = Object.fromEntries(Object.entries(copy(it)).filter(([, v]) => v !== null && v !== undefined)) as EdlClip;
+    if (c.words) {
+      if (c.words[0] > c.words[1]) throw new Error(`piece ${i + 1} ends before it starts`);
+    } else if (c.in === undefined || c.out === undefined) throw new Error(`piece ${i + 1} needs a start and an end`);
+    else if (parseTime(c.out) - parseTime(c.in) < MIN_PIECE) throw new Error(`piece ${i + 1} is too short`);
+    if (c.speed !== undefined && !(c.speed >= 0.25 && c.speed <= 4)) throw new Error("speed must be a number from 0.25 to 4");
+    return c;
+  });
+}
+
 // ---- caption fixes and section patches -----------------------------------------------------------------------
 
 export function fixWord(edl: Edl, wrong: string, right: string): Edl {
@@ -182,7 +198,10 @@ export const FIT_KEYS: readonly string[] = ["fit", "fit_size", "fit_x", "fit_y"]
 
 export function patchSection(edl: Edl, section: EditSection, patch: Record<string, unknown>): Edl {
   const e = copy(edl);
-  if (section === "captions" || section === "audio" || section === "color") {
+  if (section === "clips") {
+    e.clips = checkPieces(patch.items);
+  } else if (section === "captions" || section === "audio" || section === "color") {
+    if (section === "color" && patch.filter != null && !(String(patch.filter) in FILTERS)) throw new Error(`unknown filter: ${String(patch.filter)}`);
     const sec = (e[section] ??= {}) as Record<string, unknown>;
     for (const [k, v] of Object.entries(patch)) {
       if (v === null) delete sec[k];
@@ -216,7 +235,13 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
     if (bad.length) throw new Error(`unknown overlays keys: ${bad.sort().join(", ")}`);
     const items = patch.items;
     if (items === null || items === undefined) delete e.overlays;
-    else if (Array.isArray(items)) e.overlays = copy(items);
+    else if (Array.isArray(items)) {
+      for (const o of items as Record<string, unknown>[]) {
+        if (o.type === "effect" && !(EFFECTS as readonly unknown[]).includes(o.effect)) throw new Error(`unknown effect: ${String(o.effect)}`);
+        if (o.type === "sound" && !(String(o.sound) in SOUNDS)) throw new Error(`unknown sound: ${String(o.sound)}`);
+      }
+      e.overlays = copy(items);
+    }
     else throw new Error("overlays items must be a list");
   } else if (section === "output") {
     const bad = Object.keys(patch).filter((k) => k !== "aspect" && k !== "resolution");
@@ -235,7 +260,7 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
       else throw new Error("aspect must be W:H, a shape from 1:3 to 3:1");
     }
   } else if (section === "transition") {
-    const bad = Object.keys(patch).filter((k) => k !== "type" && k !== "duration");
+    const bad = Object.keys(patch).filter((k) => !["type", "duration", "fade_in", "fade_out"].includes(k));
     if (bad.length) throw new Error(`unknown transition keys: ${bad.sort().join(", ")}`);
     const tr = { ...((e.transition ?? {}) as Record<string, unknown>) };
     for (const [k, v] of Object.entries(patch)) {
@@ -248,6 +273,10 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
     const d = tr.duration;
     if (d !== undefined && (typeof d !== "number" || d < TRANSITION_RANGE[0] || d > TRANSITION_RANGE[1])) {
       throw new Error(`transition duration must be a number from ${TRANSITION_RANGE[0]} to ${TRANSITION_RANGE[1]}`);
+    }
+    for (const k of ["fade_in", "fade_out"]) {
+      const v = tr[k];
+      if (v !== undefined && !(typeof v === "number" && v >= 0 && v <= MAX_FADE)) throw new Error(`${k} must be a number of seconds from 0 to ${MAX_FADE}`);
     }
     if (Object.keys(tr).length) e.transition = tr;
     else delete e.transition;
