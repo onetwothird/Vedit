@@ -23,11 +23,12 @@ from types import SimpleNamespace
 from typing import Callable
 
 import cloud_assets
+import cloud_cleanup
 import cloud_projects as cp
 import cloud_storage as cs
 import edl_check
 import studio_stories as stories
-from common import load_json, py_cmd
+from common import load_json, py_cmd, workdir_for
 from studio_projects import PLATFORM_FOR, _atomic_write_json, _home, create_project, load_project, save_project
 
 URL_SECONDS = 24 * 3600
@@ -68,7 +69,8 @@ def _link(storage, key: str, name: str) -> dict:
     return {"name": name, "url": storage.presign_get(key, name, URL_SECONDS)}
 
 
-def publish_step(engine, cloud, job_id: str, files: Callable[[], list[tuple[Path, str]]]) -> Callable[[], None]:
+def publish_step(engine, cloud, job_id: str, files: Callable[[], list[tuple[Path, str]]],
+                 after: Callable[[], None] = lambda: None) -> Callable[[], None]:
     """The job's last step: upload each (local file, R2 key), drop the volume copy, and record the 24 h links the
     job's result will carry. It runs on the queue's worker, before the job is marked done; raising fails the job
     (which refunds it)."""
@@ -80,6 +82,7 @@ def publish_step(engine, cloud, job_id: str, files: Callable[[], list[tuple[Path
             with engine._meta_lock:
                 engine.published[job_id] = list(done)
             path.unlink(missing_ok=True)  # R2 is the download now; the volume copy would count twice
+        after()
     return run
 
 
@@ -154,7 +157,12 @@ def start_export(engine, cloud, pid: str, body, *, in_batch: bool = False, job_i
                                 out.append((f, cs.export_key(user, pid, f.name)))
                     return out
 
-                steps = steps + [("publish", publish_step(engine, cloud, job_id, files), 0.0)]
+                def tidy() -> None:
+                    # two exports of one project may run side by side and share the folder: the last one removes it
+                    if not any(j.project_id == pid and j.id != job_id for j in engine.active_jobs()):
+                        cloud_cleanup.drop_render_cache(workdir_for(p.source))
+
+                steps = steps + [("publish", publish_step(engine, cloud, job_id, files, tidy), 0.0)]
                 return cp.submit_charged(engine, cloud, job_id, seconds,
                                          lambda: engine.submit(pid, "export", steps, renders=renders, job_id=job_id))
             except BaseException:

@@ -160,6 +160,28 @@ def export(client, pid, headers=A, **kw):
 
 # ---- exports ---------------------------------------------------------------------------------------------------
 
+def test_the_pieces_of_an_export_go_once_the_project_has_no_other_one_running(client, storage, usage, cfg, runner):
+    """.render_cache holds every clip again; two exports of one project may run side by side and share it."""
+    pid = project_with_clips(client, storage, cfg)
+    with use_home(home_of(cfg)):
+        cache = workdir_for(load_project(pid).source) / ".render_cache"
+    cache.mkdir()
+    (cache / "seg0.mp4").write_bytes(b"x")
+    runner.block = True
+
+    def release(job_id):
+        runner.gates.setdefault(job_id, threading.Event()).set()
+
+    one = export(client, pid, clips=["h01"]).json()["id"]
+    two = export(client, pid, clips=["h02"]).json()["id"]
+    release(one)
+    assert wait_state(client, one)["state"] == "done"
+    assert cache.exists()  # the other export is still using it
+    release(two)
+    assert wait_state(client, two)["state"] == "done"
+    assert not cache.exists()
+
+
 def test_export_publishes_24h_links_and_charges_output_duration(client, storage, usage, cfg, runner):
     pid = project_with_clips(client, storage, cfg)
     r = export(client, pid, formats=["9:16", "1:1"])

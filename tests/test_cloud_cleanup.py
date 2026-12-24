@@ -2,6 +2,7 @@
 """The 7-day retention sweep: what it deletes, what it keeps, and the 400 an expired project gives."""
 import json
 import os
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -59,6 +60,10 @@ def make(root, uid=UID_A, token="aaaa", activity=OLD, language="en"):
     wd = folder / "source.edit"
     (wd / "proxy.mp4").write_bytes(b"proxy")
     (wd / "proxy.json").write_text("{}")
+    (wd / "filmstrip.jpg").write_bytes(b"strip")
+    (wd / "filmstrip.json").write_text("{}")
+    (wd / ".render_cache").mkdir()
+    (wd / ".render_cache" / "seg0.mp4").write_bytes(b"segment")
     (wd / "transcript.main.json").write_text('{"words": []}')
     (wd / "clip-h01.edl.json").write_text('{"cuts": []}')
     (folder / "exports").mkdir()
@@ -105,6 +110,7 @@ def test_old_project_loses_its_media_and_keeps_its_documents(root, storage):
     assert counts["projects_expired"] == 1 and counts["errors"] == 0
     assert not (folder / "source.mp4").exists() and not (wd / "proxy.mp4").exists()
     assert not (wd / "proxy.json").exists() and not (folder / "exports").exists()
+    assert not (wd / ".render_cache").exists() and not list(wd.glob("filmstrip.*"))  # derived: made again when needed
     assert cs.export_key(UID_A, p.id, "out.mp4") not in storage.objects
     assert other in storage.objects
     assert settings_of(root, p.id)["expired"] is True
@@ -234,6 +240,30 @@ def test_story_outputs_follow_the_story_docs_updated_time(root, storage):
     assert (new / "output" / "story.mp4").is_file()
     assert list(storage.objects) == [cs.export_key(UID_A, "s0000000000b", "story.mp4")]
     assert cloud_cleanup.sweep(root, storage, NOW)["story_outputs"] == 0
+
+
+def test_an_old_storys_build_folder_goes_and_a_recent_ones_stays(root, storage):
+    for sid, days, kept in (("s00000000000a", 8, False), ("s00000000000b", 6, True)):
+        folder = make_story(root, sid, (NOW - timedelta(days=days)).isoformat())
+        build = folder / "story.build"
+        build.mkdir()
+        (build / "voice0.mp3").write_bytes(b"voice")
+        cloud_cleanup.sweep(root, storage, NOW)
+        assert build.exists() is kept and (folder / "story.doc.json").is_file()
+
+
+def test_the_sweep_never_follows_a_link_out_of_the_project(root, storage, tmp_path):
+    _p, _folder, wd = make(root)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    shutil.rmtree(wd / ".render_cache")
+    try:
+        (wd / ".render_cache").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make links")
+    cloud_cleanup.sweep(root, storage, NOW)
+    assert (outside / "keep.txt").is_file()
 
 
 def test_a_story_with_an_active_job_keeps_its_output(root, storage):

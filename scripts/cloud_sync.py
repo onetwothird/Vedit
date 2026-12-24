@@ -108,7 +108,7 @@ def _create(bundle: dict, title: str | None = None) -> Project:
 
 
 def _drop_video(storage, p: Project) -> None:
-    """Delete the project's video from the cloud: the source on the Volume, its preview copy and the published
+    """Delete the project's video from the cloud: the source on the Volume, what was made from it and the published
     download. Edits, transcript and highlights stay. The caller holds the user's and the project's locks."""
     src = Path(p.source)
     folder = src.parent
@@ -117,9 +117,7 @@ def _drop_video(storage, p: Project) -> None:
     for f in folder.glob("source.*"):
         if f.is_file():
             f.unlink(missing_ok=True)
-    wd = folder / (src.stem + ".edit")
-    for name in ("proxy.mp4", "proxy.json"):
-        (wd / name).unlink(missing_ok=True)
+    cloud_cleanup.drop_derived(folder / (src.stem + ".edit"))
     p.settings.pop("proxy", None)  # the player falls back to the source
     storage.delete(cs.sync_video_key(_home().name, p.id))
 

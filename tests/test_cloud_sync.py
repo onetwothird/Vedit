@@ -373,6 +373,23 @@ def test_expired_videos_show_in_the_list(client, storage, cfg):
     assert "video_url" not in client.get(f"/sync/projects/{pid}", headers=A).json()
 
 
+def test_what_was_made_from_the_old_video_goes_with_it(client, storage, cfg):
+    """The pieces of past exports and the timeline pictures: big, and wrong for the next video."""
+    pid = push_new(client)["id"]
+    attach(client, storage, pid, b"video:100", "a.mp4")
+    for again in (lambda: attach(client, storage, pid, b"video:200", "b.mp4"),
+                  lambda: client.delete(f"/sync/projects/{pid}/video", headers=A)):
+        with use_home(home_of(cfg)):
+            wd = workdir_for(load_project(pid).source)
+        (wd / ".render_cache").mkdir()
+        (wd / ".render_cache" / "seg.mp4").write_bytes(b"x")
+        (wd / "filmstrip.jpg").write_bytes(b"x")
+        (wd / "filmstrip.json").write_text("{}")
+        assert again().status_code == 200
+        assert not (wd / ".render_cache").exists() and not list(wd.glob("filmstrip.*"))
+        assert (wd / "clip-h01.edl.json").is_file()
+
+
 def test_attaching_after_expiry_makes_it_usable_again(client, storage, cfg):
     pid = push_new(client)["id"]
     with use_home(home_of(cfg)):
