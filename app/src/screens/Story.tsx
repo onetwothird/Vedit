@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import DropArt from "../components/DropArt";
 import LanguagePicker from "../components/LanguagePicker";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
@@ -13,6 +14,8 @@ import {
   type StoryMotion, type StoryResult, type StoryScene, type StoryVoice,
 } from "../engine/types";
 import { t } from "../i18n/t";
+import { dropArea } from "../lib/droparea";
+import { languageName } from "../lib/languages";
 import { assetKind, isAssetRef, rememberAssetInfo, useAssetNames } from "../lib/assetInfo";
 import {
   AUDIO_ACCEPT, AUDIO_EXTENSIONS, PHOTO_EXTENSIONS, STORY_ACCEPT, VIDEO_EXTENSIONS, acceptFor, baseName,
@@ -507,7 +510,7 @@ export default function Story() {
   return (
     <Screen bar={NO_STEPS}>
       <TourCoach screen="story" />
-      <div className="imp st">
+      <div className={`imp st${over ? " over" : ""}`} {...dropArea(setOver, onDrop)}>
         <div className="story-head">
           <h1 className="title imp-title">{t("story.title")}</h1>
           <span className="story-saved" role="status">
@@ -520,24 +523,20 @@ export default function Story() {
         <div className="imp-grid">
           <div className="imp-monitor">
             <div
-              className={`viewer st-viewer${over ? " over" : ""}${cur ? " has-file" : ""}${running ? " working" : ""}`}
+              className={`viewer st-viewer${cur ? " has-file" : ""}${running ? " working" : ""}`}
               role="group"
               aria-label={t("story.add.label")}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(true);
-              }}
-              onDragLeave={() => setOver(false)}
-              onDrop={onDrop}
             >
-              <span className="vf-marks" aria-hidden="true"><i /><i /><i /><i /></span>
               {cur ? (
                 <span className="st-frame" style={{ "--ar": RATIO[story.aspect] } as CSSProperties} aria-hidden="true">
                   <ScenePreview sid={story.id} scene={cur} index={at} version={story.updated} captions={story.captions} />
                 </span>
               ) : (
                 <div className="vf-empty">
-                  <span className="vf-empty-title">{t("story.drop.title")}</span>
+                  <DropArt kind="photos" />
+                  <span className="vf-empty-title">
+                    <span className="by-mouse">{t("story.drop.title")}</span><span className="by-touch">{t("story.drop.touch")}</span>
+                  </span>
                   <span className="vf-empty-hint">{t("story.add.empty")}</span>
                   <button type="button" className="vf-choose" onClick={() => void chooseMedia()}>{t("story.add")}</button>
                 </div>
@@ -551,14 +550,12 @@ export default function Story() {
                   </div>
                 </>
               )}
-              <div className="vf-bar">
-                <span className="vf-tc mono">{n ? `${pad(at + 1)} / ${pad(n)}` : "-- / --"}</span>
-                <span className="vf-file">
-                  {cur
-                    ? <span className="file-name mono" title={cur.media}>{baseName(cur.media)}</span>
-                    : <span className="vf-file-empty">{t("story.viewer.empty")}</span>}
-                </span>
-              </div>
+              {cur && (
+                <div className="vf-bar">
+                  <span className="vf-tc mono">{pad(at + 1)} / {pad(n)}</span>
+                  <span className="vf-file"><span className="file-name mono" title={cur.media}>{baseName(cur.media)}</span></span>
+                </div>
+              )}
               <input ref={mediaInput} type="file" accept={web ? acceptFor([...PHOTO_EXTENSIONS, ...VIDEO_EXTENSIONS]) : STORY_ACCEPT} multiple hidden onChange={onMediaInput} />
             </div>
 
@@ -664,7 +661,10 @@ export default function Story() {
                 <select value={story.voice} onChange={(e) => change((s) => ({ ...s, voice: e.target.value }))}>
                   {(offered.length ? offered : [{ id: story.voice, name: story.voice }]).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                 </select>
-                <span className="set-note">{t("story.voice.note")}</span>
+                <span className="set-note">
+                  {offered.find((v) => v.id === story.voice)?.borrowed && <>{t("story.voice.borrowed", { language: languageName(voiceLanguage) })} </>}
+                  {t("story.voice.note")}
+                </span>
               </label>
               <div className="field story-music" role="group" aria-labelledby="music-l">
                 <span className="legend" id="music-l">{t("story.music")}</span>
