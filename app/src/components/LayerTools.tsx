@@ -1,8 +1,14 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import type { BrollSuggestions, Overlay } from "../engine/types";
-import { duplicateLayer, newBroll, newText, withIds } from "../edit/overlays";
+import { duplicateLayer, isMedia, laneOf, newBroll, newEffect, newSound, newText, withIds, type Lane } from "../edit/overlays";
+import { CAPTION_FONTS, cssFont } from "../edit/captionFonts";
+import { ANIMS, EFFECT_STRENGTH, EFFECTS, SOUNDS } from "../edit/looks";
+import { playSound } from "../lib/sfx";
+import EffectTile from "./EffectTile";
+import { layerName } from "./OverlayLane";
+import { Slider, Swatches } from "./controls";
 import { t } from "../i18n/t";
 import { useAssetNames } from "../lib/assetInfo";
 import { baseName, pickFileNative } from "../lib/native";
@@ -20,6 +26,10 @@ export interface LayerToolProps {
   onLayer(id: string | null): void;
   /** Source seconds: where a new layer goes, and the clip it stays inside. */
   playhead: number;
+  /** A moment of the video in the clip's own time; without it, seconds after t0. */
+  when?(t: number): number;
+  /** The frame the effect tiles show. */
+  frame?(width: number): ReactNode;
   t0: number;
   t1: number;
   onSeek(srcT: number): void;
@@ -58,9 +68,9 @@ function Seg<T extends string | number>({ label, value, options, onChange }: {
   );
 }
 
-function useLayers({ overlays, onOverlays, layer, onLayer, t0, t1 }: LayerToolProps, kind: "text" | "broll") {
+function useLayers({ overlays, onOverlays, layer, onLayer, t0, t1 }: LayerToolProps, ...kinds: Lane[]) {
   const items = withIds(overlays);
-  const mine = items.filter((o) => (kind === "text" ? o.type === "text" : o.type !== "text")).sort((a, b) => a.at.t - b.at.t);
+  const mine = items.filter((o) => kinds.includes(laneOf(o))).sort((a, b) => a.at.t - b.at.t);
   const selected = mine.find((o) => o.id === layer) ?? null;
   return {
     mine,
@@ -84,9 +94,12 @@ function useLayers({ overlays, onOverlays, layer, onLayer, t0, t1 }: LayerToolPr
   };
 }
 
+/** A moment of the video in the clip's own time. */
+const clipTime = ({ when, t0 }: LayerToolProps) => when ?? ((t: number) => t - t0);
+
 /** The clip's layers of one kind, in time order; picking one selects it and moves the playhead there. */
-function LayerList({ items, selected, t0, name, onPick }: {
-  items: Overlay[]; selected: Overlay | null; t0: number; name(o: Overlay): string; onPick(o: Overlay): void;
+function LayerList({ items, selected, when, name, onPick }: {
+  items: Overlay[]; selected: Overlay | null; when(t: number): number; name(o: Overlay): string; onPick(o: Overlay): void;
 }) {
   if (!items.length) return null;
   return (
@@ -95,7 +108,7 @@ function LayerList({ items, selected, t0, name, onPick }: {
         <li key={o.id}>
           <button type="button" className={`ly-item ${o.type}`} aria-pressed={o.id === selected?.id} onClick={() => onPick(o)}>
             <span className="ly-name">{name(o)}</span>
-            <span className="ly-when mono">{t("edit.ly.when", { at: formatClock(Math.max(0, o.at.t - t0)), len: o.duration.toFixed(1) })}</span>
+            <span className="ly-when mono">{t("edit.ly.when", { at: formatClock(Math.max(0, when(o.at.t))), len: o.duration.toFixed(1) })}</span>
           </button>
         </li>
       ))}
@@ -115,7 +128,10 @@ function LayerActions({ o, onDuplicate, onDelete }: { o: Overlay; onDuplicate():
   );
 }
 
+const TEXT_FONTS = CAPTION_FONTS.filter((f) => f.family !== "Arial"); // the export draws text from the fonts in fonts/
+
 export function TextTool(props: LayerToolProps) {
+  const fontId = useId();
   const { mine, selected, add, change, duplicate, remove } = useLayers(props, "text");
   const { playhead, t0, t1, onLayer, onSeek } = props;
   return (
@@ -125,7 +141,7 @@ export function TextTool(props: LayerToolProps) {
         {t("edit.ly.text.add")}
       </button>
       {!mine.length && <p className="hint">{t("edit.ly.text.empty")}</p>}
-      <LayerList items={mine} selected={selected} t0={t0} name={(o) => (o.type === "text" ? o.text : "")} onPick={(o) => { onLayer(o.id!); onSeek(o.at.t); }} />
+      <LayerList items={mine} selected={selected} when={clipTime(props)} name={(o) => (o.type === "text" ? o.text : "")} onPick={(o) => { onLayer(o.id!); onSeek(o.at.t); }} />
       {selected?.type === "text" && (
         <div className="ly-edit" role="group" aria-label={t("edit.ly.selected")}>
           <TextField o={selected} onChange={change} />
@@ -134,9 +150,66 @@ export function TextTool(props: LayerToolProps) {
             label={t("edit.tl.text.size")} value={(selected.size ?? 1) as 0.8 | 1 | 1.4}
             options={SIZES.map(([v, k]) => [v, t(`edit.tl.text.size.${k}`)] as const)} onChange={(v) => change({ ...selected, size: v })}
           />
+          <div className="ed-row ed-row-stack">
+            <span className="ed-label" id={fontId}>{t("edit.cap.font")}</span>
+            <div className="cap-fonts" role="radiogroup" aria-labelledby={fontId}>
+              {TEXT_FONTS.map((f) => (
+                <label key={f.family} className="cap-font">
+                  <input type="radio" name={fontId} checked={(selected.font ?? "Poppins") === f.family} aria-label={f.family}
+                    onChange={() => change({ ...selected, font: f.family })} />
+                  <span title={f.family} style={{ fontFamily: cssFont(f.family), fontWeight: f.single ? 400 : 700 }}>{f.short ?? f.family}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <Swatches label={t("edit.text.color")} value={selected.color ?? "#FFFFFF"} onCommit={(v) => change({ ...selected, color: v })} />
+          <Seg label={t("edit.text.back")} value={selected.box === false ? "outline" : "box"}
+            options={[["box", t("edit.text.back.box")], ["outline", t("edit.text.back.outline")]] as const}
+            onChange={(v) => change({ ...selected, box: v === "box" })} />
+          <Seg label={t("edit.text.anim")} value={selected.anim ?? "none"} options={ANIMS.map((a) => [a, t(`edit.text.anim.${a}`)] as const)}
+            onChange={(v) => change({ ...selected, anim: v })} />
           <LayerActions o={selected} onDuplicate={() => duplicate(selected)} onDelete={() => remove(selected)} />
         </div>
       )}
+    </>
+  );
+}
+
+/** Effects on the picture and sounds, each added at the playhead with one press. */
+export function EffectsTool(props: LayerToolProps) {
+  const { mine, selected, add, change, duplicate, remove } = useLayers(props, "fx", "sounds");
+  const { playhead, t0, t1, onLayer, onSeek, frame } = props;
+  return (
+    <>
+      <p className="hint">{t("edit.fx.hint")}</p>
+      <LayerList items={mine} selected={selected} when={clipTime(props)} name={layerName} onPick={(o) => { onLayer(o.id!); onSeek(o.at.t); }} />
+      {selected && !isMedia(selected) && selected.type !== "text" && (
+        <div className="ly-edit ly-edit-top" role="group" aria-label={t("edit.ly.selected")}>
+          {selected.type === "effect" ? (
+            <Slider label={t("edit.fx.strength")} value={selected.strength ?? EFFECT_STRENGTH} min={0.1} max={1} step={0.05}
+              format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => change({ ...selected, strength: Math.round(v * 100) / 100 })} />
+          ) : (
+            <Slider label={t("edit.fx.volume")} value={selected.volume ?? 0.8} min={0} max={2} step={0.05}
+              format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => { change({ ...selected, volume: Math.round(v * 100) / 100 }); playSound(selected.sound, v); }} />
+          )}
+          <LayerActions o={selected} onDuplicate={() => duplicate(selected)} onDelete={() => remove(selected)} />
+        </div>
+      )}
+      <h3 className="ed-sub">{t("edit.fx.effects")}</h3>
+      <div className="fx-grid">
+        {EFFECTS.map((e) => (
+          <EffectTile key={e} effect={e} frame={frame} onPick={() => add(newEffect(e, playhead, t0, t1))} />
+        ))}
+      </div>
+      <h3 className="ed-sub">{t("edit.fx.sounds")}</h3>
+      <div className="snd-grid">
+        {Object.keys(SOUNDS).map((s) => (
+          <button key={s} type="button" className="snd" title={t("edit.fx.add", { name: t(`snd.${s}`) })} onClick={() => { playSound(s, 0.8); add(newSound(s, playhead, t0, t1)); }}>
+            <Icon d="M4 10v4h3l4 4V6L7 10zM15 9a4 4 0 0 1 0 6M17.5 6.5a8 8 0 0 1 0 11" />
+            <span>{t(`snd.${s}`)}</span>
+          </button>
+        ))}
+      </div>
     </>
   );
 }
@@ -179,7 +252,7 @@ function TextField({ o, onChange }: { o: Extract<Overlay, { type: "text" }>; onC
 
 export function BrollTool(props: LayerToolProps) {
   const { mine, selected, add, change, duplicate, remove } = useLayers(props, "broll");
-  useAssetNames(mine.map((o) => (o.type === "text" ? null : o.path))); // names of uploaded files, after a reload too
+  useAssetNames(mine.map((o) => (isMedia(o) ? o.path : null))); // names of uploaded files, after a reload too
   const { playhead, t0, t1, onLayer, onSeek, onOverlays, overlays, suggestBroll } = props;
   const file = useRef<HTMLInputElement>(null);
   const addPath = (path: string) => add(newBroll(path, playhead, t0, t1));
@@ -227,8 +300,8 @@ export function BrollTool(props: LayerToolProps) {
         />
       )}
       {!mine.length && <p className="hint">{t("edit.ly.broll.empty")}</p>}
-      <LayerList items={mine} selected={selected} t0={t0} name={(o) => (o.type === "text" ? "" : baseName(o.path))} onPick={(o) => { onLayer(o.id!); onSeek(o.at.t); }} />
-      {selected && selected.type !== "text" && (
+      <LayerList items={mine} selected={selected} when={clipTime(props)} name={(o) => (isMedia(o) ? baseName(o.path) : "")} onPick={(o) => { onLayer(o.id!); onSeek(o.at.t); }} />
+      {selected && isMedia(selected) && (
         <div className="ly-edit" role="group" aria-label={t("edit.ly.selected")}>
           <Seg
             label={t("edit.tl.broll.mode")} value={selected.mode}
