@@ -105,6 +105,23 @@ describe("clip store", () => {
     expect(s().future).toHaveLength(1);
   });
 
+  it("undoing a cut keeps the pauses that were already cut, and each piece's own zoom", async () => {
+    const pieces = {
+      ...E0,
+      clips: [{ src: "main", words: [0, 4] }, { src: "main", words: [5, 9], zoom: 1.12, punchin: true }, { src: "main", words: [10, 13] }],
+    } as typeof E0;
+    for (const [w0, w1] of [[4, 4], [5, 5], [5, 9], [0, 4], [3, 11], [0, 9]]) {
+      const { s, idle } = await setup(pieces);
+      const before = s().view!;
+      s().apply({ op: "cut", w0, w1 });
+      await idle();
+      s().undo();
+      await idle();
+      expect(s().view!.edl.clips, `words ${w0}-${w1}`).toEqual(before.edl.clips);
+      expect(s().view!.kept_ranges).toEqual(before.kept_ranges);
+    }
+  });
+
   it("redo re-applies and a new op clears the future", async () => {
     const { s, idle } = await setup(E0);
     s().apply({ op: "cut", w0: 3, w1: 5 });
