@@ -8,6 +8,7 @@ import { baseName } from "./native";
 import { brollType } from "./overlayMedia";
 import { estimateStorySeconds, STORY_MAX_SECONDS } from "./storyLength";
 import { batchProblem, runPool } from "./upload";
+import { narratedWords } from "./words";
 
 describe("asset names", () => {
   beforeEach(() => {
@@ -64,6 +65,13 @@ describe("story length", () => {
 
   it("ignores blank lines and extra spaces", () => {
     expect(estimateStorySeconds([scene("image", "  one   two\n\n three  four five ")], new Map()).seconds).toBe(2);
+  });
+
+  it("counts writing without spaces by its characters (the engine's test has the same texts)", () => {
+    for (const [text, words] of [["one two three", 3], ["", 0], ["今日は楽しい一日でした。", 6], ["ฉันไปตลาด", 1.8],
+      ["我用 Vedit 做视频", 3.5], ["a".repeat(200), 10], ["Lebensversicherungsgesellschaft", 2]] as const) {
+      expect(narratedWords(text), text).toBe(words);
+    }
   });
 
   it("counts clips whose length is not known", () => {
