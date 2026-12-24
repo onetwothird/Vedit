@@ -355,6 +355,7 @@ export default function Edit() {
                 w0={h.w0}
                 w1={h.w1}
                 kept={kept}
+                ranges={view.kept_ranges}
                 replace={((edl.captions ?? {}) as { replace?: Record<string, string> }).replace ?? {}}
                 now={now}
                 active={tab === "transcript"}
