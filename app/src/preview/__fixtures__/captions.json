@@ -115,7 +115,7 @@
   },
   {
    "start": 3.5,
-   "end": 4.505,
+   "end": 4.4,
    "words": [
     {
      "text": "So",
@@ -138,14 +138,44 @@
      "start": 4.1,
      "end": 4.355,
      "hl_start": 4.1,
-     "hl_end": 4.505,
+     "hl_end": 4.4,
+     "speaker": null
+    }
+   ]
+  },
+  {
+   "start": 4.4,
+   "end": 5.405,
+   "words": [
+    {
+     "text": "need",
+     "start": 4.4,
+     "end": 4.655,
+     "hl_start": 4.4,
+     "hl_end": 4.7,
+     "speaker": null
+    },
+    {
+     "text": "FFmpeg",
+     "start": 4.7,
+     "end": 4.955,
+     "hl_start": 4.7,
+     "hl_end": 5.0,
+     "speaker": null
+    },
+    {
+     "text": "installed.",
+     "start": 5.0,
+     "end": 5.255,
+     "hl_start": 5.0,
+     "hl_end": 5.405,
      "speaker": null
     }
    ]
   },
   {
    "start": 5.5333,
-   "end": 5.5333,
+   "end": 6.8233,
    "words": [
     {
      "text": "Thanks",
@@ -168,29 +198,7 @@
      "start": 6.3333,
      "end": 6.6733,
      "hl_start": 6.3333,
-     "hl_end": 5.5333,
-     "speaker": null
-    }
-   ]
-  },
-  {
-   "start": 5.5333,
-   "end": 6.4233,
-   "words": [
-    {
-     "text": "Thanks",
-     "start": 5.5333,
-     "end": 5.8733,
-     "hl_start": 5.5333,
-     "hl_end": 5.9333,
-     "speaker": null
-    },
-    {
-     "text": "for",
-     "start": 5.9333,
-     "end": 6.2733,
-     "hl_start": 5.9333,
-     "hl_end": 6.4233,
+     "hl_end": 6.8233,
      "speaker": null
     }
    ]
@@ -202,7 +210,7 @@
   1.76,
   2.66,
   3.5,
-  5.53,
+  4.4,
   5.53
  ]
 }
