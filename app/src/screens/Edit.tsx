@@ -7,11 +7,14 @@ import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
 import { tourKey } from "../lib/tour";
+import PieceTimeline from "../components/PieceTimeline";
 import Timeline from "../components/Timeline";
 import TranscriptPanel from "../components/TranscriptPanel";
 import { useClipStore } from "../edit/edlStore";
 import { keptWords } from "../edit/inverse";
 import { captionSpans, wordSlot } from "../edit/lanes";
+import { laneOf } from "../edit/overlays";
+import { isTimed } from "../edit/pieces";
 import { keptRanges } from "../edit/timeline";
 import { parseAspect } from "../lib/frame";
 import { useUndoKeys } from "../edit/useUndoKeys";
@@ -52,6 +55,7 @@ export default function Edit() {
   const [keepError, setKeepError] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("transcript");
   const [layer, setLayer] = useState<string | null>(null); // the selected text or b-roll, shared by the timeline and tools
+  const [piece, setPiece] = useState<number | null>(null); // the picked piece of a clip that is cut by time
   const [outT, setOutT] = useState(0);
   const [stageBox, setStageBox] = useState({ width: 480, height: 520 });
   const player = useRef<PlayerHandle>(null);
@@ -99,6 +103,7 @@ export default function Edit() {
     if (!id || !hid) return;
     setOutT(0);
     setLayer(null);
+    setPiece(null);
     void useClipStore.getState().load(id, hid);
   }, [id, hid]);
   useEffect(() => {
@@ -199,7 +204,7 @@ export default function Edit() {
     setLayer(lid);
     if (!lid) return;
     const o = ((useClipStore.getState().view?.edl.overlays as Overlay[] | undefined) ?? []).find((x, i) => (x.id ?? `o-${i}`) === lid);
-    if (o) setTab(o.type === "text" ? "text" : "broll");
+    if (o) setTab({ text: "text", broll: "broll", fx: "effects", sounds: "effects" }[laneOf(o)] as InspectorTab);
   }, []);
   const onTogglePlay = useCallback(() => player.current?.toggle(), []);
   const onPlayFrom = useCallback((w: number) => {
@@ -253,6 +258,13 @@ export default function Edit() {
       setKeepError(true);
     }
   }
+
+  // nothing is said in a gameplay or scenery clip: it is cut by time, with a timeline of pieces and no transcript
+  const timed = isTimed(edl);
+  const spoken = ranges.some(([a, b]) => words.some((w) => w.start < b && w.end > a));
+  const shownTab: InspectorTab = timed && (tab === "transcript" || (tab === "captions" && !spoken)) ? "framing" : tab;
+  const sourceEnd = Math.max(transcript?.duration || (film ? film.every * film.count : 0), h?.end ?? 0); // how far a piece can be pulled out
+  const frame = useCallback((width: number) => <FilmFrame film={film} t={srcT} width={width} />, [film, Math.round(srcT)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const kc = keptCount(clips);
   const whole = isWhole(project?.type);
@@ -333,19 +345,24 @@ export default function Edit() {
         {ready && edl && h ? (
           <Inspector
             edl={edl}
-            tab={tab}
+            tab={shownTab}
+            piece={piece}
+            spoken={spoken}
             onTab={setTab}
             onPatch={onPatch}
             aspect={aspect}
             sharpZoom={view.sharp_zoom}
+            sourceSize={view.source_size}
             layers={{
               overlays: (edl.overlays as Overlay[] | undefined) ?? [],
               onOverlays,
               layer,
               onLayer,
               playhead: srcT,
-              t0: words[h.w0]?.start ?? h.start,
-              t1: words[h.w1] ? wordSlot(words, h.w1, h.w1)[1] : h.end,
+              t0: timed ? Math.min(...ranges.map((r) => r[0]), sourceEnd) : words[h.w0]?.start ?? h.start,
+              t1: timed ? Math.max(...ranges.map((r) => r[1]), 0) : words[h.w1] ? wordSlot(words, h.w1, h.w1)[1] : h.end,
+              frame,
+              when: timed ? (at: number) => toOutputTime(ranges, at) ?? 0 : undefined,
               onSeek: seekSource,
               suggestBroll,
             }}
@@ -384,7 +401,28 @@ export default function Edit() {
           </footer>
         </section>}
 
-        {ready && h && words.length > 0 ? (
+        {ready && timed && edl ? (
+          <PieceTimeline
+            edl={edl}
+            film={film}
+            sourceEnd={sourceEnd}
+            music={musicPath(edl)}
+            playhead={outT}
+            onSeek={(s) => player.current?.seekOutput(s)}
+            onPieces={(items) => onPatch("clips", { items })}
+            piece={piece}
+            onPiece={setPiece}
+            onCut={(i) => { setPiece(i); setTab("transition"); }}
+            overlays={(edl.overlays as Overlay[] | undefined) ?? []}
+            onOverlays={onOverlays}
+            onUndo={() => useClipStore.getState().undo()}
+            onRedo={() => useClipStore.getState().redo()}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            layer={layer}
+            onLayer={onLayer}
+          />
+        ) : ready && h && words.length > 0 ? (
           <Timeline
             words={words}
             w0={h.w0}

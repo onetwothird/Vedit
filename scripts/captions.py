@@ -42,16 +42,21 @@ SINGLE_WEIGHT = {"Anton", "Bebas Neue", "Bangers", "Archivo Black", "Permanent M
 
 
 TEXT_FONT = Path(__file__).resolve().parent.parent / "fonts" / "Poppins-Bold.ttf"  # the editor's text layers
+TEXT_FONTS = {f: TEXT_FONT.with_name(name) for f, name in (  # the fonts a text layer can use, all in fonts/
+    ("Poppins", "Poppins-Bold.ttf"), ("Montserrat ExtraBold", "Montserrat-ExtraBold.ttf"), ("Anton", "Anton-Regular.ttf"),
+    ("Bebas Neue", "BebasNeue-Regular.ttf"), ("Archivo Black", "ArchivoBlack-Regular.ttf"), ("Bangers", "Bangers-Regular.ttf"),
+    ("Permanent Marker", "PermanentMarker-Regular.ttf"), ("Pacifico", "Pacifico-Regular.ttf"),
+    ("DM Serif Display", "DMSerifDisplay-Regular.ttf"))}
 
 
 @functools.lru_cache(maxsize=256)
-def text_font_has(text: str) -> bool:
+def text_font_has(text: str, path: Path = TEXT_FONT) -> bool:
     """The text layers' font has every letter of `text`. render.py draws such a layer with ffmpeg's drawtext, which knows
     only one font and shows an empty box for a letter it lacks (₱, Japanese, Arabic, an emoji); any other layer is
     drawn here, where libass finds a font for each letter. True when it cannot be told (no Pillow, no font file)."""
     try:
         from PIL import ImageFont
-        font = ImageFont.truetype(str(TEXT_FONT), 40)
+        font = ImageFont.truetype(str(path), 40)
         missing = bytes(font.getmask("\U0010ffff"))
         return not is_rtl(text) and all(bytes(font.getmask(c)) != missing for c in set(text) if not c.isspace())
     except Exception:

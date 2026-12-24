@@ -48,7 +48,7 @@ def test_patch_sets_and_clears_the_transition():
     assert "transition" not in e
 
 
-@pytest.mark.parametrize("patch", [{"type": "dissolve"}, {"type": "whip", "duration": 9}, {"style": "fast"},
+@pytest.mark.parametrize("patch", [{"type": "teleport"}, {"type": "whip", "duration": 9}, {"style": "fast"},
                                    {"duration": -1}])
 def test_patch_refuses_bad_transitions(patch):
     with pytest.raises(ValueError):
@@ -163,7 +163,7 @@ def test_a_cut_too_short_for_a_transition_is_joined_plainly():
     from render import join_graph, plan_transitions
     tl = fake_tl([2.0, 1 / 30, 2.0])
     g = join_graph(tl, plan_transitions(tl))
-    assert "[s0][s1]concat=n=2:v=1:a=0[x1]" in g and "[x1][s2]concat=n=2:v=1:a=0[x2]" in g
+    assert "[s0][s1]concat=n=2:v=1:a=0,settb=1/30[x1]" in g and "[x1][s2]concat=n=2:v=1:a=0,settb=1/30[x2]" in g
 
 
 # ---------- a real render ----------

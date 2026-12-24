@@ -12,7 +12,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Iterator
 
-from edl import RESOLUTIONS, TRANSITION_RANGE, TRANSITIONS, parse_aspect
+from edl import MAX_FADE, RESOLUTIONS, TRANSITION_RANGE, parse_aspect
+from looks import ANIMS, EFFECTS, FILTERS, SOUNDS, TRANSITIONS
 
 MAX_CLIPS = 5000
 MAX_OVERLAYS = 100
@@ -185,6 +186,7 @@ def _aspect(v, where) -> None:
 COLOR_KEYS: dict[str, Rule] = {
     "brightness": num(-1, 1), "contrast": num(0, 3), "saturation": num(0, 3), "gamma": num(0.1, 10),
     "lut": path, "sharpen": flag, "vignette": flag,
+    "filter": one_of(*FILTERS), "filter_strength": unit, "warmth": num(-1, 1),
 }
 OUTPUT_KEYS: dict[str, Rule] = {
     "path": text(1000, empty=True), "aspect": _aspect, "resolution": one_of(*RESOLUTIONS), "fps": num(1, 60),
@@ -212,11 +214,12 @@ CLIP_KEYS: dict[str, Rule] = {
     "crop_x": lambda v, w: None if v == "auto" else unit(v, w), "crop_y": unit, "focus": pair(unit),
     "zoom": lambda v, w: _ZOOM(v, w) if isinstance(v, dict) else num(1, 10)(v, w),
     "fit": one_of(*FITS), "audio_src": alias, "mute": flag, "volume": volume, "fade_in": fade, "fade_out": fade,
-    "color": obj(COLOR_KEYS), "captions": flag, "note": text(500, lines=True, empty=True),
+    "color": obj(COLOR_KEYS), "captions": flag, "note": text(500, lines=True, empty=True), "flip": flag,
+    "transition": obj({"type": one_of(*TRANSITIONS), "duration": num(*TRANSITION_RANGE)}, need=("type",)),
 }
 _BUMPER = obj({"path": path, "in": clock, "out": clock, "duration": seconds, "fade_in": fade, "fade_out": fade,
                "note": text(500, empty=True)}, need=("path",))
-_LAYER: dict[str, Rule] = {"id": matching(LAYER_ID, "a plain id"), "type": one_of("text", "image", "video", "audio"),
+_LAYER: dict[str, Rule] = {"id": matching(LAYER_ID, "a plain id"), "type": one_of("text", "image", "video", "audio", "effect", "sound"),
                            "at": anchor, "note": text(500, lines=True, empty=True)}
 _LENGTH = num(0.01, MAX_TIME)
 _MEDIA = {**_LAYER, "path": path, "duration": either(_LENGTH, one_of("full"), want="seconds or full"),
@@ -224,11 +227,14 @@ _MEDIA = {**_LAYER, "path": path, "duration": either(_LENGTH, one_of("full"), wa
           "fade": fade, "opacity": unit, "src_in": seconds}
 OVERLAY_KEYS: dict[str, dict[str, Rule]] = {
     "layer": {**_LAYER, "text": text(1000, lines=True), "duration": _LENGTH, "size": num(0.1, 5),
-              "position": one_of("top", "center", "bottom")},
+              "position": one_of("top", "center", "bottom"), "color": color, "box": flag, "anim": one_of(*ANIMS),
+              "font": font},
     "text": {**_LAYER, "text": text(1000, lines=True), "duration": _LENGTH, "size": num(4, 1000),
              "position": one_of(*TEXT_POSITIONS), "color": color},
     "image": _MEDIA, "video": _MEDIA,
     "audio": {**_LAYER, "path": path, "duration": _LENGTH, "src_in": seconds, "volume": volume},
+    "effect": {**_LAYER, "effect": one_of(*EFFECTS), "duration": _LENGTH, "strength": unit},
+    "sound": {**_LAYER, "sound": one_of(*SOUNDS), "duration": _LENGTH, "volume": num(0, 2)},
 }
 
 
@@ -237,7 +243,7 @@ def overlay(v, where) -> None:
         raise _bad(where, "an object")
     kind = v.get("type")
     _LAYER["type"](kind, f"{where}.type")
-    need = ("text",) if kind == "text" else ("path",)
+    need = {"text": ("text",), "effect": ("effect",), "sound": ("sound",)}.get(kind, ("path",))
     if v.get("mode") == "insert":
         need += ("duration",)
         if v.get("duration") == "full":
@@ -249,7 +255,7 @@ def _transition(v, where) -> None:
     one = one_of(*TRANSITIONS)
     if isinstance(v, str):
         return one(v, where)
-    obj({"type": one, "duration": num(*TRANSITION_RANGE)})(v, where)
+    obj({"type": one, "duration": num(*TRANSITION_RANGE), "fade_in": num(0, MAX_FADE), "fade_out": num(0, MAX_FADE)})(v, where)
 
 
 def _source(v, where) -> None:
@@ -263,7 +269,8 @@ EDL_KEYS: dict[str, Rule] = {
     "sources": mapping(alias, _source, MAX_SOURCES), "output": obj(OUTPUT_KEYS),
     "clips": items(obj(CLIP_KEYS), MAX_CLIPS), "captions": obj(CAPTION_KEYS), "audio": obj(AUDIO_KEYS),
     "color": obj(COLOR_KEYS), "overlays": items(overlay, MAX_OVERLAYS), "transition": _transition,
-    "fit": one_of(*FITS), "pad": pair(num(0, 60)), "intro": either(path, _BUMPER, want="a video file"),
+    "fit": one_of(*FITS), "fit_size": unit, "fit_x": unit, "fit_y": unit,
+    "pad": pair(num(0, 60)), "intro": either(path, _BUMPER, want="a video file"),
     "outro": either(path, _BUMPER, want="a video file"), "brand": path, "note": text(500, empty=True),
     "chapters": items(obj({"at": anchor, "title": text(200)}, need=("title",)), MAX_CHAPTERS),
 }
@@ -278,7 +285,7 @@ def check(edl: dict) -> None:
 
 def check_patch(edl: dict, section: str) -> None:
     """The settings one PATCH changed, so a bad value is refused when it is made and never blocks other edits."""
-    keys = {"framing": ("clips", "fit")}.get(section, (section,))
+    keys = {"framing": ("clips", "fit", "fit_size", "fit_x", "fit_y")}.get(section, (section,))
     for k in keys:
         if edl.get(k) is not None:
             EDL_KEYS[k](edl[k], k)

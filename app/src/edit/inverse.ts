@@ -2,7 +2,7 @@
 // trip restores the kept word set (and so kept_ranges) however much of the range was already cut.
 
 import type { ClipPiece, Edl } from "../engine/types";
-import { applyOp, type Op } from "./timeline";
+import { applyOp, FIT_KEYS, type Op } from "./timeline";
 
 export interface HistoryEntry {
   op: Op;
@@ -44,7 +44,8 @@ function previous(edl: Edl, op: Extract<Op, { op: "patch" }>): Record<string, un
   for (const k of Object.keys(op.patch)) {
     let v: unknown;
     if (op.section === "overlays") v = edl.overlays;
-    else if (op.section === "framing") v = k === "fit" ? edl.fit : (edl.clips[0] as Record<string, unknown> | undefined)?.[k];
+    else if (op.section === "clips") v = edl.clips;
+    else if (op.section === "framing") v = FIT_KEYS.includes(k) ? edl[k] : (edl.clips[0] as Record<string, unknown> | undefined)?.[k];
     else v = ((edl[op.section] ?? {}) as Record<string, unknown>)[k];
     prev[k] = v === undefined ? null : v; // null = the key was absent; the server drops it
   }

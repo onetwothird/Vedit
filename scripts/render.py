@@ -24,9 +24,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import captions as cap  # noqa: E402
+import sfx  # noqa: E402
 from common import even, ffmpeg_bin, ffprobe, filter_path, need, number, parse_time, progress, ts  # noqa: E402
-from captions import TEXT_FONT, text_font_has  # noqa: E402
-from edl import Timeline  # noqa: E402
+from captions import TEXT_FONT, TEXT_FONTS, text_font_has  # noqa: E402
+from edl import Timeline, transition_of  # noqa: E402
+from looks import ANIM_TIME, EFFECT_STRENGTH, EFFECTS, XFADE, color_look, color_look_filters, effect_graph  # noqa: E402
 
 
 
@@ -34,12 +36,12 @@ TEXT_Y = {"top": "h*0.12", "center": "(h-text_h)/2", "bottom": "h*0.70-text_h"}
 TEXT_WIDTH = 0.88  # of the frame: the box, padding included, stays inside this (the preview's left/right 6%)
 
 
-def wrap_text(text: str, fs: int, max_w: float) -> str:
+def wrap_text(text: str, fs: int, max_w: float, path: Path = TEXT_FONT) -> str:
     """Break text into lines that fit max_w pixels in the text font at size fs, at spaces (a word longer than a line
     gets a line of its own). Line breaks the user typed are kept. Without the font file or Pillow, one line."""
     try:
         from PIL import ImageFont
-        font = ImageFont.truetype(str(TEXT_FONT), fs)
+        font = ImageFont.truetype(str(path), fs)
     except Exception:
         return text
     out = []
@@ -57,7 +59,8 @@ def wrap_text(text: str, fs: int, max_w: float) -> str:
 
 
 def _text_overlays(tl, fc: list[str], vlab: str, OW: int, OH: int) -> str:
-    """The editor's text layers as drawtext filters: white bold text on a dark box, centred, at the top, middle or bottom. The text
+    """The editor's text layers as drawtext filters, centred, at the top, middle or bottom: in the layer's font and colour, on a
+    dark box or with a dark outline, coming in the way its "anim" says (the preview's overlayText does the same). The text
     goes through a file so nothing in it can break the filter graph; expansion is off so % is literal."""
     # the editor's text layers (they carry an id) whose letters the font has, see captions.text_font_has; hand-written text overlays go through the captions file instead
     items = [o for o in (tl.edl.get("overlays") or []) if o.get("type") == "text" and o.get("id")
@@ -66,8 +69,11 @@ def _text_overlays(tl, fc: list[str], vlab: str, OW: int, OH: int) -> str:
         return vlab
     cache = tl.dir / ".render_cache"
     cache.mkdir(parents=True, exist_ok=True)
-    font = f":fontfile='{filter_path(TEXT_FONT)}'" if TEXT_FONT.exists() else ""
     for k, ov in enumerate(items):
+        face = TEXT_FONTS.get(str(ov.get("font")), TEXT_FONT)
+        if not face.exists() or not text_font_has(str(ov.get("text", "")), face):  # a letter that font lacks: the plain one has it
+            face = TEXT_FONT
+        font = f":fontfile='{filter_path(face)}'" if face.exists() else ""
         at = tl.anchor(ov.get("at", 0))
         if at is None:
             print(f"[render] text overlay {k} anchored to a cut moment — skipped", file=sys.stderr)
@@ -76,10 +82,22 @@ def _text_overlays(tl, fc: list[str], vlab: str, OW: int, OH: int) -> str:
         txt = cache / f"text{k}.txt"
         fs = max(12, round(OH * 0.05 * float(ov.get("size", 1))))
         pad = max(6, fs // 3)
-        txt.write_text(wrap_text(str(ov.get("text", "")), fs, OW * TEXT_WIDTH - 2 * pad), encoding="utf-8")
+        txt.write_text(wrap_text(str(ov.get("text", "")), fs, OW * TEXT_WIDTH - 2 * pad, face), encoding="utf-8")
         y = TEXT_Y.get(ov.get("position", "top"), TEXT_Y["top"])
-        fc.append(f"[{vlab}]drawtext=textfile='{filter_path(txt)}'{font}:expansion=none:fontsize={fs}:fontcolor=white:"
-                  f"text_align=C:box=1:boxcolor=black@0.55:boxborderw={pad}:x=(w-text_w)/2:y={y}:"
+        rgb = str(ov.get("color", "#FFFFFF")).lstrip("#")
+        if not re.fullmatch(r"[0-9A-Fa-f]{6}", rgb):
+            raise ValueError("text color must look like #FFD400")
+        style = (f"borderw={max(2, round(fs / 14))}:bordercolor=black" if ov.get("box") is False
+                 else f"box=1:boxcolor=black@0.55:boxborderw={pad}")
+        anim, u, move = ov.get("anim", "none"), f"(t-{at:.3f})", ""
+        if anim in ("fade", "rise", "drop"):
+            style += f":alpha='min(1,max(0,min({u}/{ANIM_TIME},({at + dur:.3f}-t)/{ANIM_TIME})))'"
+        elif anim == "blink":
+            style += f":alpha='if(lt(mod({u},0.8),0.5),1,0)'"
+        if anim in ("rise", "drop"):
+            move = f"{'+' if anim == 'rise' else '-'}h*0.04*pow(1-min(1,max(0,{u}/{ANIM_TIME})),2)"
+        fc.append(f"[{vlab}]drawtext=textfile='{filter_path(txt)}'{font}:expansion=none:fontsize={fs}:fontcolor=0x{rgb}:"
+                  f"text_align=C:{style}:x=(w-text_w)/2:y='{y}{move}':"
                   f"enable='between(t,{at:.3f},{at + dur:.3f})'[vt{k}]")
         vlab = f"vt{k}"
     return vlab
@@ -98,7 +116,7 @@ def atempo_chain(speed: float) -> list[str]:
 
 
 def color_filters(c: dict, d: str | Path) -> list[str]:
-    f = []
+    f = color_look_filters(color_look(c.get("filter"), number(c.get("filter_strength", 1)), number(c.get("warmth", 0))))
     eq = {k: c[k] for k in ("brightness", "contrast", "saturation", "gamma") if k in c}
     if eq:
         f.append("eq=" + ":".join(f"{k}={number(v)}" for k, v in eq.items()))
@@ -121,24 +139,34 @@ WHIP_BLUR = 0.035  # of the output width: the directional blur's radius while th
 
 def plan_transitions(tl: Timeline) -> list[dict]:
     """Set each clip's video handles (c["head"], c["tail"], output seconds) and return one entry per cut that gets a
-    transition: {"after": clip position, "at": cut time, "half": seconds each side}. A transition is never longer than
-    either clip it joins, and is snapped to whole frames; a hard cut (or a cut too short for one frame) gets nothing."""
+    transition: {"after": clip position, "at": cut time, "half": seconds each side, "type"}. A clip's own "transition" (into
+    it) comes before the edit's. A transition is never longer than either clip it joins, and is snapped to whole frames; a hard cut (or a cut too short for one frame) gets nothing."""
     tr = getattr(tl, "transition", None) or {"type": "none", "duration": 0.0}
     F = tl.out["fps"]
     for c in tl.clips:
         c["head"] = c["tail"] = 0.0
-    if tr["type"] == "none":
-        return []
     cuts = []
     for k in range(len(tl.clips) - 1):
         a, b = tl.clips[k], tl.clips[k + 1]
-        frames = int(min(tr["duration"] / 2, a["dur"] / 2, b["dur"] / 2) * F + 1e-6)
+        x = transition_of(b) if b.get("transition") else tr
+        if x["type"] == "none":
+            continue
+        frames = int(min(x["duration"] / 2, a["dur"] / 2, b["dur"] / 2) * F + 1e-6)
         if frames < 1:
             continue
         half = frames / F
         a["tail"], b["head"] = half, half
-        cuts.append({"after": k, "at": a["t1"], "half": half})
+        cuts.append({"after": k, "at": a["t1"], "half": half, "type": x["type"]})
     return cuts
+
+
+def fit_box(sw: int, sh: int, W: int, H: int, size: float = 0.0, x: float = 0.5, y: float = 0.5) -> tuple[int, int, int, int]:
+    """(w, h, left, top) of a picture that keeps its shape inside a W x H frame. size: 0 shows all of it, 1 fills the frame.
+    x, y: 0 puts it against the left or top edge (or, where it is larger than the frame, shows that edge), 1 the other."""
+    whole, fill = min(W / sw, H / sh), max(W / sw, H / sh)
+    s = whole + (fill - whole) * size
+    w, h = max(2, even(round(sw * s))), max(2, even(round(sh * s)))
+    return w, h, round((W - w) * x), round((H - h) * y)
 
 
 def video_chain(tl: Timeline, c: dict) -> str:
@@ -160,15 +188,22 @@ def video_chain(tl: Timeline, c: dict) -> str:
     zfrom, zto = (number(z.get("from", 1.0)), number(z.get("to", 1.15))) if isinstance(z, dict) else (float(z), float(z))
     pan = isinstance(z, dict) and ("focus_from" in z or "focus_to" in z)
     animated = zfrom != zto or pan
-    if fit in ("pad", "blur") and abs(sw / sh - r) > 0.02:
-        fg = f"scale={OW}:{OH}:force_original_aspect_ratio=decrease"
+    fitted = fit in ("pad", "blur") and abs(sw / sh - r) > 0.02
+    if c.get("flip") and fitted:  # the picture keeps its place in the frame, mirrored
+        f.append("hflip")
+    if fitted:
+        w, h, x, y = fit_box(sw, sh, OW, OH, number(tl.edl.get("fit_size", 0.0)), number(tl.edl.get("fit_x", 0.5)),
+                             number(tl.edl.get("fit_y", 0.5)))
+        fg = f"scale={w}:{h}:flags=lanczos"
         if fit == "pad":
-            f += [fg, f"pad={OW}:{OH}:(ow-iw)/2:(oh-ih)/2:black"]
+            f += [fg, f"crop={min(w, OW)}:{min(h, OH)}:{max(0, -x)}:{max(0, -y)}",
+                  f"pad={OW}:{OH}:{max(0, x)}:{max(0, y)}:black", "setsar=1"]
         else:  # blurred background fill
-            pre = ",".join(f)
-            return (f"{pre},split[ba][bb];[ba]scale={OW}:{OH}:force_original_aspect_ratio=increase,"
-                    f"crop={OW}:{OH},boxblur=30:2,eq=brightness=-0.08[bg];[bb]{fg}[fg];"
-                    f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1" + tail(tl, c))
+            # blurred at a quarter of the size and enlarged: it looks the same as blurring every pixel and takes a quarter of the time
+            pre, bw, bh = ",".join(f), even(OW / 4), even(OH / 4)
+            return (f"{pre},split[ba][bb];[ba]scale={bw}:{bh}:force_original_aspect_ratio=increase:flags=area,"
+                    f"crop={bw}:{bh},boxblur=8:2,eq=brightness=-0.08,scale={OW}:{OH}:flags=bicubic[bg];[bb]{fg}[fg];"
+                    f"[bg][fg]overlay={x}:{y},setsar=1" + tail(tl, c))
     else:
         if sw / sh > r:
             cw, ch = sh * r, sh
@@ -208,6 +243,8 @@ def video_chain(tl: Timeline, c: dict) -> str:
                   f":d=1:s={OW}x{OH}:fps={F}"]
         else:
             f.append(f"scale={OW}:{OH}:flags=lanczos")
+        if c.get("flip"):  # mirrored after the crop, so what was in the frame stays in it
+            f.append("hflip")
         f.append("setsar=1")
     return ",".join(f) + tail(tl, c)
 
@@ -327,10 +364,25 @@ def render_segments(tl: Timeline, cache: Path, preview: bool, jobs: int) -> list
     return [o for _, o in work]
 
 
+def effect_spans(tl: Timeline) -> list[dict]:
+    """The edit's effects in output time; one whose moment was cut is left out."""
+    out = []
+    for ov in tl.edl.get("overlays") or []:
+        if ov.get("type") != "effect":
+            continue
+        at = tl.anchor(ov.get("at", 0))
+        if at is None or ov.get("effect") not in EFFECTS:
+            print(f"[render] effect {ov.get('effect')} skipped: its moment was cut", file=sys.stderr)
+            continue
+        out.append({"effect": ov["effect"], "a": at, "b": min(tl.duration, at + number(ov.get("duration", 1))),
+                    "s": min(1.0, max(0.0, number(ov.get("strength", EFFECT_STRENGTH))))})
+    return out
+
+
 def join_graph(tl: Timeline, cuts: list[dict]) -> list[str]:
     """Filters that join the segments (inputs 0..n-1) into [vjoin] and [ajoin] with the transitions in `cuts`: the
     pictures overlap by each cut's handles through xfade; the audio drops its silent handles and is joined end to end."""
-    kind = tl.transition["type"]
+    whips = [x for x in cuts if x["type"] == "whip"]
     W, F = tl.out["width"], tl.out["fps"]
     fc = []
     for i, c in enumerate(tl.clips):  # a time base of one frame, so every offset below lands on a whole frame
@@ -342,16 +394,16 @@ def join_graph(tl: Timeline, cuts: list[dict]) -> list[str]:
         x = next((x for x in cuts if x["after"] == i - 1), None)
         nxt = f"x{i}"
         if x is None:
-            fc.append(f"[{cur}][s{i}]concat=n=2:v=1:a=0[{nxt}]")
+            fc.append(f"[{cur}][s{i}]concat=n=2:v=1:a=0,settb=1/{F}[{nxt}]")  # concat resets the time base, and xfade needs both sides equal
         else:
-            name = "fade"
-            if kind == "whip":  # whips alternate direction, like a camera swung back and forth
-                name = "slideleft" if cuts.index(x) % 2 == 0 else "slideright"
+            name = XFADE[x["type"]]
+            if x in whips and whips.index(x) % 2:  # whips alternate direction, like a camera swung back and forth
+                name = "slideright"
             fc.append(f"[{cur}][s{i}]xfade=transition={name}:duration={2 * x['half']:.6f}"
                       f":offset={x['at'] - x['half']:.6f}[{nxt}]")
         cur = nxt
-    if kind == "whip" and cuts:
-        on = "+".join(f"between(t,{x['at'] - x['half']:.4f},{x['at'] + x['half']:.4f})" for x in cuts)
+    if whips:
+        on = "+".join(f"between(t,{x['at'] - x['half']:.4f},{x['at'] + x['half']:.4f})" for x in whips)
         fc.append(f"[{cur}]dblur=angle=0:radius={max(2, round(W * WHIP_BLUR))}:enable='{on}'[vjoin]")
     else:
         fc.append(f"[{cur}]null[vjoin]")
@@ -372,6 +424,9 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         lst.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         inputs = ["-f", "concat", "-safe", "0", "-i", str(lst)]
         fc, vlab, alab0, n_in = [], "0:v", "0:a", 1
+
+    lines, vlab = effect_graph(effect_spans(tl), vlab, OW, OH, tl.out["fps"])  # under b-roll, text and captions
+    fc += lines
 
     for k, ov in enumerate(o for o in (tl.edl.get("overlays") or [])
                            if o.get("type") in ("image", "video") and o.get("mode") != "insert"):  # inserts are spliced in after
@@ -414,7 +469,10 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         fd = f":fontsdir='{filter_path(fonts)}'" if fonts.exists() else ""
         fc.append(f"[{vlab}]ass='{ass.name}'{fd}[vcap]")
         vlab = "vcap"
-    fc.append(f"[{vlab}]format=yuv420p[vout]")
+    fade_in, fade_out = getattr(tl, "fades", (0.0, 0.0))
+    ends = [f"fade=t=in:st=0:d={fade_in:g}"] if fade_in else []
+    ends += [f"fade=t=out:st={max(0.0, D - fade_out):.3f}:d={fade_out:g}"] if fade_out else []
+    fc.append(f"[{vlab}]{','.join([*ends, 'format=yuv420p'])}[vout]")
 
     au = {"normalize": True, "target_lufs": -14, "voice_polish": True, "denoise": False,
           **(tl.edl.get("audio") or {})}
@@ -425,7 +483,7 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         af += ["acompressor=threshold=-21dB:ratio=3:attack=5:release=150:makeup=2",
                "equalizer=f=3500:t=q:w=1.2:g=2"]
     fc.append(f"[{alab0}]{','.join(af)}[voice0]")
-    sfx = []
+    added = []
     for k, ov in enumerate(o for o in (tl.edl.get("overlays") or []) if o.get("type") == "audio"):
         at = tl.anchor(ov.get("at", 0))
         if at is None:
@@ -436,10 +494,20 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         ms = int(round(at * 1000))
         fc.append(f"[{n_in}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
                   f"volume={number(ov.get('volume', 0.8))},adelay={ms}|{ms}[sfx{k}]")
-        sfx.append(f"[sfx{k}]")
+        added.append(f"[sfx{k}]")
         n_in += 1
-    if sfx:
-        fc.append(f"[voice0]{''.join(sfx)}amix=inputs={len(sfx) + 1}:normalize=0:duration=first[voice]")
+    for k, ov in enumerate(o for o in (tl.edl.get("overlays") or []) if o.get("type") == "sound"):
+        at = tl.anchor(ov.get("at", 0))
+        if at is None:
+            continue
+        inputs += ["-i", str(sfx.sound_file(ov["sound"], wd / ".render_cache"))]
+        ms = int(round(at * 1000))
+        fc.append(f"[{n_in}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                  f"volume={number(ov.get('volume', 0.8))},adelay={ms}|{ms}[snd{k}]")
+        added.append(f"[snd{k}]")
+        n_in += 1
+    if added:
+        fc.append(f"[voice0]{''.join(added)}amix=inputs={len(added) + 1}:normalize=0:duration=first[voice]")
     else:
         fc.append("[voice0]anull[voice]")
     alab = "voice"
@@ -460,6 +528,11 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
             fc.append("[voice][mus]amix=inputs=2:normalize=0:duration=first[mix]")
         alab = "mix"
         n_in += 1
+    if ends:
+        af = ([f"afade=t=in:st=0:d={fade_in:g}"] if fade_in else []) + (
+            [f"afade=t=out:st={max(0.0, D - fade_out):.3f}:d={fade_out:g}"] if fade_out else [])
+        fc.append(f"[{alab}]{','.join(af)}[faded]")
+        alab = "faded"
     if au.get("normalize", True):
         fc.append(f"[{alab}]loudnorm=I={number(au.get('target_lufs', -14))}:TP=-1.5:LRA=11,aresample=48000[aout]")
     else:
@@ -637,7 +710,7 @@ def render_one(edl: str, aspect: str | None, a) -> Path:
 
     tl.cuts = cuts = plan_transitions(tl)
     if cuts:
-        print(f"[render] {len(cuts)} {tl.transition['type']} transitions", file=sys.stderr)
+        print(f"[render] {len(cuts)} transition(s)", file=sys.stderr)
     segs = render_segments(tl, tl.dir / ".render_cache", a.preview, a.jobs)
     ass, n = cap.write(tl, tl.dir / ("captions.ass" if not aspect else f"captions_{aspect.replace(':', 'x')}.ass"))
     if ass:

@@ -41,19 +41,26 @@ const TARGETS: Record<TourScreen, string[][]> = {
 const OWN: Partial<Record<TourScreen, readonly GuideKey[]>> = {
   import: ["game", "tutorial", "webinar", "event"],
   pick: ["game", "event"],
-  edit: ["tutorial"],
+  edit: ["game", "tutorial", "event"],
+};
+
+// first steps that are about something else altogether in a category: they have their own title and place to point at
+const FIRST: Partial<Record<TourScreen, Partial<Record<GuideKey, string[]>>>> = {
+  edit: { game: [".ed-tl"], event: [".ed-tl"] }, // cut by time on the timeline: there is no transcript to edit
 };
 
 /** The steps of a screen's tour. Step 1 has the category's own words where it has them. */
 export function tourSteps(screen: TourScreen, key: GuideKey = "clip"): TourStep[] {
-  return TARGETS[screen].map((targets, i) => {
+  const first = FIRST[screen]?.[key];
+  return TARGETS[screen].flatMap((targets, i) => {
     const n = i + 1;
     const own = n === 1 && (OWN[screen] ?? []).includes(key);
-    return {
-      targets,
-      titleKey: `tour.${screen}.${n}.title`,
+    if (n > 1 && first && targets.some((s) => first.includes(s))) return []; // step 1 showed it already
+    return [{
+      targets: n === 1 && first ? first : targets,
+      titleKey: n === 1 && first ? `tour.${screen}.1.${key}.title` : `tour.${screen}.${n}.title`,
       textKey: own ? `tour.${screen}.${n}.${key}.text` : `tour.${screen}.${n}.text`,
-    };
+    }];
   });
 }
 

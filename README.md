@@ -56,8 +56,10 @@ Every edit is stored as a plain JSON file (`edl.json`, an *edit decision list*).
 - **Platform presets.** YouTube, Shorts, TikTok, Reels, LinkedIn (square), podcast, tutorial.
 - **Multi-format export.** Render one edit as 16:9, 9:16, 1:1 and 4:5, with face-aware cropping.
 - **Overlays.** Titles, lower thirds, b-roll, picture-in-picture, images, sound effects.
-- **Motion and color.** Ken Burns zoom and pan, speed ramps, fades, color adjustment, 3D LUTs.
-- **Transitions.** Crossfade or whip between cuts, centred on each cut so the clip keeps its length.
+- **Gameplay stays whole.** A wide recording fits a vertical frame with a blurred copy behind it, and you set its size and place.
+- **Motion and color.** Ken Burns zoom and pan, slow motion and speed per piece, fades, 20 filters with a strength, color adjustment, 3D LUTs.
+- **Transitions.** 27 of them, such as crossfade, whip, slides, wipes and zoom: one for every cut, or a different one on each.
+- **Effects and sounds.** 15 effects, such as shake, glitch, VHS and zoom punch, and 10 sounds, such as boom, whoosh and riser, dragged on the timeline.
 - **B-roll suggestions.** Finds the moments the transcript names a thing or place and matching photos or clips in a folder.
 - **B-roll modes.** Each layer is a *Cover* (full screen over the video), a *Small window* (a corner, the default for new drops) or an *Insert* (the main video pauses, the b-roll plays full screen with its own sound, then the video continues; captions and chapters shift to match).
 
@@ -276,17 +278,23 @@ tours off or replays them all.
    |---|---|
    | Transcript | Click a word to cut it or fix its spelling; crossed-out words are removed |
    | Captions | Style, font, size, all caps, exact words at a time, text and highlight colour, outline, shadow, word bounce, position; Reset look |
-   | Text | Add text at the playhead, type it, place it top, middle or bottom, copy or delete it |
+   | Text | Add text at the playhead, type it, choose its font, colour, box or outline and how it comes in, place it top, middle or bottom, copy or delete it |
    | B-roll | A photo or video over the clip as a cover, a small window or an insert that pauses the main video, with a fade. **Suggest b-roll** finds the moments the clip names a thing or place and the photos or videos in a folder you pick that show it (by file name, and by meaning with an AI key; only the words and file names are sent) |
+   | Effects | 15 effects and 10 sounds at the playhead; drag them on the timeline to change when they play and for how long |
    | Sound | Loudness, voice polish, noise reduction, background music |
-   | Framing | Shape (9:16, 1:1, 4:5, 16:9 or your own, from 1:3 to 3:1), resolution (480p to 4K), face tracking, zoom, where the picture sits, crop or blur or pad |
-   | Color | Brightness, contrast, saturation, sharpen, vignette |
-   | Speed | 1× to 2×; voices keep their pitch, captions and layers stay on their words |
-   | Transition | Cut, crossfade or whip between kept pieces, with a length; shown in the export |
+   | Framing | Shape (9:16, 1:1, 4:5, 16:9 or your own, from 1:3 to 3:1), resolution (480p to 4K), face tracking, zoom, fill, blurred background or bars, the size and place of the picture |
+   | Color | 20 filters with a strength, warmth, brightness, contrast, saturation, sharpen, vignette |
+   | Speed | 0.5× to 2×, or 0.25× to 4× for each piece of a gameplay clip; voices keep their pitch, captions and layers stay on their words |
+   | Transition | A cut or one of 27 transitions, with a length; fade in from black and out to black |
 
-   The timeline under the player has split, trim, delete, undo and redo, zoom, and lanes for text and b-roll you
-   can drag. The preview shows what the export will draw: the same cuts, speed, captions, text, b-roll and colour
-   (sharpen shows in the export only).
+   The timeline under the player has split, trim, delete, undo and redo, zoom, and lanes for text, b-roll, effects and
+   sounds you can drag. Gameplay and event clips are cut by time: split a piece with **S**, drag it to move it, pull its edges to
+   trim it, and press the mark on a cut to give that cut its own transition. The preview shows what the export will draw: the
+   same cuts, speed, captions, text, b-roll, colour, effects and sounds (sharpen shows in the export only, and during a
+   transition the preview holds the outgoing picture still).
+
+   <img src="docs/images/gameplay.png" alt="The gameplay editor: the whole picture in a 9:16 frame over a blurred copy, and a timeline of pieces with effects, sounds and text" width="800">
+
 4. **Export.** Every kept clip is rendered to a folder next to your video, `<video name> - Vedit`.
 
    <img src="docs/images/export.png" alt="Export: the kept clips, formats (9:16, 1:1, 16:9), quality, subtitles and thumbnails" width="800">
@@ -532,7 +540,9 @@ See [`docs/USAGE.md`](docs/USAGE.md) for a step-by-step guide.
 
 ## Roadmap
 
-- [x] Crossfade and whip transitions
+- [x] Transitions, filters, effects and sound effects
+- [x] Split, trim, reorder and slow down gameplay by time
+- [ ] Keyframes, freeze frames and reverse playback
 - [x] Automatic b-roll suggestions from the transcript
 - [ ] Speaker diarization for single-microphone podcasts
 - [x] Karaoke and emoji caption styles

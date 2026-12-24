@@ -108,6 +108,27 @@ const ratio = (a: Aspect): number => {
 const pct = (f: number): string => `${Math.round(f * 1e6) / 1e4}%`;
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
+/** Where the whole picture sits when it does not fill the frame. size: 0 shows all of it, 1 fills the frame; x, y: 0 is the
+    left or top, 1 the right or bottom (scripts/render.py fit_box). */
+export interface FitPlace { size: number; x: number; y: number }
+const CENTRED: FitPlace = { size: 0, x: 0.5, y: 0.5 };
+
+export function fitPlace(edl: Edl): FitPlace {
+  const n = (v: unknown, d: number): number => (typeof v === "number" ? clamp(v, 0, 1) : d);
+  return { size: n(edl.fit_size, 0), x: n(edl.fit_x, 0.5), y: n(edl.fit_y, 0.5) };
+}
+
+/** The picture as fractions of the frame: its size, and its left and top edges. S and A are width / height. */
+export function fitBox(S: number, A: number, { size, x, y }: FitPlace): { w: number; h: number; left: number; top: number } {
+  const k = 1 + (Math.max(S / A, A / S) - 1) * size;
+  const w = k * (S >= A ? 1 : S / A);
+  const h = k * (S >= A ? A / S : 1);
+  return { w, h, left: (1 - w) * x, top: (1 - h) * y };
+}
+
+/** Whether the picture and the frame differ enough in shape for the fit to matter (render.video_chain). */
+export const shapesDiffer = (S: number, A: number): boolean => Math.abs(S - A) > 0.02;
+
 /**
  * Style for the <video> inside a frame of shape `aspect` (the frame is position:relative, overflow:hidden). The video
  * covers the frame (times `zoom`); horizontally it slides so the subject at `cropX` (0..1 of the source width) is
@@ -115,13 +136,13 @@ const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.m
  */
 export function cropStyle(
   aspect: Aspect, srcW: number, srcH: number, cropX: number, zoom: number, cropY = 0.5, fit: "crop" | "blur" | "pad" = "crop",
+  place: FitPlace = CENTRED,
 ): CSSProperties {
   const A = ratio(aspect);
   const S = srcW > 0 && srcH > 0 ? srcW / srcH : A;
-  if (fit !== "crop" && Math.abs(S / A - 1) > 0.02) { // the whole picture, centred; the bars are the frame behind it
-    const fw = S >= A ? 1 : S / A;
-    const fh = S >= A ? A / S : 1;
-    return { position: "absolute", width: pct(fw), height: pct(fh), left: pct((1 - fw) / 2), top: pct((1 - fh) / 2), maxWidth: "none" };
+  if (fit !== "crop" && shapesDiffer(S, A)) { // the whole picture; the blur or the bars are behind it
+    const b = fitBox(S, A, place);
+    return { position: "absolute", width: pct(b.w), height: pct(b.h), left: pct(b.left), top: pct(b.top), maxWidth: "none" };
   }
   const z = Math.max(1, zoom || 1);
   const wide = S >= A;
@@ -130,6 +151,13 @@ export function cropStyle(
   const left = clamp(0.5 - clamp(cropX, 0, 1) * w, 1 - w, 0);
   const top = clamp(0.5 - clamp(cropY, 0, 1) * h, 1 - h, 0);
   return { position: "absolute", width: pct(w), height: pct(h), left: pct(left), top: pct(top), maxWidth: "none" };
+}
+
+/** A mirrored piece: the picture is turned about the frame, so what is on screen stays on screen (render.video_chain). A
+    picture that is fitted keeps its place, which is what someone set; a cropped one takes the crop on the other side. */
+export function mirrored(style: CSSProperties, cropped: boolean): CSSProperties {
+  const n = (v: unknown) => parseFloat(String(v)) || 0;
+  return { ...style, ...(cropped ? { left: pct(1 - (n(style.width) + n(style.left)) / 100) } : {}), transform: "scaleX(-1)" };
 }
 
 /** The share of the frame height the platforms' own buttons and text usually cover, at the top and at the bottom. */

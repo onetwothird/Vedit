@@ -1,4 +1,4 @@
-"""The installer's packager, and the version number, which lives in seven files."""
+"""What the installer needs: the packager's folders, one version number in seven files, and Tauri halves that match."""
 import importlib.util
 import json
 import re
@@ -34,3 +34,17 @@ def test_every_file_has_the_same_version():
             r'^name = "(.+)"', text("app/src-tauri/Cargo.toml"), re.M).group(1), text("app/src-tauri/Cargo.lock")).group(1),
     }
     assert len(set(versions.values())) == 1, versions
+
+
+def test_tauri_npm_and_rust_halves_match():
+    """`tauri build` refuses to run unless both halves of a part share major.minor. Dependabot updates them apart."""
+    def minor(version):
+        return version.split(".")[:2]
+
+    npm = json.loads((ROOT / "app/package-lock.json").read_text(encoding="utf-8"))["packages"]
+    rust = dict(re.findall(r'name = "(.+)"\nversion = "(.+)"', (ROOT / "app/src-tauri/Cargo.lock").read_text(encoding="utf-8")))
+    halves = {"@tauri-apps/api": "tauri"}
+    halves |= {name: "tauri-" + name.split("/")[1] for name in npm[""]["dependencies"] if name.startswith("@tauri-apps/plugin-")}
+    assert len(halves) > 1
+    pairs = {name: (npm[f"node_modules/{name}"]["version"], rust[crate]) for name, crate in halves.items()}
+    assert {n: p for n, p in pairs.items() if minor(p[0]) != minor(p[1])} == {}

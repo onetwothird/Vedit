@@ -93,7 +93,7 @@ describe("Suggest b-roll", () => {
     await submit();
     act(() => btn("Add all")!.click());
     expect(onAdd).toHaveBeenCalledTimes(1);
-    expect((onAdd.mock.calls[0][0] as Overlay[]).map((o) => o.type !== "text" && o.path)).toEqual(["C:/pics/beach.jpg", "C:/pics/jeep.mp4"]);
+    expect((onAdd.mock.calls[0][0] as Overlay[]).map((o) => o.type !== "text" && o["path" as never])).toEqual(["C:/pics/beach.jpg", "C:/pics/jeep.mp4"]);
     expect(host.querySelectorAll(".bs-item")).toHaveLength(0);
   });
 

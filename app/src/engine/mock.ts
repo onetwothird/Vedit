@@ -11,7 +11,8 @@ import {
 import { isWeb } from "./flavor";
 import { CAPTION_FONTS, DEFAULT_CAPTION_FONT } from "../edit/captionFonts";
 import { spelledAs } from "../edit/spelling";
-import { fixWord, patchSection } from "../edit/timeline";
+import { isTimed } from "../edit/pieces";
+import { fixWord, parseTime, patchSection } from "../edit/timeline";
 import { defaultOutputFolder, joinPath } from "../lib/outputFolder";
 
 const CLIPS: [title: string, score: number, kept: boolean][] = [
@@ -174,7 +175,16 @@ function captionTrack(edl: Edl, spoken: { text: string; start: number; end: numb
   };
 }
 
+const isActivity = (c: Category | undefined): c is "game" | "event" => c === "game" || c === "event";
+
+/** A clip cut by time (gameplay, an event): its pieces are seconds of the sample, and it has no captions. */
+function timedView(edl: Edl): ClipView {
+  const kept = edl.clips.map((c) => [parseTime(c.in ?? 0), Math.min(parseTime(c.out ?? SAMPLE_SEC), SAMPLE_SEC)] as [number, number]);
+  return { edl: copy(edl), kept_ranges: kept, captions: captionTrack(edl, []), source_size: [1280, 720] };
+}
+
 function clipView(edl: Edl, tr: Transcript): ClipView {
+  if (isTimed(edl)) return timedView(edl);
   const ranges = wordRanges(edl);
   // the mock source is one short sample, so a clip's times are made relative to its first word and held inside it
   const base = ranges.length ? Math.floor(ranges[0][0] / PASSAGE_LEN) * CLIP_SPAN_SEC : 0;
@@ -389,6 +399,19 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
     const f = (k: number) => Math.round(((Math.sin(i * 2.3 + k) + 1) / 2) * 100) / 100;
     return { hook: score / 100, energy: f(1), laughter: f(2), direct: f(3), complete: f(4), face: 0.5 };
   };
+
+  /** What Game highlights and Event highlights make: a stretch of the video, cut by time, all of it in the frame. */
+  function timedClip(pid: string, category: "game" | "event"): ProjectClip {
+    const highlight: Highlight = {
+      id: "h01", start: 1, end: SAMPLE_SEC - 1, w0: 0, w1: 0, score: 96, title: "Peak at 0:06", features: mockFeatures(0, 96),
+    };
+    const edl: Edl = {
+      clips: [{ src: "main", in: 1, out: SAMPLE_SEC - 1, crop_x: 0.5 }], output: { aspect: "9:16", fps: 30 }, captions: { style: "pop" },
+      ...(category === "game" ? { fit: "blur" } : {}),
+    };
+    edls.set(`${pid}/h01`, saved()[`${pid}/h01`] ?? edl);
+    return { highlight, kept: true, edl_file: "clip-h01.edl.json" };
+  }
 
   /** Clips `from` up to (not including) `to` of the full list, with an edit file each. */
   function seedClips(pid: string, from = 0, to = CLIPS.length): ProjectClip[] {
@@ -635,9 +658,9 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
         return;
       }
       if (!had) {
-        p.clips = seedClips(pid);
+        p.clips = isActivity(p.category) ? [timedClip(pid, p.category)] : seedClips(pid);
         p.settings = { workdir: "C:/mock/work", proxy: p.source, filmstrip: "C:/mock/work/filmstrip.json" };
-      } else if (body?.max_clips !== undefined && body.max_clips > had && had < ALL_CLIPS.length) {
+      } else if (!isActivity(p.category) && body?.max_clips !== undefined && body.max_clips > had && had < ALL_CLIPS.length) {
         // a larger max_clips finds six more; the existing clips and their edits stay
         p.clips.push(...seedClips(pid, had, Math.min(had + 6, ALL_CLIPS.length)));
       }
@@ -846,7 +869,7 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
     async transcript(pid) {
       const p = project(pid);
       if (!p.clips.length) throw notFound("transcript");
-      return snapshot(transcript);
+      return snapshot(isActivity(p.category) ? { words: [], duration: SAMPLE_SEC } : transcript); // nobody speaks in the mock's gameplay
     },
     async clip(pid, hid) {
       project(pid);

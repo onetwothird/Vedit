@@ -310,7 +310,7 @@ def test_clip_edl_for_an_activity_highlight_is_one_continuous_time_clip(en_podca
     h = {"id": "h01", "mode": "game", "start": 10.0, "end": 30.0, "w0": 0, "w1": 0, "score": 80, "title": "Peak", "features": {}}
     e = clip_edl(en_podcast_wd, h, "shorts", "en", None)
     assert [(c["src"], c["in"], c["out"]) for c in e["clips"]] == [("main", 10.0, 30.0)]
-    assert "words" not in e["clips"][0] and e["clips"][0]["crop_x"] == "auto"
+    assert "words" not in e["clips"][0] and e["clips"][0]["crop_x"] == 0.5  # the crosshair, not a face
     assert e["output"]["path"] == "" and e["captions"]["language"] == "en"
 
 

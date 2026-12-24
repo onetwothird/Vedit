@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import die, even, ffprobe, load_json, number, parse_time  # noqa: E402
+from looks import TRANSITIONS  # noqa: E402
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
 RESOLUTIONS = {"480p": 480, "720p": 720, "1080p": 1080, "1440p": 1440, "2160p": 2160}  # named by the short side
@@ -38,9 +39,9 @@ def frame_size(aspect: str, short: int) -> tuple[int, int]:
         return even(short * w / h), even(short)
     return even(short), even(short * h / w)
 DEFAULT_PAD = (0.10, 0.18)
-TRANSITIONS = ("none", "crossfade", "whip")  # between kept segments; "none" is a hard cut
 TRANSITION_DURATION = 0.4  # seconds, when the edl names a type but no duration
 TRANSITION_RANGE = (0.1, 1.5)
+MAX_FADE = 5
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic"}
 
 
@@ -86,6 +87,18 @@ def transition_of(edl: dict) -> dict:
     return {"type": kind, "duration": float(d)}
 
 
+def fades_of(edl: dict) -> tuple[float, float]:
+    """Seconds the whole video fades in from black at its start and out to black at its end (picture and sound)."""
+    raw = edl.get("transition")
+    out = []
+    for k in ("fade_in", "fade_out"):
+        v = raw.get(k, 0) if isinstance(raw, dict) else 0
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= MAX_FADE:
+            raise ValueError(f"{k} must be a number of seconds from 0 to {MAX_FADE}")
+        out.append(float(v))
+    return out[0], out[1]
+
+
 def clip_span(tin: float, tout: float, speed: float, fps: int | float) -> tuple[float, float]:
     """(output duration, source end) of a clip once its length is snapped to whole output frames."""
     if tout <= tin:
@@ -119,6 +132,7 @@ class Timeline:
         self._resolve_clips()
         try:
             self.transition = transition_of(self.edl)
+            self.fades = fades_of(self.edl)
         except ValueError as e:
             die(str(e))
 

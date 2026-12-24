@@ -12,20 +12,25 @@ from typing import Literal
 
 sys.path.insert(0, str(Path(__file__).parent))
 from autocut import make_edl  # noqa: E402
+from captions import TEXT_FONTS  # noqa: E402
 from common import load_json, parse_time  # noqa: E402
-from edl import DEFAULT_PAD, RESOLUTIONS, TRANSITIONS, clip_span, parse_aspect, transition_of, word_range  # noqa: E402
+from edl import DEFAULT_PAD, RESOLUTIONS, clip_span, fades_of, parse_aspect, transition_of, word_range  # noqa: E402
+from edl_check import CLIP_KEYS, COLOR  # noqa: E402
 from highlights import Highlight  # noqa: E402
+from looks import ANIMS, EFFECT_STRENGTH, EFFECTS, FILTERS, SOUNDS, TRANSITIONS  # noqa: E402
 from presets import make_edl_kwargs  # noqa: E402
 
-Section = Literal["captions", "audio", "color", "framing", "output", "overlays", "transition"]
+Section = Literal["captions", "audio", "clips", "color", "framing", "output", "overlays", "transition"]
 OUTPUT_ASPECTS = ("9:16", "4:5", "1:1", "16:9")
 
 # Overlays the editor places on its timeline: text, and b-roll (an image or a video). render.py draws them.
-OVERLAY_TYPES = ("text", "image", "video")
+OVERLAY_TYPES = ("text", "image", "video", "effect", "sound")
 TEXT_POSITIONS = ("top", "center", "bottom")
 MEDIA_MODES = ("full", "pip", "insert")  # insert: full screen with its own sound, the main video waits and resumes
 PIP_POSITIONS = ("top-right", "top-left", "bottom-left", "bottom-right", "center")
-MAX_OVERLAYS = 50
+MAX_OVERLAYS = 200
+MAX_PIECES = 500
+MIN_PIECE = 0.05  # seconds of source
 MAX_TEXT = 200
 
 
@@ -62,7 +67,31 @@ def _overlay(item) -> dict:
             raise ValueError(f"text position must be one of {', '.join(TEXT_POSITIONS)}")
         out["position"] = pos
         if "size" in item:
-            out["size"] = _number(item["size"], "text size", 0.5, 2.5)
+            out["size"] = _number(item["size"], "text size", 0.5, 3)
+        if "color" in item:
+            if not isinstance(item["color"], str) or not COLOR.fullmatch(item["color"]):
+                raise ValueError("text color must look like #FFD400")
+            out["color"] = "#" + item["color"].lstrip("#").upper()
+        if "font" in item:
+            if item["font"] not in TEXT_FONTS:
+                raise ValueError(f"text font must be one of {', '.join(TEXT_FONTS)}")
+            out["font"] = item["font"]
+        if item.get("box") is False:
+            out["box"] = False
+        if item.get("anim", "none") not in ANIMS:
+            raise ValueError(f"text animation must be one of {', '.join(ANIMS)}")
+        if item.get("anim", "none") != "none":
+            out["anim"] = item["anim"]
+    elif kind == "effect":
+        if item.get("effect") not in EFFECTS:
+            raise ValueError(f"effect must be one of {', '.join(EFFECTS)}")
+        out["effect"] = item["effect"]
+        out["strength"] = _number(item.get("strength", EFFECT_STRENGTH), "effect strength", 0, 1)
+    elif kind == "sound":
+        if item.get("sound") not in SOUNDS:
+            raise ValueError(f"sound must be one of {', '.join(SOUNDS)}")
+        out["sound"] = item["sound"]
+        out["volume"] = _number(item.get("volume", 0.8), "sound volume", 0, 2)
     else:
         path = item.get("path")
         if not isinstance(path, str) or not path.strip():
@@ -95,9 +124,12 @@ def clip_edl(wd: Path, h: Highlight, preset: str, language: str | None, brand: P
     wd = Path(wd)
     activity = h.get("mode") in ("game", "event")  # a game or event clip keeps all its footage, speech or not
     edl, _ = make_edl(wd, "main", "silence" if activity else None, brand=brand, **make_edl_kwargs(preset))
+    game = h.get("mode") == "game"
     if activity:
         clip = {"src": "main", "in": round(float(h["start"]), 3), "out": round(float(h["end"]), 3)}
-        if edl["output"].get("aspect") in ("9:16", "1:1", "4:5"):
+        if game:  # the minimap and kill feed sit at the edges, so show all of it; filled, the crosshair is the subject
+            edl["fit"], clip["crop_x"] = "blur", 0.5
+        elif edl["output"].get("aspect") in ("9:16", "1:1", "4:5"):
             clip["crop_x"] = "auto"
         edl["clips"] = [clip]
     elif (wd / "transcript.main.json").exists():
@@ -110,7 +142,7 @@ def clip_edl(wd: Path, h: Highlight, preset: str, language: str | None, brand: P
     if language is not None:
         edl["captions"]["language"] = language
     framing = wd / "framing.json"
-    entry = load_json(framing).get(h["id"]) if framing.exists() else None
+    entry = load_json(framing).get(h["id"]) if framing.exists() and not game else None
     if entry and "crop_x" in entry:
         for c in edl["clips"]:
             c["crop_x"] = entry["crop_x"]
@@ -258,13 +290,54 @@ def fix_word(edl: dict, wrong: str, right: str) -> dict:
     return e
 
 
+FIT_KEYS = ("fit", "fit_size", "fit_x", "fit_y")  # how the whole picture sits in the frame (render.fit_box)
+
+
+def _clip_items(edl: dict, items) -> list[dict]:
+    """The clip's pieces as the timeline left them (split, trimmed, deleted, copied, moved, sped up), each checked. A piece
+    only plays a video the edit already has, and carries a colour look or a second sound only from a piece that had it."""
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_PIECES:
+        raise ValueError(f"an edit needs 1 to {MAX_PIECES} pieces")
+    before = edl["clips"]
+    out = []
+    for i, it in enumerate(items):
+        if not isinstance(it, dict):
+            raise ValueError("each piece must be an object")
+        c = {k: deepcopy(v) for k, v in it.items() if v is not None}
+        for k, v in c.items():
+            if k not in CLIP_KEYS:
+                raise ValueError(f"unknown piece setting: {k}")
+            CLIP_KEYS[k](v, f"piece {i + 1} {k}")
+        for k in ("color", "audio_src"):
+            if k in c and not any(b.get(k) == c[k] for b in before):
+                raise ValueError(f"a piece cannot be given a new {k}")
+        if c.get("src", "main") not in (edl.get("sources") or {"main": ""}):
+            raise ValueError("a piece must come from a video in this edit")
+        if "words" in c:
+            if c["words"][0] > c["words"][1]:
+                raise ValueError(f"piece {i + 1} ends before it starts")
+        elif "in" not in c or "out" not in c:
+            raise ValueError(f"piece {i + 1} needs a start and an end")
+        elif parse_time(c["out"]) - parse_time(c["in"]) < MIN_PIECE:
+            raise ValueError(f"piece {i + 1} is too short")
+        out.append(c)
+    return out
+
+
 def patch_section(edl: dict, section: Section, patch: dict) -> dict:
-    """Shallow-merge `patch` into a section. "framing" maps crop_x/zoom/speed onto every clip and fit onto the edl;
+    """Shallow-merge `patch` into a section. "framing" maps crop_x/zoom/speed onto every clip and FIT_KEYS onto the edl;
     "output" takes only the aspect (one of OUTPUT_ASPECTS), the shape the clip is previewed and saved in.
-    "transition" takes type (one of edl.TRANSITIONS) and duration (seconds), the effect between kept segments.
+    "transition" takes type (one of looks.TRANSITIONS) and duration (seconds), the effect between kept segments, and
+    fade_in and fade_out (seconds from and to black). "clips" takes items, the whole list of pieces.
     A null value removes the key (the undo of setting a key that was absent)."""
     e = deepcopy(edl)
-    if section in ("captions", "audio", "color"):
+    if section == "clips":
+        if set(patch) != {"items"}:
+            raise ValueError("a clips patch takes items, the whole list of pieces")
+        e["clips"] = _clip_items(edl, patch["items"])
+    elif section in ("captions", "audio", "color"):
+        if section == "color" and patch.get("filter") is not None and patch["filter"] not in FILTERS:
+            raise ValueError(f"filter must be one of {', '.join(FILTERS)}")
         sec = e.setdefault(section, {})
         for k, v in patch.items():
             if v is None:
@@ -272,10 +345,10 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
             else:
                 sec[k] = deepcopy(v)
     elif section == "framing":
-        bad = set(patch) - {"crop_x", "crop_y", "zoom", "fit", "speed"}
+        bad = set(patch) - {"crop_x", "crop_y", "zoom", "speed", *FIT_KEYS}
         if bad:
             raise ValueError(f"unknown framing keys: {sorted(bad)}")
-        for k in ("crop_x", "crop_y"):
+        for k in ("crop_x", "crop_y", *FIT_KEYS[1:]):
             v = patch.get(k)
             if v is not None and not (v == "auto" and k == "crop_x") and (
                     isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1):
@@ -284,16 +357,17 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
         if isinstance(zm, (int, float)) and not isinstance(zm, bool) and not 1 <= zm <= 3:
             raise ValueError("zoom must be from 1 to 3")
         sp = patch.get("speed")
-        if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float)) or not 0.5 <= sp <= 4):
-            raise ValueError("speed must be a number from 0.5 to 4")
-        if "fit" in patch:
-            if patch["fit"] is None:
-                e.pop("fit", None)
-            else:
-                e["fit"] = patch["fit"]
+        if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float)) or not 0.25 <= sp <= 4):
+            raise ValueError("speed must be a number from 0.25 to 4")
+        for k in FIT_KEYS:
+            if k in patch:
+                if patch[k] is None:
+                    e.pop(k, None)
+                else:
+                    e[k] = patch[k]
         for c in e["clips"]:
             for k, v in patch.items():
-                if k == "fit":
+                if k in FIT_KEYS:
                     continue
                 if v is None:
                     c.pop(k, None)
@@ -335,7 +409,7 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
             else:
                 raise ValueError("aspect must be W:H, a shape from 1:3 to 3:1 (for example 9:16 or 21:9)")
     elif section == "transition":
-        bad = set(patch) - {"type", "duration"}
+        bad = set(patch) - {"type", "duration", "fade_in", "fade_out"}
         if bad:
             raise ValueError(f"unknown transition keys: {sorted(bad)}")
         tr = dict(e.get("transition") or {})
@@ -348,6 +422,7 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
             raise ValueError(f"transition type must be one of {', '.join(TRANSITIONS)}")
         if "duration" in tr:  # checked even while the type is "none", so a later type change cannot fail on it
             transition_of({"transition": {**tr, "type": "crossfade"}})
+        fades_of({"transition": tr})
         if tr:
             e["transition"] = tr
         else:

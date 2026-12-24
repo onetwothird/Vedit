@@ -165,7 +165,10 @@ export interface Edl {
 /** Text or b-roll the editor places on its timeline (scripts/edl_ops.py _overlay). `at` is source time on the main
     video, so an overlay stays on its moment when words before it are cut; `duration` is seconds of output. */
 export type Overlay =
-  | { id?: string; type: "text"; at: { src: string; t: number }; duration: number; text: string; position: "top" | "center" | "bottom"; size?: number }
+  | { id?: string; type: "text"; at: { src: string; t: number }; duration: number; text: string; position: "top" | "center" | "bottom"; size?: number;
+      /** #RRGGBB; white when absent. */ color?: string; font?: string; /** false: an outline instead of the dark box. */ box?: boolean; anim?: string }
+  | { id?: string; type: "effect"; at: { src: string; t: number }; duration: number; effect: string; strength?: number }
+  | { id?: string; type: "sound"; at: { src: string; t: number }; duration: number; sound: string; volume?: number }
   | {
       id?: string; type: "image" | "video"; at: { src: string; t: number }; duration: number; path: string; mode: "full" | "pip" | "insert";
       position?: "top-right" | "top-left" | "bottom-left" | "bottom-right" | "center"; src_in?: number;
@@ -225,9 +228,11 @@ export interface ClipView {
   zooms?: number[];
   /** How far a zoom can go on this video before the picture is enlarged past its own pixels (1 = not at all). */
   sharp_zoom?: number;
+  /** [width, height] of the main video. */
+  source_size?: [number, number];
 }
 
-export type EditSection = "captions" | "audio" | "color" | "framing" | "output" | "overlays" | "transition";
+export type EditSection = "captions" | "audio" | "clips" | "color" | "framing" | "output" | "overlays" | "transition";
 
 /** Where a separate piece of the edit started (its first word), and what it had that the piece beside it did not. */
 export interface ClipPiece {

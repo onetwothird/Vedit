@@ -366,7 +366,8 @@ def _apply_ai(wd: Path, hs: list[Highlight], provider: str, model: str | None, m
 
 
 def write_framing(video: Path, wd: Path) -> dict:
-    """reframe.detect_crop_x for every highlight in wd/highlights.json -> wd/framing.json {id: {crop_x, face}}."""
+    """reframe.detect_crop_x for every highlight in wd/highlights.json -> wd/framing.json {id: {crop_x, face}}.
+    Gameplay is left out: a character's face at the edge of the screen is not the subject."""
     from reframe import detect_crop_x
     hp = wd / "highlights.json"
     data = load_json(hp) if hp.is_file() else {}
@@ -375,8 +376,9 @@ def write_framing(video: Path, wd: Path) -> dict:
     out: dict[str, dict] = {}
     progress("framing", 0, "Finding faces")
     for n, h in enumerate(hs, 1):
-        crop_x, face = detect_crop_x(src, float(h["start"]), float(h["end"]))
-        out[h["id"]] = {"crop_x": float(crop_x), "face": bool(face)}
+        if h.get("mode") != "game":
+            crop_x, face = detect_crop_x(src, float(h["start"]), float(h["end"]))
+            out[h["id"]] = {"crop_x": float(crop_x), "face": bool(face)}
         progress("framing", 100 * n / len(hs), f"Framed {n}/{len(hs)}")
     save_json(out, wd / "framing.json")
     progress("framing", 100, f"{len(out)} clips framed")

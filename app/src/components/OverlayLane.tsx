@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Overlay } from "../engine/types";
 import { t } from "../i18n/t";
 import { baseName } from "../lib/native";
+import { laneOf, type Lane } from "../edit/overlays";
 
 export const MIN_OVERLAY = 0.3; // seconds
 const NUDGE = 0.1; // seconds per arrow key (Shift: 1 s)
@@ -26,10 +27,14 @@ export function resizeOverlay(o: Overlay, edge: "start" | "end", to: number, t0:
   return { ...o, at: { ...o.at, t: Math.round(start * 100) / 100 }, duration: Math.round((b - start) * 100) / 100 };
 }
 
-/** One lane of overlays (text or b-roll) on the timeline: drag a block to move it, drag its edges to change when it
-    starts and ends, click to select it. A drag is one edit (one undo step), sent when the pointer lets go. */
+/** What a layer is called on the timeline and in the lists. */
+export const layerName = (o: Overlay): string =>
+  o.type === "text" ? o.text : o.type === "effect" ? t(`fx.${o.effect}`) : o.type === "sound" ? t(`snd.${o.sound}`) : baseName(o.path);
+
+/** One lane of layers (effects, sounds, text or b-roll) on the timeline: drag a block to move it, drag its edges to change
+    when it starts and ends, click to select it. A drag is one edit (one undo step), sent when the pointer lets go. */
 export default function OverlayLane({ kind, overlays, x, pps, t0, t1, selected, onSelect, onChange }: {
-  kind: "text" | "broll";
+  kind: Lane;
   overlays: readonly Overlay[];
   x(s: number): number;
   pps: number;
@@ -41,7 +46,7 @@ export default function OverlayLane({ kind, overlays, x, pps, t0, t1, selected, 
 }) {
   const grab = useRef<Grab | null>(null);
   const [draft, setDraft] = useState<Overlay | null>(null);
-  const mine = overlays.filter((o) => (kind === "text" ? o.type === "text" : o.type !== "text"));
+  const mine = overlays.filter((o) => laneOf(o) === kind);
 
   function place(o: Overlay, e: PointerEvent<HTMLElement>): Overlay {
     const g = grab.current!;
@@ -91,7 +96,7 @@ export default function OverlayLane({ kind, overlays, x, pps, t0, t1, selected, 
         const shown = draft && draft.id === o.id ? draft : o;
         const left = x(shown.at.t);
         const w = Math.max(8, shown.duration * pps - 2);
-        const label = o.type === "text" ? o.text : baseName(o.path);
+        const label = layerName(o);
         return (
           <div
             key={o.id}

@@ -13,6 +13,7 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
   "output": {"path": "../final.mp4", "aspect": "16:9",       // 16:9 | 9:16 | 1:1 | 4:5   (or width/height)
              "fps": 30, "crf": 18, "preset": "medium"},
   "fit": "crop",                                             // default fit when aspect differs: crop | blur | pad
+  "fit_size": 0, "fit_x": 0.5, "fit_y": 0.5,                  // blur and pad only: 0 shows the whole picture, 1 fills the frame; its place, 0 to 1
   "pad": [0.10, 0.18],                                       // default padding around "words" clips (before, after)
   "intro": {"path": "../intro.mp4", "fade_out": 0.3},        // optional bumpers
   "outro": "../outro.mp4",
@@ -66,9 +67,26 @@ cut is skipped). render.py draws text layers in Poppins Bold, wrapped to 88% of 
 55% black box; `position` is `top`, `center` or `bottom` and `size` is 0.8, 1 or 1.4. B-roll `mode` is `full` or
 `pip` (a corner at 35% of the width, `position` `top-left` to `bottom-right`), fading in and out over 0.25 s.
 Text overlays without an `id` are hand-written ones and are drawn by captions.py as before.
+A text layer can also have a `font` (one of the caption fonts), a `color`, `box: false` (an outline in place of the box)
+and an `anim`: `fade`, `rise`, `drop` or `blink`.
+
+Two more kinds of layer sit on the timeline (their names are in `scripts/looks.py`, which the app reads too):
+- `{"type": "effect", "effect": "shake", "at": ..., "duration": 1.5, "strength": 0.6}`: `punch`, `pulse`, `push`, `shake`,
+  `glitch`, `rgb`, `vhs`, `grain`, `flash`, `strobe`, `blur`, `glow`, `edges`, `bars` or `negative`; `strength` is 0 to 1
+- `{"type": "sound", "sound": "boom", "at": ..., "duration": 1.6, "volume": 0.8}`: `whoosh`, `pop`, `ding`, `click`,
+  `shutter`, `hit`, `boom`, `riser`, `glitch` or `beep`, made from scratch by `scripts/sfx.py`
 
 The app's Speed tool sets `speed` on every clip (0.5 to 4); the Color tool writes `brightness` (−0.2 to 0.2),
-`contrast` (0.7 to 1.4), `saturation` (0 to 2), `sharpen` and `vignette`.
+`contrast` (0.7 to 1.4), `saturation` (0 to 2), `sharpen` and `vignette`, and also a `filter` (a name from
+`scripts/looks.py`, such as `vivid`, `cinema` or `mono`), its `filter_strength` (0 to 1) and `warmth` (-1 cool to 1 warm).
+
+A clip cut by time (`in` and `out`, no `words`), such as gameplay, is edited as pieces in the app: each has its own
+`speed`, `volume`, `flip` and `transition`.
+
+## Transitions
+`"transition": {"type": "crossfade", "duration": 0.4, "fade_in": 0.5, "fade_out": 1}` is used on every cut. `type` is `none`,
+`crossfade`, `whip` or any other name in `scripts/looks.py` (`TRANSITIONS`). `fade_in` and `fade_out` are the seconds the whole
+video takes to come from black and go to black. A `transition` on a clip is used on the cut before it, in place of the shared one.
 
 ## Clip fields
 | field | meaning |
@@ -88,6 +106,8 @@ The app's Speed tool sets `speed` on every clip (0.5 to 4); the Color tool write
 | `fade_in`, `fade_out` | seconds, to/from black (video) and silence (audio) |
 | `color` | per-clip override of the global color block |
 | `captions` | `false` = no captions over this clip |
+| `flip` | `true` = mirrored left to right |
+| `transition` | `{type, duration?}` for the cut before this clip, in place of the shared one |
 
 ## Overlay anchors (`at`)
 - number: seconds in the **output** timeline

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+**New**
+- **Gameplay stays whole in a vertical clip**: the recording fits the width with a blurred copy behind it, so the minimap, the
+  crosshair and the kill feed are all in the frame. Its size and place are yours to change (Framing)
+- **Edit gameplay by time**: split a clip into pieces, drag them into another order, trim their edges, copy or delete them.
+  Each piece has its own speed (0.25x to 4x), volume and mirror
+- **20 colour filters** with a strength, and warmth
+- **27 transitions**, the same on every cut or a different one on each, and a fade from and to black
+- **15 effects** (shake, glitch, zoom punch, VHS and more) and **10 sound effects**, on lanes of their own
+- **Text styles**: font, colour, outline or box, and four ways to come in
+- The preview plays filters, effects, sounds, transitions and the blurred background. During a transition the outgoing picture is
+  held still; in the export it keeps moving
+
+**Better**
+- Exports with a blurred background are quicker: a 20 s gameplay clip went from 50 s to 39 s
+
+**Fixed**
+- The app builds again after the Tauri update: its npm packages match the Rust ones, and a test checks they stay matched
+
 ## 0.4.0 - 2026-12-24
 
 **New**

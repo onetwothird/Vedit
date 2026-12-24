@@ -1,16 +1,22 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
-import type { Aspect, Edl, EditSection } from "../engine/types";
+import type { Aspect, Edl, EdlClip, EditSection } from "../engine/types";
 import { frameSize, parseAspect, RESOLUTIONS } from "../lib/frame";
 import { OUTPUT_ASPECTS, TRANSITION_DURATION, TRANSITIONS, type Transition } from "../edit/timeline";
-import { BrollTool, TextTool, type LayerToolProps } from "./LayerTools";
+import { colorLook, FILTERS } from "../edit/looks";
+import { change, isTimed, SPEEDS as PIECE_SPEEDS } from "../edit/pieces";
+import { LookFilter } from "../preview/filters";
+import { Choice, onOff, Slider, Tiles, tileStop } from "./controls";
+import CutTile from "./CutTile";
+import { BrollTool, EffectsTool, TextTool, type LayerToolProps } from "./LayerTools";
 import { CAPTION_FONTS, DEFAULT_CAPTION_FONT, LOOK_KEYS, cssFont } from "../edit/captionFonts";
 import { t } from "../i18n/t";
 import { AUDIO_ACCEPT, baseName, pickAudioNative } from "../lib/native";
+import { fitBox, fitPlace, shapesDiffer } from "../preview/playback";
 
-export type InspectorTab = "transcript" | "captions" | "text" | "broll" | "sound" | "framing" | "color" | "speed" | "transition";
-export const TABS: InspectorTab[] = ["transcript", "captions", "text", "broll", "sound", "framing", "color", "speed", "transition"];
+export type InspectorTab = "transcript" | "captions" | "text" | "broll" | "effects" | "sound" | "framing" | "color" | "speed" | "transition";
+export const TABS: InspectorTab[] = ["transcript", "captions", "text", "broll", "effects", "color", "transition", "speed", "sound", "framing"];
 
 /* One icon per tool, drawn on the same 24px grid and stroke as the timeline's tools. */
 const TOOL_ICON: Record<InspectorTab, string> = {
@@ -18,6 +24,7 @@ const TOOL_ICON: Record<InspectorTab, string> = {
   captions: "M3 6h18v12H3zM7 11h3M7 14h6M13 11h4M15 14h2",
   text: "M5 7V5h14v2M12 5v14M9 19h6",
   broll: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5h.01",
+  effects: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
   sound: "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2",
   framing: "M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3M9 8h6v8H9z",
   color: "M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3zM7.5 11.5h.01M10 7.5h.01M15 7.5h.01",
@@ -38,6 +45,12 @@ export interface InspectorProps {
   aspect: Aspect;
   /** How far a zoom stays sharp on this video (ClipView.sharp_zoom). */
   sharpZoom?: number;
+  /** [width, height] of the main video. */
+  sourceSize?: [number, number];
+  /** The piece picked on the timeline of a clip that is cut by time, or the cut before it (Transition). */
+  piece?: number | null;
+  /** Words are spoken in a clip that is cut by time (voice chat, a commentator), so it can have captions. */
+  spoken?: boolean;
 }
 
 type Rec = Record<string, unknown>;
@@ -45,86 +58,6 @@ const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
 
 const LOUDNESS: [lufs: number, key: string][] = [[-14, "social"], [-16, "podcast"], [-23, "quiet"]];
 const DEFAULT_VOLUME = 0.18;
-
-interface Option<T> {
-  value: T;
-  label: string;
-  /** The accessible name, when the visible label alone is ambiguous (On / Off). */
-  aria?: string;
-}
-
-/** A labelled row with one segmented choice. */
-function Choice<T extends string | number | boolean>({ label, sub, hint, name, value, options, onChange, stack }: {
-  label: string; sub?: string; name: string; value: T | undefined; options: Option<T>[]; onChange(v: T): void;
-  /** A sentence under the row, wrapping to the panel's width. */
-  hint?: string;
-  /** Label above, options across the full width (for choices with many options). */
-  stack?: boolean;
-}) {
-  const id = useId();
-  return (
-    <div className={stack ? "ed-row ed-row-stack" : "ed-row"}>
-      <span className="ed-label">
-        <span id={id}>{label}</span>
-        {sub && <span className="ed-file">{sub}</span>}
-      </span>
-      <div className="seg" role="radiogroup" aria-labelledby={id} aria-describedby={hint ? `${id}-hint` : undefined}>
-        {options.map((o) => (
-          <label key={String(o.value)} className="seg-opt">
-            <input type="radio" name={`${name}-${id}`} checked={value === o.value} aria-label={o.aria} onChange={() => onChange(o.value)} />
-            <span>{o.label}</span>
-          </label>
-        ))}
-      </div>
-      {hint && <p className="ed-hint" id={`${id}-hint`}>{hint}</p>}
-    </div>
-  );
-}
-
-const onOff = (label: string): Option<boolean>[] => [
-  { value: true, label: t("edit.on"), aria: t("edit.choice", { label, value: t("edit.on") }) },
-  { value: false, label: t("edit.off"), aria: t("edit.choice", { label, value: t("edit.off") }) },
-];
-
-/** A slider that saves once, when it is let go (dragging would otherwise save every step). */
-function Slider({ label, value, min, max, step, format, onCommit }: {
-  label: string; value: number; min: number; max: number; step: number; format(v: number): string; onCommit(v: number): void;
-}) {
-  const id = useId();
-  const [draft, setDraft] = useState(value);
-  const dirty = useRef(false);
-  useEffect(() => {
-    if (!dirty.current) setDraft(value);
-  }, [value]);
-  const commit = () => {
-    if (!dirty.current) return;
-    dirty.current = false;
-    if (Math.abs(draft - value) > 1e-9) onCommit(Math.round(draft / step) * step);
-  };
-  return (
-    <div className="ed-row">
-      <label className="ed-label" htmlFor={id}>{label}</label>
-      <span className="ed-slider">
-        <input
-          id={id}
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={draft}
-          onChange={(e) => {
-            dirty.current = true;
-            setDraft(Number(e.currentTarget.value));
-          }}
-          onPointerUp={commit}
-          onKeyUp={commit}
-          onBlur={commit}
-        />
-        <output className="ed-value" htmlFor={id}>{format(draft)}</output>
-      </span>
-    </div>
-  );
-}
 
 /** A colour input that saves when the picker closes, not on every colour it passes through. */
 function Color({ label, value, onCommit }: { label: string; value: string; onCommit(v: string): void }) {
@@ -286,7 +219,41 @@ function CustomShape({ aspect, onPatch }: { aspect: string; onPatch: InspectorPr
   );
 }
 
-function Framing({ edl, onPatch, aspect, sharpZoom = Infinity }: Pick<InspectorProps, "edl" | "onPatch" | "aspect" | "sharpZoom">) {
+/** The size and place of a picture that keeps its shape inside the frame. A slider that would move nothing is left out. */
+function FitControls({ edl, onPatch, aspect, sourceSize }: Pick<InspectorProps, "edl" | "onPatch" | "aspect" | "sourceSize">) {
+  const place = fitPlace(edl);
+  const [aw, ah] = parseAspect(aspect) ?? [9, 16];
+  const [sw, sh] = sourceSize?.[0] && sourceSize[1] ? sourceSize : [16, 9];
+  if (!shapesDiffer(sw / sh, aw / ah)) return null; // the video has the frame's shape already
+  const box = fitBox(sw / sh, aw / ah, place);
+  const percent = (v: number) => `${Math.round(v * 100)}%`;
+  const cents = (v: number) => Math.round(v * 100) / 100;
+  return (
+    <>
+      <Slider
+        label={t("edit.frame.size")} value={place.size} min={0} max={1} step={0.01}
+        format={(v) => (v < 0.005 ? t("edit.frame.size.whole") : v > 0.995 ? t("edit.frame.size.full") : percent(v))}
+        onCommit={(v) => onPatch("framing", { fit_size: cents(v) })}
+      />
+      <p className="hint">{t("edit.frame.size.hint")}</p>
+      {Math.abs(box.w - 1) > 0.01 && (
+        <Slider label={t("edit.frame.x")} value={place.x} min={0} max={1} step={0.01} format={percent}
+          onCommit={(v) => onPatch("framing", { fit_x: cents(v) })} />
+      )}
+      {Math.abs(box.h - 1) > 0.01 && (
+        <Slider label={t("edit.frame.y")} value={place.y} min={0} max={1} step={0.01} format={percent}
+          onCommit={(v) => onPatch("framing", { fit_y: cents(v) })} />
+      )}
+      {(place.size !== 0 || place.x !== 0.5 || place.y !== 0.5) && (
+        <button type="button" className="secondary" onClick={() => onPatch("framing", { fit_size: null, fit_x: null, fit_y: null })}>
+          {t("edit.frame.size.reset")}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Framing({ edl, onPatch, aspect, sharpZoom = Infinity, sourceSize }: Pick<InspectorProps, "edl" | "onPatch" | "aspect" | "sharpZoom" | "sourceSize">) {
   const clip = rec(edl.clips[0]);
   const cx = clip.crop_x;
   const face = cx === "auto";
@@ -326,6 +293,7 @@ function Framing({ edl, onPatch, aspect, sharpZoom = Infinity }: Pick<InspectorP
         hint={t(`edit.frame.fit.${fit}.hint`)}
         onChange={(v) => onPatch("framing", { fit: v })}
       />
+      {fit !== "crop" && <FitControls edl={edl} onPatch={onPatch} aspect={aspect} sourceSize={sourceSize} />}
       {fit === "crop" && (
         <>
           <Choice
@@ -456,24 +424,55 @@ const COLOR_DEFAULT = { brightness: 0, contrast: 1, saturation: 1 };
 type ColorKey = keyof typeof COLOR_DEFAULT;
 
 /** Brightness, contrast and saturation (ffmpeg's eq filter on export, a CSS filter in the preview), sharpen and vignette. */
-function ColorTool({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
+/** A colour filter on a frame of the video itself, so the choice is made by eye. */
+function FilterTile({ name, on, frame, onPick }: { name: string | null; on: boolean; frame?(width: number): ReactNode; onPick(): void }) {
+  const id = `look-${useId().replace(/:/g, "")}`;
+  const look = name ? colorLook(name) : null;
+  const label = t(`edit.filter.${name ?? "none"}`);
+  return (
+    <button type="button" role="radio" aria-checked={on} tabIndex={tileStop(on)} className="fx-tile" onClick={onPick}>
+      <span className="fx-pic" aria-hidden="true">
+        {look && <LookFilter id={id} look={look} />}
+        <span className="fx-move" style={look ? { filter: `url(#${id})` } : undefined}>{frame?.(108)}</span>
+      </span>
+      <span className="fx-name">{label}</span>
+    </button>
+  );
+}
+
+function ColorTool({ edl, onPatch, frame }: Pick<InspectorProps, "edl" | "onPatch"> & { frame?(width: number): ReactNode }) {
   const c = rec(edl.color);
   const num = (k: ColorKey) => (typeof c[k] === "number" ? (c[k] as number) : COLOR_DEFAULT[k]);
   const patch = (p: Rec) => onPatch("color", p);
   // a value back at its default is removed, so a reset clip has no colour settings at all
   const set = (k: ColorKey, v: number) => patch({ [k]: Math.abs(v - COLOR_DEFAULT[k]) < 1e-6 ? null : Math.round(v * 100) / 100 });
   const pct = (v: number, base: number) => `${v - base >= 0 ? "+" : "\u2212"}${Math.round(Math.abs(v - base) * 100)}`;
-  const changed = ["brightness", "contrast", "saturation", "sharpen", "vignette"].some((k) => c[k] !== undefined);
+  const KEYS = ["brightness", "contrast", "saturation", "warmth", "sharpen", "vignette", "filter", "filter_strength"];
+  const changed = KEYS.some((k) => c[k] !== undefined);
+  const filter = typeof c.filter === "string" && c.filter in FILTERS ? c.filter : null;
+  const strength = typeof c.filter_strength === "number" ? c.filter_strength : 1;
+  const warmth = typeof c.warmth === "number" ? c.warmth : 0;
   return (
     <>
+      <Tiles className="look-grid" label={t("edit.color.filters")}>
+        {[null, ...Object.keys(FILTERS)].map((f) => (
+          <FilterTile key={f ?? "none"} name={f} on={filter === f} frame={frame} onPick={() => patch({ filter: f, ...(f ? {} : { filter_strength: null }) })} />
+        ))}
+      </Tiles>
+      {filter && (
+        <Slider label={t("edit.color.strength")} value={strength} min={0.1} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`}
+          onCommit={(v) => patch({ filter_strength: v >= 0.999 ? null : Math.round(v * 100) / 100 })} />
+      )}
+      <h3 className="ed-sub">{t("edit.color.adjust")}</h3>
       <Slider label={t("edit.color.brightness")} value={num("brightness")} min={-0.2} max={0.2} step={0.01} format={(v) => pct(v, 0)} onCommit={(v) => set("brightness", v)} />
       <Slider label={t("edit.color.contrast")} value={num("contrast")} min={0.7} max={1.4} step={0.01} format={(v) => pct(v, 1)} onCommit={(v) => set("contrast", v)} />
       <Slider label={t("edit.color.saturation")} value={num("saturation")} min={0} max={2} step={0.01} format={(v) => pct(v, 1)} onCommit={(v) => set("saturation", v)} />
+      <Slider label={t("edit.color.warmth")} value={warmth} min={-1} max={1} step={0.05} format={(v) => pct(v, 0)} onCommit={(v) => patch({ warmth: Math.abs(v) < 0.01 ? null : Math.round(v * 100) / 100 })} />
       <Choice label={t("edit.color.sharpen")} name="sharpen" value={c.sharpen === true} options={onOff(t("edit.color.sharpen"))} onChange={(v) => patch({ sharpen: v || null })} />
       <Choice label={t("edit.color.vignette")} name="vignette" value={c.vignette === true} options={onOff(t("edit.color.vignette"))} onChange={(v) => patch({ vignette: v || null })} />
       <div className="ed-row">
         <span className="hint">{t("edit.color.hint")}</span>
-        <button type="button" className="secondary" disabled={!changed} onClick={() => patch({ brightness: null, contrast: null, saturation: null, sharpen: null, vignette: null })}>
+        <button type="button" className="secondary" disabled={!changed} onClick={() => patch(Object.fromEntries(KEYS.map((k) => [k, null])))}>
           {t("edit.color.reset")}
         </button>
       </div>
@@ -481,16 +480,18 @@ function ColorTool({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
   );
 }
 
-const SPEEDS = [1, 1.1, 1.25, 1.5, 2];
+const SPEEDS = [0.5, 0.75, 1, 1.1, 1.25, 1.5, 2];
+const times = (v: number) => ({ value: v, label: `${v}\u00d7` });
 
-/** How fast the clip plays. Speech keeps its pitch; captions and layers follow. */
-function SpeedTool({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
+/** How fast the clip plays. Speech keeps its pitch; captions and layers follow. A clip cut by time can have a speed of its
+    own on every piece, and pieces can be mirrored or muted. */
+function SpeedTool({ edl, onPatch, piece = null }: Pick<InspectorProps, "edl" | "onPatch" | "piece">) {
+  if (isTimed(edl)) return <PieceTool edl={edl} onPatch={onPatch} piece={piece} />;
   const speed = Number(rec(edl.clips[0]).speed ?? 1);
   return (
     <>
       <Choice
-        label={t("edit.speed")} name="speed" value={SPEEDS.includes(speed) ? speed : 1}
-        options={SPEEDS.map((v) => ({ value: v, label: `${v}\u00d7` }))}
+        label={t("edit.speed")} name="speed" value={SPEEDS.includes(speed) ? speed : 1} stack options={SPEEDS.map(times)}
         onChange={(v) => onPatch("framing", { speed: v === 1 ? null : v })}
       />
       <p className="hint">{t("edit.speed.hint")}</p>
@@ -498,36 +499,73 @@ function SpeedTool({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
   );
 }
 
-const TRANSITION_LENGTHS = [0.2, 0.4, 0.6, 0.8];
-
-/** The effect where one kept piece of the clip meets the next: a hard cut, a crossfade or a whip (a fast blurred
-    slide). The export draws it, centred on each cut, so the clip keeps its length and its sound. */
-function TransitionTool({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
-  const tr = rec(edl.transition);
-  const type: Transition = (TRANSITIONS as readonly unknown[]).includes(tr.type) ? (tr.type as Transition) : "none";
-  const length = typeof tr.duration === "number" ? tr.duration : TRANSITION_DURATION;
+function PieceTool({ edl, onPatch, piece = null }: Pick<InspectorProps, "edl" | "onPatch" | "piece">) {
+  const one = piece !== null && piece < edl.clips.length ? piece : null;
+  const c = rec(edl.clips[one ?? 0]);
+  const set = (p: Rec) => onPatch("clips", { items: change(edl.clips as EdlClip[], one, p) });
+  const speed = Number(c.speed ?? 1);
+  const volume = c.mute === true ? 0 : Number(c.volume ?? 1);
   return (
     <>
-      <Choice
-        label={t("edit.tr.type")} name="transition" value={type}
-        options={TRANSITIONS.map((v) => ({ value: v, label: t(`edit.tr.type.${v}`) }))}
-        onChange={(v) => onPatch("transition", { type: v === "none" ? null : v })}
-      />
+      <p className="ed-scope">{edl.clips.length > 1 ? (one === null ? t("edit.piece.all") : t("edit.piece.one", { n: one + 1 })) : t("edit.piece.whole")}</p>
+      <Choice label={t("edit.speed")} name="speed" value={speed} stack options={PIECE_SPEEDS.map(times)} onChange={(v) => set({ speed: v === 1 ? null : v })} />
+      <p className="hint">{t("edit.speed.slow")}</p>
+      <Slider label={t("edit.piece.volume")} value={volume} min={0} max={2} step={0.05} format={(v) => `${Math.round(v * 100)}%`}
+        onCommit={(v) => set({ mute: null, volume: Math.abs(v - 1) < 0.01 ? null : Math.round(v * 100) / 100 })} />
+      <Choice label={t("edit.piece.flip")} name="flip" value={c.flip === true} options={onOff(t("edit.piece.flip"))} onChange={(v) => set({ flip: v || null })} />
+    </>
+  );
+}
+
+const TRANSITION_LENGTHS = [0.2, 0.4, 0.6, 0.8, 1];
+const FADES = [0, 0.5, 1, 2];
+
+/** The effect where one kept piece of the clip meets the next, and fades at the clip's two ends. It is centred on each cut, so
+    the clip keeps its length and its sound. A clip cut by time can have a different one on every cut. */
+function TransitionTool({ edl, onPatch, piece = null }: Pick<InspectorProps, "edl" | "onPatch" | "piece">) {
+  const all = rec(edl.transition);
+  const cut = isTimed(edl) && piece !== null && piece > 0 && piece < edl.clips.length ? piece : null;
+  const own = cut !== null ? rec(edl.clips[cut].transition) : {};
+  const tr = own.type ? own : all;
+  const type: Transition = TRANSITIONS.includes(String(tr.type)) ? String(tr.type) : "none";
+  const length = typeof tr.duration === "number" ? tr.duration : TRANSITION_DURATION;
+  const items = edl.clips as EdlClip[];
+  const set = (kind: string, duration: number) => {
+    if (cut !== null) onPatch("clips", { items: change(items, cut, { transition: { type: kind, duration } }) });
+    else {
+      onPatch("transition", { type: kind === "none" ? null : kind, ...(all.duration !== undefined || duration !== TRANSITION_DURATION ? { duration } : {}) });
+      if (items.some((c) => c.transition !== undefined)) onPatch("clips", { items: change(items, null, { transition: null }) });
+    }
+  };
+  const scope = cut !== null ? t("edit.tr.one", { n: cut }) : t(isTimed(edl) && items.length < 2 ? "edit.tr.nocuts" : "edit.tr.all");
+  return (
+    <>
+      <p className="ed-scope">{scope}</p>
+      <Tiles className="look-grid" label={t("edit.tr.type")}>
+        {TRANSITIONS.map((v) => <CutTile key={v} type={v} on={type === v} onPick={() => set(v, length)} />)}
+      </Tiles>
       {type !== "none" && (
         <Choice
-          label={t("edit.tr.length")} name="transition-length" value={length}
+          label={t("edit.tr.length")} name="transition-length" value={length} stack
           options={TRANSITION_LENGTHS.map((v) => ({ value: v, label: t("edit.tr.length.value", { n: v }) }))}
-          onChange={(v) => onPatch("transition", { duration: v })}
+          onChange={(v) => set(type, v)}
         />
       )}
       <p className="hint">{t(type === "none" ? "edit.tr.hint.none" : "edit.tr.hint")}</p>
+      <h3 className="ed-sub">{t("edit.tr.ends")}</h3>
+      {(["fade_in", "fade_out"] as const).map((k) => (
+        <Choice key={k} label={t(`edit.tr.${k}`)} name={k} value={Number(all[k] ?? 0)}
+          options={FADES.map((v) => ({ value: v, label: v ? t("edit.tr.length.value", { n: v }) : t("edit.off") }))}
+          onChange={(v) => onPatch("transition", { [k]: v || null })} />
+      ))}
     </>
   );
 }
 
 /** The right pane: one rail with every tool (transcript, captions, text, b-roll, sound, framing, colour, speed, transition) and
     the chosen tool's settings. Every setting is one `patch` op on the clip. */
-export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers, aspect, sharpZoom }: InspectorProps) {
+export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers, aspect, sharpZoom, sourceSize, piece = null, spoken = true }: InspectorProps) {
+  const tabList = isTimed(edl) ? TABS.filter((k) => k !== "transcript" && (spoken || k !== "captions")) : TABS; // it is cut by time, not by its words
   const id = useId();
   const tabs = useRef(new Map<InspectorTab, HTMLButtonElement>());
 
@@ -535,7 +573,7 @@ export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers
     const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (!d) return;
     e.preventDefault();
-    const next = TABS[(TABS.indexOf(tab) + d + TABS.length) % TABS.length];
+    const next = tabList[(tabList.indexOf(tab) + d + tabList.length) % tabList.length];
     onTab(next);
     tabs.current.get(next)?.focus();
   }
@@ -543,7 +581,7 @@ export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers
   return (
     <aside className="ed-insp" aria-label={t("edit.tabs")}>
       <div className="ed-rail" role="tablist" aria-label={t("edit.tabs")} aria-orientation="vertical" onKeyDown={onKey}>
-        {TABS.map((k) => (
+        {tabList.map((k) => (
           <button
             key={k}
             type="button"
@@ -567,7 +605,7 @@ export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers
         ))}
       </div>
       <div className="ed-panes">
-        {TABS.map((k) => (
+        {tabList.map((k) => (
           <div
             key={k}
             role="tabpanel"
@@ -581,11 +619,12 @@ export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers
             {k === "captions" && <Captions edl={edl} onPatch={onPatch} />}
             {k === "text" && <TextTool {...layers} />}
             {k === "broll" && <BrollTool {...layers} />}
+            {k === "effects" && <EffectsTool {...layers} />}
             {k === "sound" && <Sound edl={edl} onPatch={onPatch} />}
-            {k === "framing" && <Framing edl={edl} onPatch={onPatch} aspect={aspect} sharpZoom={sharpZoom} />}
-            {k === "color" && <ColorTool edl={edl} onPatch={onPatch} />}
-            {k === "speed" && <SpeedTool edl={edl} onPatch={onPatch} />}
-            {k === "transition" && <TransitionTool edl={edl} onPatch={onPatch} />}
+            {k === "framing" && <Framing edl={edl} onPatch={onPatch} aspect={aspect} sharpZoom={sharpZoom} sourceSize={sourceSize} />}
+            {k === "color" && <ColorTool edl={edl} onPatch={onPatch} frame={layers.frame} />}
+            {k === "speed" && <SpeedTool edl={edl} onPatch={onPatch} piece={piece} />}
+            {k === "transition" && <TransitionTool edl={edl} onPatch={onPatch} piece={piece} />}
           </div>
         ))}
       </div>
