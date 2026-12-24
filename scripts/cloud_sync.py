@@ -248,8 +248,8 @@ def build_router(engine, cloud, probe) -> APIRouter:
             ext = Path(str(pending["name"])).suffix.lower()
             part = old.parent / f"incoming-{upload_id}{ext}.part"
             try:
-                storage.download(key, part)
                 try:
+                    cloud_assets.fetch(storage, key, part)
                     if cp.video_seconds(probe, part) > cp.MAX_VIDEO_SECONDS:  # the cap every web video has
                         raise ValueError("Videos can be up to 60 minutes")
                 except ValueError:
