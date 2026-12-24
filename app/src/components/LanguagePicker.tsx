@@ -9,7 +9,7 @@ const BY_CODE = new Map(LANGUAGES.map((l) => [l.code, l]));
 
 /** The language spoken in a video: a button that opens a list of about a hundred, searched by typing its name in
     English or in the language itself. The ones used lately come first. */
-export default function LanguagePicker({ label, hint, value, onChange, disabled, only }: {
+export default function LanguagePicker({ label, hint, value, onChange, disabled, only, bare }: {
   label: string;
   hint?: string;
   value: Language;
@@ -17,6 +17,8 @@ export default function LanguagePicker({ label, hint, value, onChange, disabled,
   disabled?: boolean;
   /** Offer just these (a narrator does not speak every language). */
   only?: Set<Language>;
+  /** The label is already written beside it: keep it for screen readers only. */
+  bare?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -73,7 +75,7 @@ export default function LanguagePicker({ label, hint, value, onChange, disabled,
 
   return (
     <div className="field lang" ref={root}>
-      <span className="lang-label" id={`${id}-label`}>{label}</span>
+      <span className={bare ? "sr-only" : "lang-label"} id={`${id}-label`}>{label}</span>
       <button ref={button} type="button" className="lang-btn" disabled={disabled} aria-haspopup="listbox" aria-expanded={open}
         aria-labelledby={`${id}-label ${id}-value`} onClick={() => (open ? setOpen(false) : show())}>
         <span id={`${id}-value`}>{languageName(value)}</span>
