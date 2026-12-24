@@ -1,7 +1,9 @@
 import json
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 
+import httpx
 import pytest
 
 from scripts.cloud_usage import Busy, LimitReached, MemoryUsage, SupabaseUsage
@@ -273,3 +275,28 @@ def test_supabase_legacy_jwt_key_also_goes_as_bearer():
 @pytest.mark.parametrize("key", ["a.b", "a..c", ".b.c", "a.b.c.d"])
 def test_supabase_key_that_is_not_three_parts_is_not_bearer(key):
     assert "authorization" not in _headers_for(key)
+
+
+@pytest.mark.parametrize("seconds", [0, -1, -3600.0, float("nan"), float("inf"), float("-inf"), None, "60", True])
+def test_only_a_real_positive_length_can_be_charged(seconds):
+    u = MemoryUsage(default_limit=3600, now=clock())
+    u.charge(UID, "j0", 600)
+    with pytest.raises(ValueError):
+        u.charge(UID, "j1", seconds)
+    assert u.remaining(UID) == 3000  # a negative charge would have minted minutes
+
+    def never(request):
+        raise AssertionError("nothing may be sent")
+
+    s = SupabaseUsage("https://x.supabase.test", "k", transport=httpx.MockTransport(never))
+    with pytest.raises(ValueError):
+        s.charge(UID, "j1", seconds)
+
+
+def test_the_database_refuses_it_too():
+    sql = (Path(__file__).resolve().parent.parent / "cloud" / "supabase" / "001_usage.sql").read_text(encoding="utf-8")
+    body = sql.split("function public.vedit_charge(", 1)[1].split("$$;", 1)[0].split("\nbegin\n", 1)[1]
+    guard = body.split("end if;", 1)[0]  # the first statement: nothing is locked, read or written before it
+    # NaN sorts above every number in Postgres, Infinity included, so this one test catches both; null needs its own
+    assert "p_seconds is null or not (p_seconds > 0 and p_seconds < 'Infinity'::float8)" in guard
+    assert "raise exception" in guard and "perform" not in guard and "insert" not in guard

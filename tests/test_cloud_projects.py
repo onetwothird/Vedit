@@ -330,3 +330,17 @@ def test_guards_hold_while_the_dispatcher_lags(client, storage, usage, runner, m
     finally:
         gate.set()
         runner.release_all()
+
+
+# ---- charging --------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seconds", [0, -30.0, float("nan"), float("inf")])
+def test_a_job_with_no_real_length_is_never_charged_or_started(client, storage, usage, cfg, runner, monkeypatch, seconds):
+    import cloud_projects as cp
+    from studio_projects import use_home
+
+    engine = client.app.state.engine
+    usage.charge(UID_A, "earlier", 600)
+    with use_home(home_of(cfg)), pytest.raises(ValueError):
+        cp.submit_charged(engine, cfg, "job1", seconds, lambda: pytest.fail("the job must not start"))
+    assert used(usage) == 600 and "job1" not in engine.charged
