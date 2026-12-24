@@ -11,6 +11,7 @@ import secrets
 import shutil
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -259,9 +260,29 @@ def start_analyze(engine, cloud, p: Project, steps: Callable[[Project], list], p
         return submit_charged(engine, cloud, job_id, seconds, submit)
 
 
-def refund(cloud, job_id: str) -> None:
-    """Give back a job's minutes. Logged, never raised: this runs on the event dispatcher thread."""
+REFUND_RETRIES = (1.0, 5.0, 20.0, 60.0)  # seconds before each further try
+
+
+def refund(cloud, job_id: str) -> threading.Thread | None:
+    """Give back a job's minutes. It never raises or waits (this runs on the event dispatcher thread): when Supabase
+    does not answer, a thread, returned, tries again for a while. The database gives a job back only once."""
     try:
         cloud.usage.refund(job_id)
+        return None
     except Exception as e:  # noqa: BLE001
-        print(f"vedit: could not refund job {job_id}: {e}", file=sys.stderr)
+        first = e
+
+    def again() -> None:
+        last: Exception = first
+        for wait in REFUND_RETRIES:
+            time.sleep(wait)
+            try:
+                cloud.usage.refund(job_id)
+                return
+            except Exception as e:  # noqa: BLE001
+                last = e
+        print(f"vedit: could not refund job {job_id}: {type(last).__name__}: {last}", file=sys.stderr)
+
+    t = threading.Thread(target=again, name="vedit-refund", daemon=True)
+    t.start()
+    return t
