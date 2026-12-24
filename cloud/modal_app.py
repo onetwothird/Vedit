@@ -120,7 +120,7 @@ def _cloud_config():
     cfg.commit = volume.commit  # the sweep (run in this process) publishes its changes
     cfg.runner_factory = lambda: cloud_runner.ModalRunner(
         step_gpu, step_cpu, lambda job_id: cloud_runner.ModalLines(lines_queue, job_id), secret_dict,
-        reload=volume.reload, commit=volume.commit, from_id=modal.FunctionCall.from_id)
+        reload=volume.reload, commit=volume.commit, from_id=modal.FunctionCall.from_id, gate=cfg.gate)
     return cfg
 
 

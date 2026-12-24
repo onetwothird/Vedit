@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
+
+from cloud_volume import VolumeGate
 
 if TYPE_CHECKING:
     from scripts.cloud_storage import Storage
@@ -29,6 +31,7 @@ class CloudConfig:
     paused: bool = False
     sweep_token: str | None = None  # VEDIT_SWEEP_TOKEN: lets the daily cron start the retention sweep (route is 404 without)
     commit: Callable[[], None] | None = None  # the Modal Volume's commit, run after the sweep
+    gate: VolumeGate = field(default_factory=VolumeGate)  # keeps file work and the Volume's commits and reloads apart
 
 
 def _env(name: str) -> str:

@@ -24,6 +24,7 @@ import cloud_assets
 import cloud_cleanup
 import cloud_projects as cp
 import cloud_storage as cs
+import cloud_volume
 import sync_bundle
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
@@ -195,8 +196,14 @@ def build_router(engine, cloud, probe) -> APIRouter:
     async def put_project(pid: str, request: Request):
         """{base_rev, bundle} -> {id, rev}; a stale base_rev -> {id: <copy>, rev: 1, conflict: true, original}.
         `new` creates. The body is read with a size limit, then the work runs off the event loop as the caller."""
+        cloud_volume.step_aside()  # the caller may take its time to send it
         body = await _read_body(request)
-        return await asyncio.to_thread(put, pid, body)
+
+        def work() -> dict:
+            with cloud.gate.using():
+                return put(pid, body)
+
+        return await asyncio.to_thread(work)
 
     @router.post("/sync/projects/{pid}/video")
     def attach_video(pid: str, req: VideoBody):

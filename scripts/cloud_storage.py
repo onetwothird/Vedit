@@ -1,10 +1,13 @@
 """Object storage for cloud mode: Cloudflare R2 (via boto3) and an in-memory stand-in for tests."""
 from __future__ import annotations
 
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
+
+import cloud_volume
 
 PUT_EXPIRY_SECONDS = 3600
 
@@ -123,11 +126,17 @@ class R2Storage:
 
     def download(self, key: str, dest: Path) -> None:
         dest = Path(dest)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        self._client.download_file(self.bucket, key, str(dest))
+        with cloud_volume.local_file("transfer") as tmp:
+            with cloud_volume.released():
+                self._client.download_file(self.bucket, key, str(tmp))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(tmp, dest)
 
     def upload(self, src: Path, key: str, content_type: str) -> None:
-        self._client.upload_file(str(src), self.bucket, key, ExtraArgs={"ContentType": content_type})
+        with cloud_volume.local_file("transfer") as tmp:
+            shutil.copyfile(src, tmp)
+            with cloud_volume.released():
+                self._client.upload_file(str(tmp), self.bucket, key, ExtraArgs={"ContentType": content_type})
 
     def delete(self, key: str) -> None:
         self._client.delete_object(Bucket=self.bucket, Key=key)

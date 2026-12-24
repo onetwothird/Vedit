@@ -114,12 +114,15 @@ def make_project(client, storage, data=b"video:600", headers=A, language="tl", *
 
 
 def wait_state(client, job_id, headers=A):
+    """The job once the server has finished with it: the queue says "done" a moment before it announces the job, and
+    only then are its result and refund worked out."""
+    engine = client.app.state.engine
     end = time.time() + 5
     while time.time() < end:
         j = client.get(f"/jobs/{job_id}", headers=headers).json()
-        if j["state"] in ("done", "failed", "cancelled"):
-            client.app.state.engine.wait_idle()
-            return j
+        if j["state"] in ("done", "failed", "cancelled") and job_id in engine._finalized:
+            engine.wait_idle()
+            return client.get(f"/jobs/{job_id}", headers=headers).json()
         time.sleep(0.02)
     raise AssertionError("job did not finish")
 

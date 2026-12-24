@@ -209,10 +209,12 @@ def _expire_job_files(home: Path, now: datetime, days: int, counts: dict) -> Non
             _warn(f"job file {f}", e)
 
 
-def sweep(data_root: Path, storage, now: datetime, days: int = DAYS, lock: UserLock = _no_lock) -> dict:
+def sweep(data_root: Path, storage, now: datetime, days: int = DAYS, lock: UserLock = _no_lock,
+          files: Callable[[], ContextManager] = contextlib.nullcontext) -> dict:
     """Run the retention rules over every user under <data_root>/users; returns what was removed.
 
-`lock(uid)` is the per-user lock the API holds while it starts jobs: a project is re-checked and deleted under it."""
+`lock(uid)` is the per-user lock the API holds while it starts jobs: a project is re-checked and deleted under it.
+`files()` goes around each part of the work, so a finished step elsewhere never waits for the whole sweep."""
     counts = dict.fromkeys(COUNTS, 0)
     users = Path(data_root) / "users"
     if not users.is_dir():
@@ -226,7 +228,8 @@ def sweep(data_root: Path, storage, now: datetime, days: int = DAYS, lock: UserL
                  lambda: _expire_job_files(home, now, days, counts))
         for step in steps:
             try:
-                step()
+                with files():
+                    step()
             except Exception as e:  # noqa: BLE001 - a bad user folder or a storage outage: count it, go on
                 counts["errors"] += 1
                 _warn(f"user {uid}", e)

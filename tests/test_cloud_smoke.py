@@ -114,3 +114,30 @@ def test_wrong_token_fails_without_printing_it(smoke, capsys):
     out = capsys.readouterr().out
     assert "FAIL  API /doctor: HTTP 401 unauthorized" in out and "wrong-token-value" not in out
     assert "PASS  API /health" in out
+
+
+class ProbeVolume:
+    """Refuses a reload while the probe has its file open, as Modal documents; `broken` refuses it always."""
+
+    def __init__(self, smoke, broken=False):
+        self.smoke, self.broken = smoke, broken
+
+    def commit(self):
+        pass
+
+    def reload(self):
+        if self.broken or not self.smoke._opened.closed:
+            raise RuntimeError("volume busy")
+
+
+def test_open_file_probe(smoke, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(smoke, "PROBE", str(tmp_path))
+    monkeypatch.setattr(smoke, "probe_volume", ProbeVolume(smoke))
+    out = smoke.volume_open_file_probe()
+    assert out == {"while_open": "builtins.RuntimeError", "after_close": None}
+    assert list(tmp_path.iterdir()) == []
+    smoke.report_open_file(out)
+    assert smoke.results[-1][1] is True and "tries again" in capsys.readouterr().out
+    monkeypatch.setattr(smoke, "probe_volume", ProbeVolume(smoke, broken=True))
+    smoke.report_open_file(smoke.volume_open_file_probe())
+    assert smoke.results[-1][1] is False

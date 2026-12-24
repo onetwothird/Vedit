@@ -7,6 +7,7 @@ deploy"):
 It checks the API (/health, /doctor, /usage, a tiny image upload that is committed, listed and deleted again) and
 the Modal behaviour the engine relies on but that could not be tested offline:
   - Volume.reload() with uncommitted writes in the container: it must not raise or drop them
+  - Volume.reload() with a file open: it may raise, and must work again once the file is closed (the engine retries)
   - Function.update_autoscaler() called from inside a running function
   - the exception FunctionCall.get(timeout=0) raises while the call is still running
 
@@ -170,6 +171,42 @@ def volume_reload_probe() -> dict:
     return {"raised": raised, "kept": kept}
 
 
+_opened = None  # the probe's open file
+
+
+@app.function(image=image, volumes={PROBE: probe_volume}, timeout=120)
+def volume_open_file_probe() -> dict:
+    """What scripts/cloud_volume.py counts on: an open file only delays a reload."""
+    global _opened
+    folder = Path(PROBE) / uuid.uuid4().hex
+    folder.mkdir(parents=True)
+    held = folder / "held.txt"
+    held.write_text("open", encoding="utf-8")
+    probe_volume.commit()
+
+    def reload() -> str | None:
+        try:
+            probe_volume.reload()
+            return None
+        except Exception as e:  # noqa: BLE001 - the type is the answer
+            return f"{type(e).__module__}.{type(e).__name__}"
+
+    with open(held, "rb") as _opened:
+        while_open = reload()
+    after_close = reload()
+    held.unlink(missing_ok=True)
+    folder.rmdir()
+    probe_volume.commit()
+    return {"while_open": while_open, "after_close": after_close}
+
+
+def report_open_file(out: dict) -> None:
+    report("Volume.reload with an open file", out["after_close"] is None,
+           f"still raises {out['after_close']} after the file was closed" if out["after_close"]
+           else f"raises {out['while_open']} while it is open; the engine tries again" if out["while_open"]
+           else "does not mind")
+
+
 @app.function(image=image, timeout=120)
 def autoscaler_probe() -> dict:
     """Mirrors cloud/modal_app.py's keep-warm loop, which calls api.update_autoscaler from inside api. 0 keeps
@@ -198,6 +235,11 @@ def modal_checks() -> None:
                else ("writes kept" if out["kept"] else "the uncommitted file was dropped"))
     except Exception as e:  # noqa: BLE001 - the probe itself failed to run
         report(name, False, f"probe failed: {type(e).__name__}")
+
+    try:
+        report_open_file(volume_open_file_probe.remote())
+    except Exception as e:  # noqa: BLE001
+        report("Volume.reload with an open file", False, f"probe failed: {type(e).__name__}")
 
     name = "update_autoscaler from inside a function"
     try:

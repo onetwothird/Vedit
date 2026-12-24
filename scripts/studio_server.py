@@ -30,10 +30,10 @@ from typing import Literal, Optional
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from fastapi import Body, FastAPI, Request, WebSocket  # noqa: E402
+from fastapi import Body, Depends, FastAPI, Request, WebSocket  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse, Response  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt  # noqa: E402
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
@@ -332,12 +332,17 @@ MEDIA_EXT = {".mp4": "video/mp4", ".mov": "video/quicktime", ".m4v": "video/mp4"
              ".webp": "image/webp"}
 
 
-def _media_response(path: Path) -> FileResponse:
-    """The file with its media type, answering Range requests so the player can seek."""
+def _media_response(path: Path, gate=None) -> Response:
+    """The file with its media type, answering Range requests so the player can seek. `gate` (cloud): it may not stay
+    open while the player takes it, see cloud_volume.py."""
     if not path.is_file():
         raise NotFound(path.name)
-    return FileResponse(path, media_type=MEDIA_EXT.get(path.suffix.lower(), "application/octet-stream"),
-                        headers={"Cache-Control": "no-store"})
+    kind = MEDIA_EXT.get(path.suffix.lower(), "application/octet-stream")
+    if gate is not None:
+        from cloud_media import MediaResponse
+
+        return MediaResponse(path, kind, gate, {"cache-control": "no-store"})
+    return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-store"})
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -442,9 +447,9 @@ class Engine:
             self.queue = job_queue
         elif cloud is not None and cloud.runner_factory is not None:  # cloud: jobs are also written to their files
             self.queue = JobQueue(self.on_event, max_parallel=CLOUD_PARALLEL_JOBS, runner=cloud.runner_factory(),
-                                  persist=True)
+                                  persist=True, guard=cloud.gate.using)
         elif cloud is not None:
-            self.queue = JobQueue(self.on_event, runner=LocalRunner(cloud=True), persist=True)
+            self.queue = JobQueue(self.on_event, runner=LocalRunner(cloud=True), persist=True, guard=cloud.gate.using)
         else:
             self.queue = JobQueue(self.on_event)
         self._dispatcher = threading.Thread(target=self._dispatch, name="vedit-dispatch", daemon=True)
@@ -579,7 +584,7 @@ class Engine:
                         if last[j.id] == k:  # newest snapshot of this job: post-process + persist, then send
                             owner = self._owner(j.id) if self.scoped else None
                             if owner is not None:  # the dispatcher thread works as the job's owner
-                                with use_home(owner):
+                                with use_home(owner), self._files():
                                     self._handle(j)
                             else:
                                 self._handle(j)
@@ -594,6 +599,10 @@ class Engine:
                     self._events.task_done()
             if any(j is None for j in batch):
                 return
+
+    def _files(self):
+        """Cloud: around file work that is not a request's (see cloud_volume.py)."""
+        return self.cloud.gate.using() if self.cloud is not None else contextlib.nullcontext()
 
     def _take_published(self, job_id: str) -> list[dict]:
         with self._meta_lock:
@@ -1231,8 +1240,14 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         yield
         await asyncio.to_thread(engine.close)
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    if cloud is not None:
+        import cloud_volume
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan,
+                  dependencies=[Depends(cloud_volume.enter_request)] if cloud is not None else None)
     app.state.engine = engine
+
+    def media_response(path: Path) -> Response:
+        return _media_response(path, cloud.gate if cloud is not None else None)
 
     def origin_ok(origin: str | None) -> bool:
         return origin is None or origin in allowed_origins
@@ -1255,7 +1270,7 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
                 home = await asyncio.to_thread(user_home, given)
             except PermissionError:
                 return _error(401, "unauthorized", "missing or wrong token")
-            with use_home(home):  # call_next's endpoint task copies this context
+            with use_home(home), cloud.gate.request():  # call_next's endpoint task copies this context
                 return await call_next(request)
         if not token_ok(given):
             return _error(401, "unauthorized", "missing or wrong token")
@@ -1302,11 +1317,11 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             import cloud_projects as cp
 
             try:
-                app.state.last_sweep = cloud_cleanup.sweep(cloud.data_root, cloud.storage,
-                                                           datetime.now(timezone.utc), lock=cp.lock_for_user)
+                app.state.last_sweep = cloud_cleanup.sweep(cloud.data_root, cloud.storage, datetime.now(timezone.utc),
+                                                           lock=cp.lock_for_user, files=cloud.gate.using)
                 print(f"vedit retention sweep: {app.state.last_sweep}", file=sys.stderr)
-                if cloud.commit is not None:
-                    cloud.commit()  # this process is the Volume's only writer: publish what the sweep changed
+                # this process is the Volume's only writer: publish what the sweep changed
+                cloud_volume.settle(cloud.commit, "commit", cloud.gate)
             except Exception as e:  # noqa: BLE001
                 print(f"vedit: retention sweep failed: {type(e).__name__}: {e}", file=sys.stderr)
             finally:
@@ -1474,11 +1489,11 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     def media(pid: str):
         """What the player plays: the proxy analysis made, else the source video."""
         p = _video_project(pid)
-        return _media_response(Path(p.settings.get("proxy") or p.source))
+        return media_response(Path(p.settings.get("proxy") or p.source))
 
     @app.get("/projects/{pid}/filmstrip.jpg")
     def filmstrip_image(pid: str):
-        return _media_response(workdir_for(_video_project(pid).source) / "filmstrip.jpg")
+        return media_response(workdir_for(_video_project(pid).source) / "filmstrip.jpg")
 
     @app.get("/file")
     def broll_file(path: str):
@@ -1486,13 +1501,13 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         own assets (`asset:<id>`); a plain path is never read, another user's id is not found."""
         if cloud is not None:
             try:
-                return _media_response(cloud_assets.resolve(path))
+                return media_response(cloud_assets.resolve(path))
             except ValueError:
                 raise NotFound("file") from None
         used = _used_broll(Path(path), list_recent(50))
         if used is None:
             raise NotFound("file")
-        return _media_response(used)
+        return media_response(used)
 
     @app.get("/projects/{pid}/clips/{hid}")
     def get_clip(pid: str, hid: str):
@@ -1619,8 +1634,8 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         if path not in stories.story_media(doc):
             raise NotFound("file")
         if cloud is not None:  # an asset reference of this user; a plain path is never read
-            return _media_response(cloud_assets.resolve(path))
-        return _media_response(Path(path))
+            return media_response(cloud_assets.resolve(path))
+        return media_response(Path(path))
 
     if cloud is not None:
         @app.get("/stories/{sid}/exports")
