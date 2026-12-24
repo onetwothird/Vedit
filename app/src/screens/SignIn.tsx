@@ -86,7 +86,7 @@ export default function SignIn() {
   return (
     <div className="signin">
       <TourCoach screen="signin" />
-      <aside className="signin-show" aria-hidden="true">
+      <aside className="signin-show">
         <div className="signin-brand">
           <Logo size={26} />
           <span className="signin-word">{t("app.name")}</span>
