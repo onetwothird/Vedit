@@ -54,14 +54,24 @@ function refresh(): Promise<void> {
   return refreshing;
 }
 
+/** Whether this saved token has run out and could not be replaced just now (the account service is down or busy). The
+    person is still signed in; sending it would only be answered with "not signed in". */
+export function tokenIsStale(token: string): boolean {
+  const s = saved();
+  return token === unrefreshed && s?.access_token === token && (s.expires_at ?? 0) * 1000 <= Date.now();
+}
+let unrefreshed = "";
+
 /** A current access token, refreshing it when it is about to expire; null when nobody is signed in. */
 export async function getAccessToken(): Promise<string | null> {
   let s = saved();
   if (!usable(s)) return null;
   if (!fresh(s)) {
-    await refresh(); // a failed refresh clears the session, so the re-read below then finds nothing
+    const before = s.access_token;
+    await refresh(); // a session that is over is cleared, so the re-read below then finds nothing
     s = saved();
     if (!usable(s)) return null;
+    unrefreshed = s.access_token === before ? before : "";
   }
   return s.access_token;
 }

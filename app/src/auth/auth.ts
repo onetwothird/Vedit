@@ -1,10 +1,10 @@
-import { create } from "zustand";
+import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { isMock } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import { forgetAiKeys } from "../lib/aiKeys";
 import { reloadPage } from "../lib/unload";
 import { claimPage, onSessionChecked } from "./accessToken";
-import { AuthError, checkCredentials, read, write, type Account, type AuthErrorCode, type AuthProvider } from "./core";
+import { AuthError, EMAIL, checkCredentials, read, write, type Account, type AuthErrorCode, type AuthProvider } from "./core";
 import { desktopHandoff } from "./desktopLink";
 import { supabaseConfig, supabaseProvider } from "./supabase";
 
@@ -50,6 +50,9 @@ export function demoProvider(): AuthProvider {
     async signOut() {
       write(SESSION, null);
     },
+    async recover(email) {
+      if (!EMAIL.test(email.trim())) throw new AuthError("invalid_email");
+    },
   };
 }
 
@@ -68,6 +71,14 @@ interface AuthState {
   run(task: (p: AuthProvider) => Promise<Account>): Promise<boolean>;
   signOut(): Promise<void>;
   clearError(): void;
+  /** Whether a forgotten password can be reset in this build. */
+  canRecover: boolean;
+  /** Emails a link to choose a new password. False when it could not be asked for (see `error`). */
+  recover(email: string): Promise<boolean>;
+  /** Someone opened such a link and has not chosen a password yet. */
+  recovering: { email: string } | null;
+  setPassword(password: string): Promise<boolean>;
+  cancelRecovery(): void;
 }
 
 export function createAuthStore(provider: AuthProvider) {
@@ -80,7 +91,7 @@ export function createAuthStore(provider: AuthProvider) {
   };
   const first = provider.restore();
   mayStay(first);
-  const store = create<AuthState>((set) => ({
+  const store: UseBoundStore<StoreApi<AuthState>> = create<AuthState>((set) => ({
     account: first,
     busy: false,
     error: null,
@@ -101,13 +112,37 @@ export function createAuthStore(provider: AuthProvider) {
       set({ account: null });
     },
     clearError: () => set({ error: null }),
+    canRecover: !!provider.recover,
+    recovering: null,
+    async recover(email) {
+      set({ busy: true, error: null });
+      try {
+        await provider.recover!(email);
+        set({ busy: false });
+        return true;
+      } catch (e) {
+        set({ busy: false, error: e instanceof AuthError ? e.code : "unknown" });
+        return false;
+      }
+    },
+    async setPassword(password) {
+      const ok = await store.getState().run((p) => p.setPassword!(password));
+      set({ recovering: provider.recovering?.() ?? null });
+      return ok;
+    },
+    cancelRecovery() {
+      provider.cancelRecovery?.();
+      set({ recovering: null, error: null });
+    },
   }));
   store.subscribe((now, was) => {
     if (was.account && was.account.id !== now.account?.id) forgetAiKeys();
   });
   if (provider.resume) {
     store.setState({ busy: true });
-    provider.resume().then(
+    const resumed = provider.resume(); // reads the address at once, before the router does
+    store.setState({ recovering: provider.recovering?.() ?? null });
+    resumed.then(
       (account) => void (mayStay(account) && store.setState({ account, busy: false })),
       (e) => {
         store.setState({ busy: false, error: e instanceof AuthError ? e.code : "unknown" });

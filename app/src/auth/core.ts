@@ -27,10 +27,13 @@ export type AuthErrorCode =
   | "social_cancelled"
   | "social_failed"
   | "social_unavailable"
+  | "same_password"
+  | "link_expired"
   | "unknown";
 
 export class AuthError extends Error {
-  constructor(public code: AuthErrorCode) {
+  /** `raw` is the account service's own code, when it gave one. */
+  constructor(public code: AuthErrorCode, public raw = "") {
     super(code);
     this.name = "AuthError";
   }
@@ -45,6 +48,12 @@ export interface AuthProvider {
   signIn(email: string, password: string): Promise<Account>;
   signUp(name: string, email: string, password: string): Promise<Account>;
   signOut(): Promise<void>;
+  /** Forgotten password, where the provider can do it. recover() emails a link and settles the same way whether or not
+      the address has an account; the link brings the person back to choose a new password (recovering() names whose). */
+  recover?(email: string): Promise<void>;
+  recovering?(): { email: string } | null;
+  setPassword?(password: string): Promise<Account>;
+  cancelRecovery?(): void;
 }
 
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

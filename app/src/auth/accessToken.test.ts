@@ -45,6 +45,18 @@ describe("getAccessToken", () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 
+  it("the cloud engine is not asked with a token that ran out while the account service was down", async () => {
+    vi.stubEnv("VITE_ENGINE", "cloud");
+    vi.stubEnv("VITE_ENGINE_URL", "https://api.vedit.example");
+    save("old", now() - 5);
+    const f = vi.fn(async (_url: string) => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", f);
+    const { engine } = await import("../engine/client");
+    await expect(engine.recent()).rejects.toMatchObject({ status: 0 }); // "try again", not "sign in"
+    expect(f.mock.calls.every(([url]) => url.startsWith("https://proj.supabase.co"))).toBe(true);
+    expect(localStorage.getItem("vedit.session")).toContain("old");
+  });
+
   it("is null when the refresh is refused", async () => {
     save("old", now() - 5);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })));

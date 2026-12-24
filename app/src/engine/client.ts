@@ -5,7 +5,7 @@ import type {
   AiTestBody, AiTestResult, AnalyzeBody, Asset, Batch, BrollBody, BrollSuggestions, BatchBody, Brand, BuildStoryBody, Story, StoryBody, StoryVoice, ClipOp, ClipView, CloudApi, CloudBundle, CloudProject, Doctor, Engine, EngineInfo, ErrorBody, ExportBody, ExportLink, FilmstripInfo, Health, ImportBundleResult, Job, LocalSyncApi, ModelStatus,
   NewProjectBody, Project, ProjectBundle, PushResult, SyncState, Transcript, UploadTicket, Usage,
 } from "./types";
-import { claimPage, getAccessToken, signedInUserId } from "../auth/accessToken";
+import { claimPage, getAccessToken, signedInUserId, tokenIsStale } from "../auth/accessToken";
 import { isCloud, isTauri } from "./flavor";
 import { setMediaRefresher, setMediaToken } from "./mediaToken";
 import { mockEngine } from "./mock";
@@ -208,6 +208,7 @@ export async function fetchEngineInfo(): Promise<EngineInfo> {
     const uid = signedInUserId();
     // another tab signed in as someone else: this page still holds the first account's data and must not send it as them
     if (!token || (uid && !claimPage(uid))) throw new EngineError(401, "signin", "sign in to use Vedit");
+    if (tokenIsStale(token)) throw new Error("the account service could not be reached"); // still signed in: try again later
     return reached({ base, token, port: 0 });
   }
   const url = import.meta.env.VITE_ENGINE_URL as string | undefined;

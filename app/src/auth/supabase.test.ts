@@ -230,6 +230,89 @@ describe("desktop sign in through the browser", () => {
   });
 });
 
+describe("a forgotten password", () => {
+  const jwt = (claims: object) => ["h", btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(claims)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), "s"].join(".");
+  const RECOVERY = jwt({ email: "ana@example.com" });
+  const link = (over: Record<string, string> = {}) => "/#" + new URLSearchParams({
+    access_token: RECOVERY, refresh_token: "rt-r", expires_in: "3600", expires_at: String(Math.floor(Date.now() / 1000) + 3600),
+    token_type: "bearer", type: "recovery", ...over,
+  });
+
+  it("asks for a link back to this page, without a PKCE challenge (the email may be opened in another browser)", async () => {
+    const f = fakeFetch({ body: {} });
+    await supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl }).recover!(" Ana@Example.com ");
+    const asked = new URL(f.calls[0].url);
+    expect(asked.origin + asked.pathname).toBe(`${URL_}/auth/v1/recover`);
+    expect(asked.searchParams.get("redirect_to")).toBe(`${location.origin}/`);
+    expect(JSON.parse(String(f.calls[0].init.body))).toEqual({ email: "ana@example.com" });
+  });
+
+  it("the desktop app asks for a link to the website", async () => {
+    const f = fakeFetch({ body: {} });
+    await supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl, embedded: true }).recover!("ana@example.com");
+    expect(f.calls[0].url).toBe(`${URL_}/auth/v1/recover`); // no redirect_to: Supabase uses the Site URL
+  });
+
+  it("answers the same for an account that got a link a moment ago, or whose email could not be sent, as for no account", async () => {
+    for (const answer of [
+      { body: {} }, // what an unknown address gets
+      { status: 429, body: { error_code: "over_email_send_rate_limit", msg: "For security purposes, you can only request this after 42 seconds." } },
+      { status: 500, body: { error_code: "unexpected_failure", msg: "Error sending recovery email" } },
+      { status: 400, body: { error_code: "email_address_not_authorized" } },
+    ]) {
+      await expect(supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(answer).impl }).recover!("ana@example.com")).resolves.toBeUndefined();
+    }
+  });
+
+  it("reports what has nothing to do with the address", async () => {
+    const f = fakeFetch(new TypeError("offline"), { status: 429, body: { error_code: "over_request_rate_limit" } });
+    const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl });
+    await expect(p.recover!("ana@")).rejects.toMatchObject({ code: "invalid_email" });
+    await expect(p.recover!("ana@example.com")).rejects.toMatchObject({ code: "network" });
+    await expect(p.recover!("ana@example.com")).rejects.toMatchObject({ code: "rate_limited" });
+  });
+
+  it("the link leads to a new password: tokens leave the address, nobody is signed in until it is saved", async () => {
+    history.replaceState(null, "", link());
+    const f = fakeFetch({ body: user() });
+    const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl });
+    const resumed = p.resume!();
+    expect(location.href).not.toContain("token"); // at once, before the router or anything else reads the address
+    expect(location.hash).toBe("#/signin");
+    expect(await resumed).toBeNull();
+    expect(p.recovering!()).toEqual({ email: "ana@example.com" });
+    expect(localStorage.getItem("vedit.session")).toBeNull();
+
+    await expect(p.setPassword!("short")).rejects.toMatchObject({ code: "weak_password" });
+    expect(await p.setPassword!("new-pass-123")).toMatchObject({ id: "u1", email: "ana@example.com" });
+    expect(f.calls[0].url).toBe(`${URL_}/auth/v1/user`);
+    expect(f.calls[0].init.method).toBe("PUT");
+    expect((f.calls[0].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${RECOVERY}`);
+    expect(JSON.parse(String(f.calls[0].init.body))).toEqual({ password: "new-pass-123" });
+    expect(JSON.parse(localStorage.getItem("vedit.session")!)).toMatchObject({ refresh_token: "rt-r", account: { id: "u1" } });
+    expect(JSON.stringify({ ...localStorage })).not.toContain("new-pass-123");
+    expect(p.recovering!()).toBeNull();
+  });
+
+  it("the same password can be corrected; a link that ran out meanwhile cannot be used any more", async () => {
+    history.replaceState(null, "", link());
+    const f = fakeFetch({ status: 422, body: { error_code: "same_password" } }, { status: 403, body: { error_code: "session_not_found" } });
+    const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl });
+    await p.resume!();
+    await expect(p.setPassword!("old-pass-123")).rejects.toMatchObject({ code: "same_password" });
+    expect(p.recovering!()).not.toBeNull();
+    await expect(p.setPassword!("new-pass-123")).rejects.toMatchObject({ code: "link_expired" });
+    expect(p.recovering!()).toBeNull();
+  });
+
+  it("an old or used link says so, and takes its error out of the address", async () => {
+    history.replaceState(null, "", "/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired&sb=");
+    const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch().impl });
+    await expect(p.resume!()).rejects.toMatchObject({ code: "link_expired" });
+    expect(location.href).not.toContain("error");
+  });
+});
+
 describe("linkParams", () => {
   it("reads the query and the fragment, the query first", () => {
     const q = linkParams("vedit://auth?code=a#code=b&error=x");
@@ -265,9 +348,60 @@ describe("session", () => {
     const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl });
     await p.signIn("ana@example.com", "test-pass-123");
     await p.signOut();
-    expect(f.calls[1].url).toBe(`${URL_}/auth/v1/logout`);
+    expect(f.calls[1].url).toBe(`${URL_}/auth/v1/logout?scope=local`); // this device only: the default ends every session
     expect((f.calls[1].init.headers as Record<string, string>).Authorization).toBe("Bearer at-1");
     expect(p.restore()).toBeNull();
+  });
+
+  const expired = (over: Record<string, unknown> = {}) => localStorage.setItem("vedit.session", JSON.stringify({
+    access_token: "at-1", refresh_token: "rt-1", expires_at: 1,
+    account: { id: "u1", name: "Ana Reyes", email: "ana@example.com", provider: "email", plan: "free" }, ...over,
+  }));
+
+  it("stays signed in when the refresh fails for any reason but the session itself", async () => {
+    for (const answer of [
+      new TypeError("offline"),
+      { status: 500, body: { error_code: "unexpected_failure" } },
+      { status: 503, body: "upstream" },
+      { status: 429, body: { error_code: "over_request_rate_limit" } },
+      { status: 401, body: { message: "Invalid API key" } }, // the build's key, not the person's session
+    ]) {
+      expired();
+      const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(answer).impl });
+      expect(await p.resume!()).toMatchObject({ id: "u1" });
+      expect(localStorage.getItem("vedit.session")).toContain("rt-1");
+    }
+  });
+
+  it("signs out when the refresh token itself is over", async () => {
+    for (const body of [
+      { error_code: "refresh_token_not_found" }, { error_code: "refresh_token_already_used" }, { error_code: "session_expired" },
+      { error_code: "session_not_found" }, { error: "invalid_grant", error_description: "Invalid Refresh Token" },
+    ]) {
+      expired();
+      const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch({ status: 400, body }).impl });
+      expect(await p.resume!()).toBeNull();
+      expect(localStorage.getItem("vedit.session")).toBeNull();
+    }
+  });
+
+  it("a refresh that ends after someone else signed in, or after signing out, leaves the saved session alone", async () => {
+    const other = { access_token: "at-b", refresh_token: "rt-b", expires_at: 9e9, account: { id: "b", name: "B", email: "b@example.com", provider: "email", plan: "free" } };
+    for (const answer of [{ body: session({ refresh_token: "rt-2" }) }, { status: 400, body: { error_code: "refresh_token_already_used" } }]) {
+      for (const meanwhile of [other, null]) {
+        expired();
+        let reply!: () => void;
+        const held = new Promise<void>((r) => (reply = r));
+        const f = fakeFetch(answer);
+        const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: (async (u: string, i: RequestInit) => { await held; return f.impl(u, i); }) as typeof fetch });
+        const done = p.resume!();
+        if (meanwhile) localStorage.setItem("vedit.session", JSON.stringify(meanwhile));
+        else localStorage.removeItem("vedit.session");
+        reply();
+        expect((await done)?.id ?? null).toBe(meanwhile ? "b" : null);
+        expect(JSON.parse(localStorage.getItem("vedit.session") ?? "null")).toEqual(meanwhile);
+      }
+    }
   });
 
   it("the store picks up the account that resume finds", async () => {
