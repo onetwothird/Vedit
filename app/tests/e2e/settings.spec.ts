@@ -105,7 +105,9 @@ test("updates show the version and what's new, and Check for updates answers", a
   await page.goto("/#/settings");
   await expect(page.getByText(/^Version \d+\.\d+\.\d+/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "What's new", level: 3 })).toBeVisible();
-  await expect(page.getByText("Game highlights")).toBeVisible();
+  const news = page.locator(".set-news li"); // rewritten with each release
+  await expect(news).toHaveCount(6);
+  for (const item of await news.all()) await expect(item).toHaveText(/^[A-Z].{15,}\.$/);
   await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(page.getByRole("status").filter({ hasText: "You are on the latest version." })).toBeVisible();
 });
