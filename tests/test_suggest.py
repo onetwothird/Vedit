@@ -1,7 +1,7 @@
 """Suggesting a category from what a video turns out to be: mostly speech, fast action, or an edited, cut-heavy event."""
 import pytest
 
-from common import ffprobe, save_json
+from common import ffprobe, load_json, save_json, workdir_for
 from suggest import CUTS, MOTION, SPEECH, suggest_category, suggestion_for
 from test_activity import make_clip, workdir
 
@@ -67,3 +67,32 @@ def test_a_missing_video_gives_no_suggestion(tmp_path):
     wd = tmp_path / "wd"
     wd.mkdir()
     assert suggestion_for(wd, "talk") is None
+
+
+def test_the_highlights_step_measures_and_the_server_only_reads(action_clip, monkeypatch, tmp_path):
+    """Measuring can decode the whole video twice: never on the server's one event thread."""
+    from conftest import run_script
+
+    video, d = action_clip
+    wd = workdir(d, video)
+    run_script("highlights.py", video, "--out", wd, "--category", "talk")
+    data = load_json(wd / "highlights.json")
+    assert data["suggestion"] == "game"
+    run_script("highlights.py", video, "--out", wd)
+    assert "suggestion" not in load_json(wd / "highlights.json")
+
+    import studio_server
+    from studio_projects import create_project, use_home
+
+    monkeypatch.setattr("suggest.suggestion_for", lambda *a: pytest.fail("measured on the server"))
+    monkeypatch.setattr("suggest.motion_raw", lambda *a: pytest.fail("measured on the server"))
+    engine = studio_server.Engine("t")
+    try:
+        with use_home(tmp_path / "home"):
+            p = create_project(video, "en", "reels", "clip")
+            folder = workdir_for(p.source)
+            for stored, told in (("game", "game"), ("nonsense", None), (["x"], None), (None, None)):
+                save_json({"highlights": [], "reason": "none", "suggestion": stored}, folder / "highlights.json")
+                assert engine._finish_analyze(p)["suggestion"] == told
+    finally:
+        engine.close()

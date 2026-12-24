@@ -347,3 +347,34 @@ def test_a_job_with_no_real_length_is_never_charged_or_started(client, storage, 
     with use_home(home_of(cfg)), pytest.raises(ValueError):
         cp.submit_charged(engine, cfg, "job1", seconds, lambda: pytest.fail("the job must not start"))
     assert used(usage) == 600 and "job1" not in engine.charged
+
+
+def test_switching_the_category_happens_with_the_analysis_or_not_at_all(client, storage, usage, runner, cfg):
+    pid = make_project(client, storage).json()["id"]
+
+    def view():
+        p = client.get(f"/projects/{pid}", headers=A).json()
+        return p["category"], p["settings"].get("cloud_rev", 0)
+
+    def switch(category="game"):
+        return client.post(f"/projects/{pid}/analyze", headers=A, json={"category": category})
+
+    assert view() == ("talk", 0)
+    cfg.paused = True
+    assert switch().status_code == 503
+    cfg.paused = False
+    usage._limits[UID_A] = 1
+    assert switch().status_code == 400
+    assert switch("tutorial").status_code == 400  # edits whole videos: another type of project
+    assert view() == ("talk", 0)
+    usage._limits[UID_A] = 36000
+    runner.block = True
+    job = switch().json()
+    category, rev = view()
+    assert category == "game" and rev == 1  # part of the sync bundle: the desktop must see a newer project
+    assert switch("event").status_code == 409
+    assert view() == ("game", 1)
+    runner.release_all()
+    assert wait_state(client, job["id"])["state"] == "done"
+    argv = next(c[2] for c in runner.calls if c[1] == "highlights")
+    assert argv[argv.index("--mode") + 1] == "game" and argv[argv.index("--category") + 1] == "game"

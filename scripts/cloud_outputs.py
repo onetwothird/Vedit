@@ -456,7 +456,7 @@ def _advance(engine, cloud, run: dict) -> None:
             run["current"] = job_id  # before the submit, so the job is never counted twice toward the cap
         try:
             p = load_project(pid)
-            cp.start_analyze(engine, cloud, p, h.analyze_steps(p, run["analyze"]), h.probe, in_batch=True,
+            cp.start_analyze(engine, cloud, p, lambda q: h.analyze_steps(q, run["analyze"]), h.probe, in_batch=True,
                              job_id=job_id)
         except Exception as e:  # noqa: BLE001 - one item that cannot start never stops the batch
             _record_item(run, pid, error=_detail(e))

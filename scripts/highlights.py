@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TypedDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from categories import CATEGORIES  # noqa: E402
 from common import (ffmpeg_bin, load_json, norm_word, progress, run, save_json, ts,  # noqa: E402
                     workdir_for)
 
@@ -379,6 +380,8 @@ def main():
                     help="re-rank with your own key (env VEDIT_AI_KEY); only transcript text is sent")
     ap.add_argument("--ai-model", default=None, help="model name for --ai (default: provider's default)")
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
+    ap.add_argument("--category", choices=sorted(CATEGORIES), default=None,
+                    help="the category the video was given: also measure whether another one fits better")
     ap.add_argument("--framing", action="store_true",
                     help="instead of ranking: find the subject crop for each highlight in highlights.json")
     a = ap.parse_args()
@@ -396,7 +399,11 @@ def main():
     else:  # activity modes never send anything to an AI service
         from activity import find_activity_highlights
         hs, why = find_activity_highlights(wd, a.mode, a.max, a.min_len or 15, a.max_len or 60)
-    save_json({"source": str(Path(a.video).resolve()), "highlights": hs, "reason": why}, wd / "highlights.json")
+    result = {"source": str(Path(a.video).resolve()), "highlights": hs, "reason": why}
+    if a.category:  # here, not in the app: it may decode the whole video twice
+        from suggest import suggestion_for
+        result["suggestion"] = suggestion_for(wd, a.category)
+    save_json(result, wd / "highlights.json")
     if a.json:
         print(json.dumps({"highlights": hs, "reason": why}, ensure_ascii=False, indent=2))
         return

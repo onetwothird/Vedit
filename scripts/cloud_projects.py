@@ -5,6 +5,7 @@ another user's ids are simply not found.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import secrets
 import shutil
@@ -97,11 +98,14 @@ def check_has_video(p: Project) -> None:
         raise StarletteHTTPException(409, NO_VIDEO_COPY)
 
 
-def touch(pid: str, edited: bool = False) -> None:
+def touch(pid: str, edited: bool = False, category: str | None = None) -> None:
     """Stamp the project's last_activity (retention counts from it); `edited`: the website changed what the
-    project's sync bundle holds, so its revision moves too. The caller holds the project's lock."""
+    project's sync bundle holds, so its revision moves too (a new `category` is such a change). The caller holds the
+    project's lock."""
     p = load_project(pid)
     p.last_activity = now_iso()
+    if category is not None and category != p.category:
+        p.category, edited = category, True
     if edited:
         sync_bundle.bump_rev(p)
     save_project(p)
@@ -225,9 +229,10 @@ def submit_charged(engine, cloud, job_id: str, seconds: float, submit: Callable[
         raise
 
 
-def start_analyze(engine, cloud, p: Project, steps: list, probe: Callable[[Path], dict], *, in_batch: bool = False,
-                  job_id: str | None = None):
-    """Guard, charge, then queue an analyse job; returns the queued Job.
+def start_analyze(engine, cloud, p: Project, steps: Callable[[Project], list], probe: Callable[[Path], dict], *,
+                  in_batch: bool = False, job_id: str | None = None, category: str | None = None):
+    """Guard, charge, then queue an analyse job (`steps(project)`); returns the queued Job. `category` switches the
+    project first, and only when the job really starts: a refused request changes nothing.
 
     One lock per user makes the checks, the charge and the submit a single step, so two requests can never both
     slip under the 2-job limit. The job id is made here so the charge can name it before the job exists. A batch
@@ -244,11 +249,12 @@ def start_analyze(engine, cloud, p: Project, steps: list, probe: Callable[[Path]
         check_paused(cloud)
         seconds = video_seconds(probe, Path(p.source))
         job_id = job_id or new_job_id()
+        plan = steps(dataclasses.replace(p, category=category or p.category))
 
         def submit():
             with engine.lock_for(p.id):
-                touch(p.id)
-            return engine.submit(p.id, "analyze", steps, job_id=job_id)
+                touch(p.id, category=category)
+            return engine.submit(p.id, "analyze", plan, job_id=job_id)
 
         return submit_charged(engine, cloud, job_id, seconds, submit)
 

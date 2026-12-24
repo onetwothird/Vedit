@@ -45,12 +45,11 @@ import broll  # noqa: E402
 import models  # noqa: E402
 import vedit  # noqa: E402
 from captions import caption_events  # noqa: E402
-from categories import resolve  # noqa: E402
+from categories import CATEGORIES, resolve  # noqa: E402
 from common import child_env, ffmpeg_bin, ffprobe, load_json, py_cmd, save_json, workdir_for  # noqa: E402
 from edl import Timeline, parse_aspect  # noqa: E402
 from edl_ops import clip_edl, cut_words, fix_word, kept_ranges, patch_section, restore_words, trim  # noqa: E402
 from highlights_llm import HID_RE  # noqa: E402
-from suggest import suggestion_for  # noqa: E402
 from studio_jobs import Job, JobQueue, LocalRunner  # noqa: E402
 import studio_stories as stories  # noqa: E402
 from studio_projects import (LANG_MODEL, use_home, Project, ProjectClip, _atomic_write_json, _home, USER_HOME, project_doc,  # noqa: E402
@@ -741,7 +740,7 @@ class Engine:
         p.clips = preserved + added
         self._set_media(p, wd)
         return {"clips": len(p.clips), "new": len(added), "reason": data.get("reason"),
-                "suggestion": suggestion_for(wd, p.category)}
+                "suggestion": _suggested(data)}
 
     def _brand_file(self) -> Path | None:
         """The brand kit edits are built with. Cloud: its asset references resolved to this user's files now."""
@@ -966,11 +965,22 @@ def plan_export(p: Project, body: ExportBody, out_dir: Path, name=None, check=No
     return steps, renders
 
 
+def _suggested(highlights: dict) -> str | None:
+    """The category the highlights step would offer instead (None: the chosen one fits, or it did not measure)."""
+    name = highlights.get("suggestion")
+    return name if isinstance(name, str) and name in CATEGORIES else None
+
+
+def _check_category(p: Project, category: str) -> None:
+    if category != "talk" and resolve(category)["type"] != p.type:
+        raise ValueError(f"a {category} project is a {resolve(category)['type']} project, not {p.type}")
+
+
 def analyze_steps(p: Project, body: Optional[AnalyzeBody]) -> list:
     """The steps of analysing a project (the desktop route adds the model download step when it is needed)."""
     lang, model = LANG_MODEL[p.language]
     src = str(Path(p.source))
-    hl_args: list[str] = []
+    hl_args = ["--category", p.category] if p.category in CATEGORIES else []
     mode = resolve(p.category)["mode"]
     if mode != "speech":  # game and event find moments by loudness and motion, not by speech
         hl_args += ["--mode", mode]
@@ -1454,15 +1464,17 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
     @app.post("/projects/{pid}/analyze")
     def analyze(pid: str, body: Optional[AnalyzeBody] = None):
         p = _video_project(pid)
-        if body is not None and body.category is not None and body.category != p.category:
-            if body.category != "talk" and resolve(body.category)["type"] != p.type:
-                raise ValueError(f"a {body.category} project is a {resolve(body.category)['type']} project, not {p.type}")
-            p.category = body.category
+        category = body.category if body is not None else None
+        if category is not None:
+            _check_category(p, category)
+        if cloud is not None:  # models live on the Volume and the step runs on a GPU: no model step, no CPU stand-in
+            return _job_dict(cloud_projects.start_analyze(engine, cloud, p, lambda q: analyze_steps(q, body),
+                                                          lambda f: cached_probe(f), category=category))
+        if category is not None and category != p.category:
+            p.category = category
             save_project(p)
         model = LANG_MODEL[p.language][1]
         steps = analyze_steps(p, body)
-        if cloud is not None:  # models live on the Volume and the step runs on a GPU: no model step, no CPU stand-in
-            return _job_dict(cloud_projects.start_analyze(engine, cloud, p, steps, lambda f: cached_probe(f)))
         # the model this computer will run: without a GPU, the faster stand-in (see accel.speech_plan)
         need = model if accel.gpu_ready() else accel.CPU_SWAP.get(model, model)
         if not models.status()[need]["installed"]:  # fetch the speech model first, as 30% of the job
