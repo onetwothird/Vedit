@@ -103,6 +103,44 @@ def test_guide_lists_every_setting_and_the_secret_command_has_the_required_ones(
         assert f" {name}=<" in command, name
 
 
+def _guide_steps(guide):
+    """{step number: (title, how many numbered points it has)}"""
+    parts = re.split(r"^## (?=\d+\. )", guide, flags=re.M)[1:]
+    steps = {}
+    for part in parts:
+        part = re.split(r"^## ", part, flags=re.M)[0]
+        number, title = re.match(r"(\d+)\. (.*)", part).groups()
+        steps[int(number)] = (title, len(re.findall(r"^\d+\. ", part.split("\n### ")[0], flags=re.M)))
+    return steps
+
+
+def test_guide_steps_point_at_each_other():
+    guide = (ROOT / "cloud" / "README.md").read_text(encoding="utf-8")
+    steps = _guide_steps(guide)
+    assert list(steps) == list(range(1, len(steps) + 1))
+    for number, point in re.findall(r"\bstep (\d+)(?:\.(\d+))?", guide):
+        assert int(number) in steps, number
+        assert not point or 1 <= int(point) <= steps[int(number)][1], f"{number}.{point}"
+    vercel = next(n for n, (title, _points) in steps.items() if "Vercel" in title)
+    for line in re.split(r"\n\s*\n|\n\s*(?=\d+\. |- |\|)", guide):  # the website's address and Vercel's settings
+        if "Vercel" in line and re.search(r"(gives it|goes into Vercel) in step", " ".join(line.split())):
+            assert f"in step {vercel}" in " ".join(line.split()), line
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "`cloud/README.md`, step 4" in readme and "secret" in steps[4][0]
+
+
+def test_guide_never_has_a_secret_typed_into_a_command():
+    """PowerShell keeps every typed line in a history file: a password or secret key is asked for instead."""
+    guide = (ROOT / "cloud" / "README.md").read_text(encoding="utf-8")
+    typed = [line for block in re.findall(r"```powershell\n(.*?)```", guide, flags=re.S) for line in block.splitlines()
+             if not line.lstrip().startswith("modal secret create")]  # the guide says to use the dashboard instead
+    assert not [line for line in typed if re.search(r"<[^>]*(password|secret)[^>]*>", line)]
+    assert sum("-AsSecureString" in line for line in typed) >= 2
+    clean = re.findall(r"Remove-(?:Variable|Item) (.*)", "\n".join(typed))
+    assert all(any(name in line for line in clean) for name in ("key", "pw", "body", "Env:VEDIT_SMOKE_TOKEN")) and any(
+        re.search(r"\br\b", line) for line in clean)
+
+
 def test_every_environment_read_of_the_cloud_code_is_a_known_setting():
     known = {*cloud_config.REQUIRED, *cloud_config.OPTIONAL, *SET_BY_THE_IMAGE}
     files = [*sorted((ROOT / "scripts").glob("cloud_*.py")), ROOT / "cloud" / "modal_app.py"]
