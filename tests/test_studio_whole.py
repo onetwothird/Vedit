@@ -8,6 +8,7 @@ from common import load_json, save_json, workdir_for
 from highlights import find_highlights
 from studio_projects import list_recent, project_file, project_id
 from test_studio_server import TOKEN, FakeQueue, installed  # noqa: F401  (fixtures below reuse the server's)
+import studio_server
 from studio_server import create_app
 
 
@@ -112,6 +113,12 @@ def test_one_clip_covers_the_whole_video(client, app, fq, video, kind, platform,
     assert edl["captions"]["style"] == ("clean" if kind == "vlog" else "pop")
     view = client.get(f"/projects/{pid}/clips/h01", headers=AUTH).json()
     assert view["kept_ranges"] and len(view["zooms"]) == len(edl["clips"])
+
+
+@pytest.mark.parametrize("w,h,aspect", [(1920, 1080, "16:9"), (1080, 1920, "9:16"), (1080, 1080, "16:9")])
+def test_a_vlog_keeps_the_shape_it_was_filmed_in(monkeypatch, w, h, aspect):
+    monkeypatch.setattr(studio_server, "cached_probe", lambda path: {"width": w, "height": h})  # as common.ffprobe says it
+    assert studio_server.source_aspect("vlog.mp4") == aspect
 
 
 def test_reanalysing_keeps_the_edit(client, app, fq, video):
