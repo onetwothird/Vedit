@@ -115,6 +115,8 @@ def check_inside_home(edl: dict, wd: Path) -> None:
             raise ValueError(OUTSIDE)
         if not p.is_file():
             raise ValueError(f"The {what} file {p.name[:100]} is missing. Remove it from the edit or choose it again.")
+        if key == "lut" and p.suffix.lower() != ".cube":
+            raise ValueError("The colour look must be a .cube file. Choose it again.")
         box[key] = str(p)
 
 
@@ -272,6 +274,9 @@ def put_brand(body, kit: dict, brand_path: Path) -> dict:
     font = values["font"].strip()
     if "/" in font or "\\" in font or font.lower().startswith("asset:") or Path(font).suffix.lower() in (".ttf", ".otf"):
         raise ValueError("font must be a font name; add font files under fonts")
+    values["font"] = font = edl_check.font_name(font)
+    if font and not edl_check.FONT.fullmatch(font):  # every edit made with this kit would be refused at its export
+        raise ValueError(edl_check.FONT_WANTED)
     kit = dict(kit)
     for k in (*BRAND_TEXT_KEYS, *BRAND_FILE_KEYS):
         v = values[k].strip()
