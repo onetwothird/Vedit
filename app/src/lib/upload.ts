@@ -56,6 +56,12 @@ export function tooLargeMessage(kind: AssetKind): string {
   return t("upload.toolarge", { what: t(`upload.kind.${kind}`), limit: sizeLabel(KIND_LIMITS[kind]) });
 }
 
+/** The engine's "not enough storage" ends with "Delete some files first", which nothing on the website can do yet: say
+    what really frees space. Any other error is passed on as it is. */
+function explained(e: unknown): unknown {
+  return e instanceof EngineError && /not enough storage/i.test(e.message) ? new EngineError(e.status, e.code, t("upload.storagefull")) : e;
+}
+
 const aborted = (): UploadError => new UploadError("aborted", t("upload.cancelled"));
 
 function put(url: string, file: File, contentType: string, onProgress: (pct: number) => void, signal?: AbortSignal): Promise<void> {
@@ -99,7 +105,7 @@ export async function uploadFile(
     ticket = await engine.createUpload({ kind, name: file.name, size: file.size, content_type: type });
   } catch (e) {
     if (signal?.aborted) throw aborted();
-    throw e; // the engine's own words (storage full, wrong file type, sign in)
+    throw explained(e); // the engine's own words (storage full, wrong file type, sign in)
   }
   if (signal?.aborted) throw aborted();
   await put(ticket.url, file, type, onProgress, signal);
@@ -118,7 +124,7 @@ export async function commitAsset(uploadKey: string): Promise<Asset> {
         await sleep(500 * (attempt + 1));
         continue;
       }
-      throw e;
+      throw explained(e);
     }
   }
 }

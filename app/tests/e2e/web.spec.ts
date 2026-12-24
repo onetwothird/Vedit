@@ -469,6 +469,13 @@ test.describe("sign-in gate", () => {
       await expect(page).toHaveURL(new RegExp(`${route.slice(2)}$`));
     });
   }
+
+  test("the privacy page promises only what can be done: deletion by asking", async ({ page }) => {
+    await page.goto("/#/privacy");
+    const body = page.locator(".legal-body");
+    await expect(body).toContainText("your whole account deleted, write to the address below");
+    await expect(body).not.toContainText("at any time");
+  });
 });
 
 test.describe("usage meter", () => {
