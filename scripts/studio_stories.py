@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
+import languages
 from studio_projects import _ILLEGAL, _atomic_write_json, _home
 from voices import VOICES, language_of
 
@@ -213,7 +214,7 @@ def estimate_seconds(doc: dict, resolve: Callable[[str], Path], probe: Callable[
     an unnarrated clip its own length, a silent photo SILENT_SECONDS."""
     total = 0.0
     for sc in doc["scenes"]:
-        words = sum(len(ln.split()) for ln in lines_of(sc.get("text") or ""))
+        words = sum(languages.narrated_words(ln) for ln in lines_of(sc.get("text") or ""))
         if sc["kind"] == "video" and (sc.get("keep_audio") or not words):
             info = probe(resolve(sc["media"]))
             total += float(info.get("duration") or (info.get("format") or {}).get("duration") or 0)
