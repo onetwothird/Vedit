@@ -141,6 +141,15 @@ def plan_transitions(tl: Timeline) -> list[dict]:
     return cuts
 
 
+def fit_box(sw: int, sh: int, W: int, H: int, size: float = 0.0, x: float = 0.5, y: float = 0.5) -> tuple[int, int, int, int]:
+    """(w, h, left, top) of a picture that keeps its shape inside a W x H frame. size: 0 shows all of it, 1 fills the frame.
+    x, y: 0 puts it against the left or top edge (or, where it is larger than the frame, shows that edge), 1 the other."""
+    whole, fill = min(W / sw, H / sh), max(W / sw, H / sh)
+    s = whole + (fill - whole) * size
+    w, h = max(2, even(round(sw * s))), max(2, even(round(sh * s)))
+    return w, h, round((W - w) * x), round((H - h) * y)
+
+
 def video_chain(tl: Timeline, c: dict) -> str:
     s = tl.sources[c["src"]]
     sw, sh = s["info"]["width"], s["info"]["height"]
@@ -161,14 +170,17 @@ def video_chain(tl: Timeline, c: dict) -> str:
     pan = isinstance(z, dict) and ("focus_from" in z or "focus_to" in z)
     animated = zfrom != zto or pan
     if fit in ("pad", "blur") and abs(sw / sh - r) > 0.02:
-        fg = f"scale={OW}:{OH}:force_original_aspect_ratio=decrease"
+        w, h, x, y = fit_box(sw, sh, OW, OH, number(tl.edl.get("fit_size", 0.0)), number(tl.edl.get("fit_x", 0.5)),
+                             number(tl.edl.get("fit_y", 0.5)))
+        fg = f"scale={w}:{h}:flags=lanczos"
         if fit == "pad":
-            f += [fg, f"pad={OW}:{OH}:(ow-iw)/2:(oh-ih)/2:black"]
+            f += [fg, f"crop={min(w, OW)}:{min(h, OH)}:{max(0, -x)}:{max(0, -y)}",
+                  f"pad={OW}:{OH}:{max(0, x)}:{max(0, y)}:black", "setsar=1"]
         else:  # blurred background fill
             pre = ",".join(f)
             return (f"{pre},split[ba][bb];[ba]scale={OW}:{OH}:force_original_aspect_ratio=increase,"
                     f"crop={OW}:{OH},boxblur=30:2,eq=brightness=-0.08[bg];[bb]{fg}[fg];"
-                    f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1" + tail(tl, c))
+                    f"[bg][fg]overlay={x}:{y},setsar=1" + tail(tl, c))
     else:
         if sw / sh > r:
             cw, ch = sh * r, sh
