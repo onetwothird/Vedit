@@ -338,6 +338,7 @@ export default function Edit() {
             onPatch={onPatch}
             aspect={aspect}
             sharpZoom={view.sharp_zoom}
+            sourceSize={view.source_size}
             layers={{
               overlays: (edl.overlays as Overlay[] | undefined) ?? [],
               onOverlays,
