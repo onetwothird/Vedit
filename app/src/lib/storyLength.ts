@@ -1,15 +1,16 @@
 // How long a story's video will be, counted the way the engine checks and charges it (scripts/studio_stories.py
-// estimate_seconds): narration at 150 words a minute, a clip with its own sound or no narration its own length, a
+// estimate_seconds): narration at 150 words a minute (writing without spaces by its characters), a clip with its own sound or no narration its own length, a
 // silent photo 3 seconds. The website caps a story at 3 minutes (cloud_outputs.STORY_TOO_LONG).
 
 import type { StoryScene } from "../engine/types";
+import { narratedWords } from "./words";
 
 export const STORY_MAX_SECONDS = 180;
 const WORDS_PER_SECOND = 2.5;
 const SILENT_SECONDS = 3;
 
 const wordsOf = (text: string): number =>
-  text.split(/\r?\n/).filter((l) => l.trim()).reduce((n, l) => n + l.trim().split(/\s+/).length, 0);
+  text.split(/\r?\n/).reduce((n, l) => n + narratedWords(l), 0);
 
 /** The estimate in seconds, and how many clips it could not count because their length is not known here. */
 export function estimateStorySeconds(
