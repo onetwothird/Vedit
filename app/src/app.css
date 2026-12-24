@@ -384,6 +384,7 @@ html.theme-fade, html.theme-fade * { transition: background-color .3s ease, bord
 .pv { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
 .pv-frame { position: relative; overflow: hidden; background: #000; border-radius: var(--r-media); box-shadow: 0 16px 40px -20px #0009; }
 .pv-frame video { display: block; }
+.pv-blur { position: absolute; max-width: none; }
 .pv-poster { position: absolute; inset: 0; overflow: hidden; display: grid; place-items: center; }
 .pv-safe { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; }
 .pv-safe i { display: block; background: #00000066; }
