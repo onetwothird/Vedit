@@ -50,8 +50,16 @@ describe("vercel.json CSP", () => {
 
   it("builds the SPA from app/ with build:web", () => {
     expect(vercel).toMatchObject({ framework: "vite", buildCommand: "npm run build:web", outputDirectory: "dist" });
-    expect(vercel.rewrites).toEqual([{ source: "/(.*)", destination: "/index.html" }]);
+    // a missing file in assets/ is a 404, never the page kept for a year under the file's name
+    expect(vercel.rewrites).toEqual([{ source: "/((?!assets/).*)", destination: "/index.html" }]);
     expect(read("package.json").scripts["build:web"]).toBe("vite build --mode web");
+  });
+
+  it("lets browsers keep the built files, whose names change with their contents", () => {
+    expect(vercel.headers[1]).toEqual({
+      source: "/assets/(.*)",
+      headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+    });
   });
 
   it("allows Supabase and keeps everything else to the site itself", () => {
