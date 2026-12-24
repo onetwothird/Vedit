@@ -259,6 +259,20 @@ def word_gap(before: str, after: str) -> str:
     return "" if (na and nb) or (na and b.isdigit()) or (nb and a.isdigit()) else " "
 
 
+_SLOW_SIGNS = re.compile("[\u3000-\U0003FFFF]")  # Chinese and Japanese: a character is a syllable or two
+LONGEST_WORD = 20
+
+
+def narrated_words(text: str) -> float:
+    """How many words of about 0.4 s a narrator needs for a text. Writing without spaces is counted by its characters:
+    2 of Chinese or Japanese, 5 of Thai, Lao, Burmese, Khmer or Tibetan take as long as a word (measured with the
+    narrators' voices). A "word" longer than any real one counts as several."""
+    signs = _NO_SPACE.findall(text)
+    slow = sum(1 for ch in signs if _SLOW_SIGNS.match(ch))
+    rest = _NO_SPACE.sub(" ", text).split()
+    return slow / 2 + (len(signs) - slow) / 5 + sum(-(-len(w) // LONGEST_WORD) for w in rest)
+
+
 def join_words(texts: list[str]) -> str:
     """One line of text from words, with spaces only where the writing has them."""
     out = ""
