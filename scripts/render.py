@@ -13,6 +13,7 @@ Pass 2 joins them and applies overlays/b-roll, captions, music ducking, voice po
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -324,8 +325,7 @@ def seg_cmd(tl: Timeline, c: dict, out: Path, preview: bool) -> list[str]:
         heard = "[1:a]"
     vc = video_chain(tl, c)
     fc = f"[0:v]{vc}[v];{heard}{audio_chain(c)}[a]"
-    # segments are intermediates the final pass encodes again: near-lossless, so the export loses detail only once
-    q = ["-preset", "ultrafast", "-crf", "26"] if preview else ["-preset", "veryfast", "-crf", "8"]
+    q = DRAFT if preview else NEAR_LOSSLESS
     return cmd + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", *q,
                   "-c:a", "pcm_f32le", "-t", f"{seg_len(c):.4f}", str(out)]  # not 16 bit: a piece made louder would clip
 
@@ -388,36 +388,116 @@ def effect_spans(tl: Timeline) -> list[dict]:
     return out
 
 
-def join_graph(tl: Timeline, cuts: list[dict]) -> list[str]:
-    """Filters that join the segments (inputs 0..n-1) into [vjoin] and [ajoin] with the transitions in `cuts`: the
-    pictures overlap by each cut's handles through xfade; the audio drops its silent handles and is joined end to end."""
-    whips = [x for x in cuts if x["type"] == "whip"]
-    W, F = tl.out["width"], tl.out["fps"]
+MAX_JOIN = 24  # videos joined by transitions in one ffmpeg run, and
+MAX_MEDIA = 40  # photos and videos laid over the edit in one: more would all be open, and in memory, at the same time
+NEAR_LOSSLESS = ["-preset", "veryfast", "-crf", "8"]  # what is encoded again later, so the export loses detail only once
+DRAFT = ["-preset", "ultrafast", "-crf", "26"]
+
+
+def graph_option(version: str) -> str:
+    """How this ffmpeg reads a filter graph from a file, going by the first line of `ffmpeg -version`: 7.0 brought a new
+    way, and later versions dropped the old one. A build without a number is a recent one."""
+    m = re.match(r"ffmpeg version n?(\d+)\.", version)
+    return "-filter_complex_script" if m and int(m[1]) < 7 else "-/filter_complex"
+
+
+@functools.lru_cache(maxsize=4)
+def _graph_option(exe: str) -> str:
+    return graph_option(subprocess.run([exe, "-hide_banner", "-version"], capture_output=True, text=True).stdout)
+
+
+def graph_args(fc: list[str], file: Path) -> list[str]:
+    """The filter graph, through a file: Windows refuses a command over 32,767 characters, which sixty text layers fill."""
+    file.write_text(";".join(fc), encoding="utf-8")
+    return [_graph_option(ffmpeg_bin("ffmpeg")), str(file)]
+
+
+def spans_of(clips: list[dict], segs: list[Path], cuts: list[dict]) -> list[dict]:
+    """The runs of segments with only hard cuts between them. ffmpeg reads a run as one video, so an edit opens one per
+    transition, not one per piece."""
+    out = []
+    for a, b in zip([0] + [x["after"] + 1 for x in cuts], [x["after"] for x in cuts] + [len(clips) - 1]):
+        cs = clips[a:b + 1]
+        out.append({"files": segs[a:b + 1], "t0": cs[0]["t0"], "dur": sum(c["dur"] for c in cs),
+                    "samples": sum(round(c["dur"] * 48000) for c in cs), "head": cs[0].get("head", 0.0), "tail": cs[-1].get("tail", 0.0)})
+    return out
+
+
+def span_inputs(spans: list[dict], cache: Path, name: str) -> list[str]:
+    inputs = []
+    for i, s in enumerate(spans):
+        if len(s["files"]) == 1:
+            inputs += ["-i", os.path.relpath(s["files"][0], cache.parent)]  # short: a long folder name counts once per input
+            continue
+        lst = cache / f"{name}{i}.txt"
+        write_list(lst, s["files"])
+        inputs += ["-f", "concat", "-safe", "0", "-i", os.path.relpath(lst, cache.parent)]
+    return inputs
+
+
+def write_list(lst: Path, files: list[Path]) -> None:
+    names = (p.as_posix().replace("'", "'\\''") for p in files)  # a quote in a folder's name would end the line's own
+    lst.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
+
+
+def join_graph(spans: list[dict], cuts: list[dict], W: int, F, handles: bool = False) -> list[str]:
+    """Filters that join the spans (inputs 0..n-1) into [vjoin] and [ajoin] with one of `cuts` between each two: the
+    pictures overlap by the cut's handles through xfade; the audio drops its silent handles and is joined end to end.
+    `handles` keeps those of the two ends (silent), so the result can be joined to more in a later round."""
     fc = []
-    for i, c in enumerate(tl.clips):  # a time base of one frame, so every offset below lands on a whole frame
-        fc.append(f"[{i}:v]settb=1/{F},setpts=PTS-STARTPTS[s{i}]")
-        h = round(c.get("head", 0) * 48000)
-        fc.append(f"[{i}:a]atrim=start_sample={h}:end_sample={h + round(c['dur'] * 48000)},asetpts=PTS-STARTPTS[a{i}]")
-    cur = "s0"
-    for i in range(1, len(tl.clips)):
-        x = next((x for x in cuts if x["after"] == i - 1), None)
-        nxt = f"x{i}"
-        if x is None:
-            fc.append(f"[{cur}][s{i}]concat=n=2:v=1:a=0,settb=1/{F}[{nxt}]")  # concat resets the time base, and xfade needs both sides equal
-        else:
-            name = XFADE[x["type"]]
-            if x in whips and whips.index(x) % 2:  # whips alternate direction, like a camera swung back and forth
-                name = "slideright"
-            fc.append(f"[{cur}][s{i}]xfade=transition={name}:duration={2 * x['half']:.6f}"
-                      f":offset={x['at'] - x['half']:.6f}[{nxt}]")
-        cur = nxt
+    for i, s in enumerate(spans):  # a time base of one frame, and frames counted, so every offset below lands on a whole frame
+        fc.append(f"[{i}:v]settb=1/{F},setpts=N[s{i}]")
+        h = round(s["head"] * 48000)
+        fc.append(f"[{i}:a]asetpts=N/SR/TB,atrim=start_sample={h}:end_sample={h + s['samples']},asetpts=PTS-STARTPTS[a{i}]")
+    cur, t0 = "s0", spans[0]["t0"] - spans[0]["head"]  # when, in the finished video, this join begins
+    for i, x in enumerate(cuts, 1):
+        name = "slideright" if x.get("back") else XFADE[x["type"]]
+        fc.append(f"[{cur}][s{i}]xfade=transition={name}:duration={2 * x['half']:.6f}"
+                  f":offset={x['at'] - x['half'] - t0:.6f}[x{i}]")
+        cur = f"x{i}"
+    whips = [x for x in cuts if x["type"] == "whip"]
     if whips:
-        on = "+".join(f"between(t,{x['at'] - x['half']:.4f},{x['at'] + x['half']:.4f})" for x in whips)
+        on = "+".join(f"between(t,{x['at'] - x['half'] - t0:.4f},{x['at'] + x['half'] - t0:.4f})" for x in whips)
         fc.append(f"[{cur}]dblur=angle=0:radius={max(2, round(W * WHIP_BLUR))}:enable='{on}'[vjoin]")
     else:
         fc.append(f"[{cur}]null[vjoin]")
-    fc.append("".join(f"[a{i}]" for i in range(len(tl.clips))) + f"concat=n={len(tl.clips)}:v=0:a=1[ajoin]")
+    ends = ""
+    if handles:
+        whole = spans[0]["head"] + sum(s["dur"] for s in spans) + spans[-1]["tail"]
+        ends = f",adelay=delays={round(spans[0]['head'] * 48000)}S:all=1,apad=whole_len={round(whole * 48000)}"
+    fc.append("".join(f"[a{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=0:a=1{ends}[ajoin]")
     return fc
+
+
+def bake(tl: Timeline, inputs: list[str], fc: list[str], video: str, audio: str, out: Path, preview: bool) -> Path:
+    """Write what has been put together so far to `out`, for the next round to go on from."""
+    cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", *inputs, *graph_args([*fc, f"[{video}]format=yuv420p[baked]"], out.with_suffix(".graph")),
+           "-map", "[baked]", "-map", audio if ":" in audio else f"[{audio}]", "-c:v", "libx264", *(DRAFT if preview else NEAR_LOSSLESS),
+           "-r", str(tl.out["fps"]), "-c:a", "pcm_f32le", str(out)]
+    r = subprocess.run(cmd, cwd=tl.dir, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        print("\n".join(r.stderr.splitlines()[-20:]), file=sys.stderr)
+        sys.exit("error: joining the video failed")
+    return out
+
+
+def join_in_rounds(tl: Timeline, spans: list[dict], cuts: list[dict], cache: Path, preview: bool) -> tuple[list[dict], list[dict]]:
+    """Join neighbours into longer spans until few enough are left to be open at once."""
+    turn = 0
+    while len(spans) > MAX_JOIN:
+        joined, between = [], []
+        for i in range(0, len(spans), MAX_JOIN):
+            part, inner = spans[i:i + MAX_JOIN], cuts[i:i + MAX_JOIN - 1]
+            if i:
+                between.append(cuts[i - 1])
+            if len(part) > 1:
+                out = bake(tl, span_inputs(part, cache, f"bake{turn}-{i}-"), join_graph(part, inner, tl.out["width"], tl.out["fps"], True),
+                           "vjoin", "ajoin", cache / f"bake{turn}-{i}.mkv", preview)
+                part = [{**part[0], "files": [out], "dur": sum(s["dur"] for s in part), "samples": sum(s["samples"] for s in part),
+                         "tail": part[-1]["tail"]}]
+            joined += part
+        spans, cuts, turn = joined, between, turn + 1
+    return spans, cuts
 
 
 def overlay_color(ov: dict, p: Path) -> str:
@@ -437,35 +517,22 @@ def loudness(lufs: float, seconds: float) -> str:
     return (f"apad=whole_dur={max(3.2, seconds):.3f}," if seconds < 3.2 else "") + f"loudnorm=I={lufs}:TP=-1.5:LRA=11,aresample=48000"
 
 
-def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, preview: bool):
-    wd = tl.dir
-    cuts = getattr(tl, "cuts", None) or []  # set by plan_transitions
-    OW, OH, D = tl.out["width"], tl.out["height"], tl.duration
-    if cuts:  # transitions overlap the segments, so each is its own input
-        inputs = [a for p in segs for a in ("-i", str(p))]
-        fc, vlab, alab0, n_in = join_graph(tl, cuts), "vjoin", "ajoin", len(segs)
-    else:
-        lst = wd / ".render_cache" / "concat.txt"
-        names = (p.as_posix().replace("'", "'\\''") for p in segs)  # a quote in a folder's name would end the line's own
-        lst.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
-        inputs = ["-f", "concat", "-safe", "0", "-i", str(lst)]
-        fc, vlab, alab0, n_in = [], "0:v", "0:a", 1
-
-    lines, vlab = effect_graph(effect_spans(tl), vlab, OW, OH, tl.out["fps"])  # under b-roll, text and captions
-    fc += lines
-
-    for k, ov in enumerate(o for o in (tl.edl.get("overlays") or [])
-                           if o.get("type") in ("image", "video") and o.get("mode") != "insert"):  # inserts are spliced in after
+def media_layers(tl: Timeline, layers: list[dict], inputs: list[str], fc: list[str], vlab: str, n_in: int) -> tuple[str, int]:
+    """Lay photos and videos over the picture `vlab`, adding to `inputs` and the graph `fc`: (the new picture, inputs so far)."""
+    wd, OW, OH, F = tl.dir, tl.out["width"], tl.out["height"], tl.out["fps"]
+    for k, ov in enumerate(layers):
         at = tl.anchor(ov.get("at", 0))
         if at is None:
             print(f"[render] overlay {ov.get('path')} anchored to a cut word — skipped", file=sys.stderr)
             continue
-        dur = D - at if ov.get("duration") == "full" else float(ov.get("duration", 3))
+        dur = tl.duration - at if ov.get("duration") == "full" else float(ov.get("duration", 3))
         p = Path(ov["path"]) if Path(ov["path"]).is_absolute() else wd / ov["path"]
+        # it is shown from its first frame up to the frame it ends at, and read a little further, or its last frame is missing
+        on, off = (max(0.0, (round(x * F) - 0.5) / F) for x in (at, at + dur))
         if ov["type"] == "image":
-            inputs += ["-loop", "1", "-t", f"{dur:.3f}", "-i", str(p)]
+            inputs += ["-loop", "1", "-framerate", str(F), "-t", f"{dur + 0.2:.3f}", "-i", str(p)]
         else:
-            inputs += ["-ss", str(number(parse_time(ov.get("src_in", 0)))), "-t", f"{dur:.3f}", "-i", str(p)]
+            inputs += ["-ss", str(number(parse_time(ov.get("src_in", 0)))), "-t", f"{dur + 0.2:.3f}", "-i", str(p)]
         mode = ov.get("mode", "full")
         if mode == "full":
             sc = f"scale={OW}:{OH}:force_original_aspect_ratio=increase,crop={OW}:{OH}"
@@ -483,10 +550,58 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
             ch += f",colorchannelmixer=aa={op}"
         if fade > 0:
             ch += f",fade=t=in:st=0:d={fade}:alpha=1,fade=t=out:st={max(0, dur - fade):.3f}:d={fade}:alpha=1"
-        fc.append(f"{ch},setpts=PTS-STARTPTS+{at:.3f}/TB[ov{k}]")
-        fc.append(f"[{vlab}][ov{k}]overlay={xy}:enable='between(t,{at:.3f},{at + dur:.3f})':eof_action=pass[vo{k}]")
+        fc.append(f"{ch},setpts=PTS-STARTPTS+{on:.4f}/TB[ov{k}]")
+        fc.append(f"[{vlab}][ov{k}]overlay={xy}:enable='gte(t,{on:.4f})*lt(t,{off:.4f})':eof_action=pass[vo{k}]")
         vlab = f"vo{k}"
         n_in += 1
+    return vlab, n_in
+
+
+def sound_layers(tl: Timeline, n_in: int) -> tuple[list[str], list[str], list[str]]:
+    """(inputs, filters, the labels to mix) of the edit's sound effects, the first input being number `n_in`. A sound used
+    many times is read once."""
+    at: dict[str, list[tuple[int, float]]] = {}
+    for ov in tl.edl.get("overlays") or []:
+        t = tl.anchor(ov.get("at", 0)) if ov.get("type") == "sound" else None
+        if t is not None:
+            at.setdefault(ov["sound"], []).append((int(round(t * 1000)), number(ov.get("volume", 0.8))))
+    inputs, fc, labels = [], [], []
+    for sound, uses in at.items():
+        inputs += ["-i", str(sfx.sound_file(sound, tl.dir / ".render_cache"))]
+        each = [f"snd{len(labels) + i}" for i in range(len(uses))]
+        fc.append(f"[{n_in}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit={len(uses)}{''.join(f'[{x}s]' for x in each)}")
+        fc += [f"[{x}s]volume={volume},adelay={ms}|{ms}[{x}]" for x, (ms, volume) in zip(each, uses)]
+        labels += [f"[{x}]" for x in each]
+        n_in += 1
+    return inputs, fc, labels
+
+
+def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, preview: bool):
+    wd = tl.dir
+    cuts = getattr(tl, "cuts", None) or []  # set by plan_transitions
+    OW, OH, D = tl.out["width"], tl.out["height"], tl.duration
+    cache = wd / ".render_cache"
+    if cuts:  # transitions overlap the pieces beside them, so each side is its own input
+        for i, x in enumerate(x for x in cuts if x["type"] == "whip"):
+            x["back"] = i % 2 == 1  # whips alternate direction, like a camera swung back and forth
+        spans, left = join_in_rounds(tl, spans_of(tl.clips, segs, cuts), cuts, cache, preview)
+        inputs = span_inputs(spans, cache, "join")
+        fc, vlab, alab0, n_in = join_graph(spans, left, OW, tl.out["fps"]), "vjoin", "ajoin", len(spans)
+    else:
+        lst = cache / "concat.txt"
+        write_list(lst, segs)
+        inputs = ["-f", "concat", "-safe", "0", "-i", str(lst)]
+        fc, vlab, alab0, n_in = [], "0:v", "0:a", 1
+
+    lines, vlab = effect_graph(effect_spans(tl), vlab, OW, OH, tl.out["fps"])  # under b-roll, text and captions
+    fc += lines
+
+    media = [o for o in (tl.edl.get("overlays") or []) if o.get("type") in ("image", "video") and o.get("mode") != "insert"]  # inserts are spliced in after
+    for i in range(0, len(media), MAX_MEDIA):
+        if i:  # another round, on top of the ones before
+            baked = bake(tl, inputs, fc, vlab, alab0, cache / f"bake-media{i}.mkv", preview)
+            inputs, fc, vlab, alab0, n_in = ["-i", str(baked)], [], "0:v", "0:a", 1
+        vlab, n_in = media_layers(tl, media[i:i + MAX_MEDIA], inputs, fc, vlab, n_in)
 
     vlab = _text_overlays(tl, fc, vlab, OW, OH)
 
@@ -524,16 +639,9 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
                   f"volume={number(ov.get('volume', 0.8))},adelay={ms}|{ms}[sfx{k}]")
         added.append(f"[sfx{k}]")
         n_in += 1
-    for k, ov in enumerate(o for o in (tl.edl.get("overlays") or []) if o.get("type") == "sound"):
-        at = tl.anchor(ov.get("at", 0))
-        if at is None:
-            continue
-        inputs += ["-i", str(sfx.sound_file(ov["sound"], wd / ".render_cache"))]
-        ms = int(round(at * 1000))
-        fc.append(f"[{n_in}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                  f"volume={number(ov.get('volume', 0.8))},adelay={ms}|{ms}[snd{k}]")
-        added.append(f"[snd{k}]")
-        n_in += 1
+    more, lines, labels = sound_layers(tl, n_in)
+    n_in += more.count("-i")
+    inputs, fc, added = inputs + more, fc + lines, added + labels
     if added:
         fc.append(f"[voice0]{''.join(added)}amix=inputs={len(added) + 1}:normalize=0:duration=first[voice]")
     else:
@@ -567,12 +675,14 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         fc.append(f"[{alab}]anull[aout]")
 
     q = ["-preset", "veryfast", "-crf", "26"] if preview else ["-preset", tl.out["preset"], "-crf", str(number(tl.out["crf"]))]
-    cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-stats", *inputs, "-filter_complex", ";".join(fc),
+    cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-stats", *inputs, *graph_args(fc, cache / "final.graph"),
            "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", *q, "-pix_fmt", "yuv420p",
            "-r", str(tl.out["fps"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
            "-t", f"{D:.3f}", str(out)]
     (wd / ".render_cache" / "last_final_cmd.txt").write_text(" ".join(cmd), encoding="utf-8")
     r = subprocess.run(cmd, cwd=wd, stderr=subprocess.PIPE, text=True)
+    for f in cache.glob("bake*"):  # the rounds before this one: large, and only good for this export
+        f.unlink(missing_ok=True)
     if r.returncode != 0:
         print("\n".join(r.stderr.splitlines()[-20:]), file=sys.stderr)
         sys.exit("error: final render failed (full command in .render_cache/last_final_cmd.txt)")
@@ -663,7 +773,7 @@ def splice_inserts(tl: Timeline, out: Path, plan: list[dict], preview: bool) -> 
     fc.append("".join(parts) + f"concat=n={len(parts)}:v=1:a=1[vout][aout]")
     tmp = out.with_name(out.stem + ".spliced" + out.suffix)
     q = ["-preset", "veryfast", "-crf", "26"] if preview else ["-preset", tl.out["preset"], "-crf", str(number(tl.out["crf"]))]
-    cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[vout]",
+    cmd = [ffmpeg_bin("ffmpeg"), "-y", "-v", "error", *inputs, *graph_args(fc, tl.dir / ".render_cache" / "inserts.graph"), "-map", "[vout]",
            "-map", "[aout]", "-c:v", "libx264", *q, "-pix_fmt", "yuv420p", "-r", str(F), "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", str(tmp)]
     r = subprocess.run(cmd, cwd=tl.dir, stderr=subprocess.PIPE, text=True)
