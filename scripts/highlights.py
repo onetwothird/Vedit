@@ -27,6 +27,7 @@ from typing import TypedDict
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from categories import CATEGORIES  # noqa: E402
 from languages import cues, signs_off, text_width, word_gap  # noqa: E402
+from soundtracks import sound_in  # noqa: E402
 from common import (ffmpeg_bin, load_json, norm_word, progress, run, save_json, ts,  # noqa: E402
                     workdir_for)
 
@@ -90,7 +91,7 @@ def energy_profile(video: str | Path, hop: float = 0.5, wd: str | Path | None = 
     af = (f"aresample={sr},aformat=channel_layouts=mono,asetnsamples=n={int(sr * hop)}:p=0,"
           "astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-")
     res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-v", "error", "-i", str(video), "-vn",
-               "-af", af, "-f", "null", "-"], capture=True)
+               "-filter_complex", sound_in(video) + af, "-f", "null", "-"], capture=True)
     db = []
     for m in re.finditer(r"RMS_level=(\S+)", res.stdout):
         try:
