@@ -1553,20 +1553,19 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
             save_project(p)
         return _job_dict(engine.submit(pid, "analyze", with_model(p.language, analyze_steps(p, body))))
 
-    @app.post("/projects/{pid}/listen")
-    def listen(pid: str, body: ListenBody):
-        """Transcribe the video again in another language; its edits then move onto the new words (_finish_listen)."""
-        if cloud is not None:
-            raise ValueError("On the website, import the video again and choose its language")
-        with engine.lock_for(pid):
-            p = _video_project(pid)
-            if any(j.project_id == pid and j.kind in ("analyze", "listen") for j in engine.active_jobs()):
-                raise ValueError("Vedit is already listening to this video")
-            p.settings["listen_language"] = body.language
-            save_project(p)
-            argv = py_cmd("transcribe.py", str(Path(p.source)), "--name", relisten.NAME, "--out", str(workdir_for(p.source)),
-                          "--model", model_for(body.language), "--language", body.language)
-            return _job_dict(engine.submit(pid, "listen", with_model(body.language, [("transcribe", argv, 1.0)])))
+    if cloud is None:  # desktop only: on the website a video is imported again, which counts its minutes
+        @app.post("/projects/{pid}/listen")
+        def listen(pid: str, body: ListenBody):
+            """Transcribe the video again in another language; its edits then move onto the new words (_finish_listen)."""
+            with engine.lock_for(pid):
+                p = _video_project(pid)
+                if any(j.project_id == pid and j.kind in ("analyze", "listen") for j in engine.active_jobs()):
+                    raise ValueError("Vedit is already listening to this video")
+                p.settings["listen_language"] = body.language
+                save_project(p)
+                argv = py_cmd("transcribe.py", str(Path(p.source)), "--name", relisten.NAME, "--out", str(workdir_for(p.source)),
+                              "--model", model_for(body.language), "--language", body.language)
+                return _job_dict(engine.submit(pid, "listen", with_model(body.language, [("transcribe", argv, 1.0)])))
 
     @app.get("/projects/{pid}/transcript")
     def transcript(pid: str):
