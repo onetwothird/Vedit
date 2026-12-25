@@ -85,6 +85,8 @@ export default function Home() {
   // the website's front page is open to everyone, but there is nothing to list until someone signs in
   const web = isWeb();
   const visitor = web && !account;
+  // a cloud project that is opened here leaves this list, and the recent ones are loaded again to show it as a local one
+  const inCloud = sync.cloudOnly.map((c) => c.id).join();
 
   useEffect(() => {
     if (visitor) return;
@@ -96,7 +98,7 @@ export default function Home() {
     return () => {
       live = false;
     };
-  }, [visitor]);
+  }, [visitor, inCloud]);
 
   const all = recent.status === "ready" ? entries(recent.projects, recent.stories, syncView.active ? sync.cloudOnly : []) : [];
   const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
