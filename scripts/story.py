@@ -52,6 +52,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import die, ffmpeg_bin, py_cmd, load_json, run, save_json, ts
+from soundtracks import sound_in
 from tts import synth
 
 SHOT_ZOOM = {"wide": 1.0, "medium": 1.35, "close": 1.8, "extreme": 2.4}
@@ -390,7 +391,7 @@ def transcribe_window(video: Path, start: float, dur: float, build: Path, cfg: d
     from transcribe import transcribe_words
     wav = build / f"talk_{key}.wav"
     run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(video), "-vn",
-         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+         "-filter_complex", sound_in(video) + "anull", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
     print(f"[story] transcribing {video.name} ({dur:.1f}s)")
     words, lang = transcribe_words(str(wav), cfg.get("model", "small"), cfg.get("language"), False)
     wav.unlink(missing_ok=True)
