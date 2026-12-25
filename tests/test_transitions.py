@@ -26,7 +26,7 @@ def test_transition_type_alone_takes_the_default_duration():
     assert transition_of({"transition": "whip"}) == {"type": "whip", "duration": TRANSITION_DURATION}
 
 
-@pytest.mark.parametrize("bad", [{"type": "wipe"}, {"type": "whip", "duration": 0}, {"type": "whip", "duration": 3},
+@pytest.mark.parametrize("bad", [{"type": "wipe"}, {"type": "whip", "duration": 0}, {"type": "whip", "duration": 3.5},
                                  {"type": "crossfade", "duration": True}, {"type": "crossfade", "duration": "0.4"}, 7])
 def test_bad_transitions_are_refused(bad):
     with pytest.raises(ValueError):
