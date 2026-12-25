@@ -1300,6 +1300,37 @@ def test_listening_again_replaces_the_words_and_keeps_the_cuts(client, auth, app
     assert not list(wd.glob(f"transcript.{relisten.NAME}.*"))
 
 
+def test_listening_again_leaves_every_clip_where_it_was(client, auth, app, fake_queue, analyzed_project):
+    """The first clip is not the whole video: only vlog and reel projects have one clip with everything in it."""
+    pid, wd = analyzed_project["id"], analyzed_project["wd"]
+    clips = lambda: [c["highlight"] for c in client.get(f"/projects/{pid}", headers=auth).json()["clips"]]  # noqa: E731
+    before = clips()
+    job = listen(client, auth, analyzed_project).json()["id"]
+    new = heard(wd)
+    fake_queue.finish(job)
+    app.state.engine.wait_idle()
+    after = clips()
+    assert [(h["id"], h["start"], h["end"], h["score"]) for h in after] == [(h["id"], h["start"], h["end"], h["score"]) for h in before]
+    for h in after:
+        assert h["title"].lower().startswith("salita") and new[h["w1"]]["start"] < h["end"] + 1 and new[h["w0"]]["end"] > h["start"] - 1
+
+
+def test_listening_again_keeps_a_whole_video_whole(client, auth, app, fake_queue, analyzed_project, tiny_video):
+    """A vlog of a video that also has clips: they share the words, and each keeps its own kind of clip."""
+    vlog = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en", "platform": "youtube", "type": "vlog"}).json()["id"]
+    fake_queue.finish(client.post(f"/projects/{vlog}/analyze", headers=auth, json={}).json()["id"])
+    app.state.engine.wait_idle()
+    clip = lambda pid: client.get(f"/projects/{pid}", headers=auth).json()["clips"][0]["highlight"]  # noqa: E731
+    title, score = clip(vlog)["title"], clip(analyzed_project["id"])["score"]
+    job = listen(client, auth, {"id": vlog}).json()["id"]
+    new = heard(analyzed_project["wd"])
+    fake_queue.finish(job)
+    app.state.engine.wait_idle()
+    h = clip(vlog)
+    assert (h["w0"], h["w1"], h["title"], h["score"]) == (0, len(new) - 1, title, 100)
+    assert clip(analyzed_project["id"])["score"] == score != 100
+
+
 @pytest.mark.parametrize("end", ["failed", "nothing"])
 def test_a_try_that_fails_changes_nothing(client, auth, app, fake_queue, analyzed_project, end):
     pid, wd = analyzed_project["id"], analyzed_project["wd"]
