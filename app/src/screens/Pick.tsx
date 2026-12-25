@@ -24,7 +24,7 @@ import { previewSrc } from "../preview/media";
 import Player from "../preview/Player";
 
 const MORE_CLIPS = 6;
-const MAX_CLIPS = 60; // the most the engine accepts
+const MAX_CLIPS = 200; // the most the engine accepts
 const STAGE_MAX_H = 560; // the phone frame never grows past this, however tall the window
 const CONTROLS_H = 56; // the player's controls under the frame
 
