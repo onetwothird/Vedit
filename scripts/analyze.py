@@ -19,11 +19,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import ffmpeg_bin, ffprobe, need, progress, py_cmd, run, save_json, ts, workdir_for  # noqa: E402
+from soundtracks import sound_in  # noqa: E402
 
 
 def loudness(video: str) -> dict:
     # loudnorm's measurement mode works on FFmpeg 4.x through 7.x (ebur128 options differ between versions)
-    res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-i", video, "-vn", "-af", "loudnorm=print_format=json",
+    res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-i", video, "-vn", "-filter_complex", sound_in(video) + "loudnorm=print_format=json",
                "-f", "null", "-"], capture=True)
     out = {}
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", res.stderr)
@@ -35,7 +36,7 @@ def loudness(video: str) -> dict:
                 out[key] = float(d[src])
             except (KeyError, ValueError):
                 pass
-    res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-i", video, "-vn", "-af", "volumedetect", "-f", "null", "-"],
+    res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-i", video, "-vn", "-filter_complex", sound_in(video) + "volumedetect", "-f", "null", "-"],
               capture=True)
     for key in ("mean_volume", "max_volume"):
         m = re.search(key + r":\s+(-?[\d.]+) dB", res.stderr)
@@ -46,7 +47,7 @@ def loudness(video: str) -> dict:
 
 def silences(video: str, noise_db: float, min_dur: float) -> list[dict]:
     res = run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-nostats", "-i", video, "-vn",
-               "-af", f"silencedetect=noise={noise_db}dB:d={min_dur}", "-f", "null", "-"], capture=True)
+               "-filter_complex", f"{sound_in(video)}silencedetect=noise={noise_db}dB:d={min_dur}", "-f", "null", "-"], capture=True)
     out, start = [], None
     for line in res.stderr.splitlines():
         m = re.search(r"silence_start: (-?[\d.]+)", line)
