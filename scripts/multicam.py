@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import die, ffmpeg_bin, need, save_json, ts  # noqa: E402
+from soundtracks import sound_in  # noqa: E402
 
 try:
     import numpy as np
@@ -30,7 +31,7 @@ def pcm(path: str, sr: int, start: float = 0.0, dur: float | None = None) -> "np
     cmd = [ffmpeg_bin("ffmpeg"), "-v", "error", "-ss", str(max(0.0, start)), "-i", path]
     if dur:
         cmd += ["-t", str(dur)]
-    cmd += ["-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]
+    cmd += ["-vn", "-filter_complex", sound_in(path) + "anull", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]
     raw = subprocess.run(cmd, capture_output=True).stdout
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
