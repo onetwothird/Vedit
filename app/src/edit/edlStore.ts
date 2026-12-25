@@ -29,7 +29,8 @@ export interface ClipState {
   error?: string;
   /** Edits that could not be saved after their clip was left (or the editor was), until dismissed. */
   lost: LostEdits | null;
-  load: (pid: string, hid: string) => Promise<void>;
+  /** `fresh` starts the clip over, without its undo history (its words are other words now). */
+  load: (pid: string, hid: string, fresh?: boolean) => Promise<void>;
   apply: (op: Op) => void;
   undo: () => void;
   redo: () => void;
@@ -188,9 +189,9 @@ export function createClipStore(eng: ClipEngine): UseBoundStore<StoreApi<ClipSta
     return {
       pid: null, hid: null, view: null, past: [], future: [], saving: false, error: undefined, lost: null,
 
-      load(pid, hid) {
+      load(pid, hid, fresh = false) {
         const job: Job = { kind: "load" };
-        if (line && line.pid === pid && line.hid === hid) {
+        if (!fresh && line && line.pid === pid && line.hid === hid) {
           line.queue.push(job); // a refresh behind this clip's pending edits
         } else {
           const old = line;
