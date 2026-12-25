@@ -20,6 +20,9 @@ function fakeFetch(...responses: Array<{ status?: number; body: unknown } | Erro
   return { impl: impl as unknown as typeof fetch, calls };
 }
 
+/** What the project's public settings answer when both are switched on. */
+const SOCIAL_ON = { body: { external: { email: true, google: true, facebook: true } } };
+
 const user = (over: Record<string, unknown> = {}) => ({
   id: "u1",
   email: "ana@example.com",
@@ -93,7 +96,7 @@ describe("email", () => {
 describe("Google and Facebook", () => {
   it("opens the authorize page with a PKCE challenge, then exchanges the returned code", async () => {
     const opened: string[] = [];
-    const f = fakeFetch({ body: session({ user: user({ app_metadata: { provider: "google" } }) }) });
+    const f = fakeFetch(SOCIAL_ON, { body: session({ user: user({ app_metadata: { provider: "google" } }) }) });
     const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl, open: (u) => opened.push(u) });
     void p.social("google");
     await vi.waitFor(() => expect(opened).toHaveLength(1));
@@ -108,8 +111,8 @@ describe("Google and Facebook", () => {
     const back = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl });
     const a = await back.resume!();
     expect(a).toMatchObject({ id: "u1", provider: "google" });
-    expect(f.calls[0].url).toBe(`${URL_}/auth/v1/token?grant_type=pkce`);
-    const body = JSON.parse(String(f.calls[0].init.body));
+    expect(f.calls.map((c) => c.url)).toEqual([`${URL_}/auth/v1/settings`, `${URL_}/auth/v1/token?grant_type=pkce`]);
+    const body = JSON.parse(String(f.calls[1].init.body));
     expect(body.auth_code).toBe("abc123");
     expect(body.code_verifier).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
     expect(location.search).toBe("");
@@ -150,6 +153,35 @@ describe("Google and Facebook", () => {
     expect(a.avatar).toBeUndefined();
   });
 
+  it("says so here when the project has that sign in switched off, and nobody leaves for a page of raw code", async () => {
+    for (const embedded of [false, true]) {
+      const f = fakeFetch({ body: { external: { email: true, google: true, facebook: false } } });
+      const open = vi.fn();
+      const desktop = { openExternal: vi.fn(async () => undefined), nextAuthLink: vi.fn(() => new Promise<string>(() => undefined)) };
+      const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl, open, embedded, desktop });
+      await expect(p.social("facebook")).rejects.toMatchObject({ code: "social_unavailable" });
+      expect(open).not.toHaveBeenCalled();
+      expect(desktop.openExternal).not.toHaveBeenCalled();
+      expect(desktop.nextAuthLink).not.toHaveBeenCalled();
+      expect(sessionStorage.length).toBe(0);
+    }
+  });
+
+  it("says so here when the account service can't be reached", async () => {
+    const open = vi.fn();
+    const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(new TypeError("Failed to fetch")).impl, open });
+    await expect(p.social("google")).rejects.toMatchObject({ code: "network" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("still goes to the provider when the settings give no clear answer", async () => {
+    for (const answer of [{ status: 500, body: {} }, { body: {} }, { body: null }]) {
+      const open = vi.fn();
+      void supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(answer).impl, open }).social("google");
+      await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    }
+  });
+
   it("is unavailable inside the desktop window without the browser hand-off", async () => {
     const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch().impl, embedded: true });
     await expect(p.social("facebook")).rejects.toMatchObject({ code: "social_unavailable" });
@@ -170,7 +202,7 @@ describe("desktop sign in through the browser", () => {
 
   it("opens the provider in the browser, back to vedit://auth, and exchanges the code it brings", async () => {
     const h = handoff("vedit://auth?code=c-42");
-    const f = fakeFetch({ body: session() });
+    const f = fakeFetch(SOCIAL_ON, { body: session() });
     const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: f.impl, embedded: true, desktop: h.desktop });
     const a = await p.social("google");
     expect(a).toMatchObject({ id: "u1", provider: "google" });
@@ -178,8 +210,8 @@ describe("desktop sign in through the browser", () => {
     expect(page.origin + page.pathname).toBe(`${URL_}/auth/v1/authorize`);
     expect(page.searchParams.get("provider")).toBe("google");
     expect(page.searchParams.get("redirect_to")).toBe("vedit://auth");
-    const body = JSON.parse(String(f.calls[0].init.body));
-    expect(f.calls[0].url).toBe(`${URL_}/auth/v1/token?grant_type=pkce`);
+    const body = JSON.parse(String(f.calls[1].init.body));
+    expect(f.calls[1].url).toBe(`${URL_}/auth/v1/token?grant_type=pkce`);
     expect(body.auth_code).toBe("c-42");
     expect(body.code_verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(p.restore()).toMatchObject({ id: "u1" });
@@ -192,20 +224,20 @@ describe("desktop sign in through the browser", () => {
       openExternal: vi.fn(async () => void order.push("open")),
       nextAuthLink: vi.fn(() => { order.push("listen"); return Promise.resolve("vedit://auth?code=c"); }),
     };
-    await supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch({ body: session() }).impl, embedded: true, desktop }).social("google");
+    await supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(SOCIAL_ON, { body: session() }).impl, embedded: true, desktop }).social("google");
     expect(order).toEqual(["listen", "open"]);
   });
 
   it("reports a cancel from the provider, in the query or the fragment", async () => {
     for (const link of ["vedit://auth?error=access_denied", "vedit://auth#error=access_denied&error_code=user_cancelled"]) {
-      const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch().impl, embedded: true, desktop: handoff(link).desktop });
+      const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(SOCIAL_ON).impl, embedded: true, desktop: handoff(link).desktop });
       await expect(p.social("facebook")).rejects.toMatchObject({ code: "social_cancelled" });
     }
   });
 
   it("fails cleanly when the browser cannot be opened", async () => {
     const desktop = { openExternal: vi.fn(async () => { throw new Error("no browser"); }), nextAuthLink: vi.fn(() => new Promise<string>(() => undefined)) };
-    const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch().impl, embedded: true, desktop });
+    const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(SOCIAL_ON).impl, embedded: true, desktop });
     await expect(p.social("google")).rejects.toMatchObject({ code: "social_failed" });
     expect(sessionStorage.length).toBe(0);
   });
@@ -216,7 +248,7 @@ describe("desktop sign in through the browser", () => {
       let opened!: () => void;
       const wasOpened = new Promise<void>((r) => (opened = r));
       const desktop = { openExternal: vi.fn(async () => opened()), nextAuthLink: vi.fn(() => new Promise<string>(() => undefined)) };
-      const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch().impl, embedded: true, desktop });
+      const p = supabaseProvider({ url: URL_, anonKey: KEY, fetchImpl: fakeFetch(SOCIAL_ON).impl, embedded: true, desktop });
       const done = expect(p.social("google")).rejects.toMatchObject({ code: "social_cancelled" });
       await wasOpened;
       for (let i = 0; i < 3; i++) await Promise.resolve(); // let social() reach its timer

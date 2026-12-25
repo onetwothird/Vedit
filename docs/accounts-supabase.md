@@ -22,7 +22,7 @@ demo accounts, whatever `.env.local` says.)
 **Authentication > URL Configuration**
 
 - **Site URL:** `http://localhost:5173`
-- **Redirect URLs:** add `http://localhost:5173/`
+- **Redirect URLs:** add `http://localhost:5173/` and `vedit://auth` (the installed app)
 
 Google and Facebook, and the links in the confirmation and password reset emails, send people back to these
 addresses. For an address that is not listed, Supabase uses the Site URL instead.
@@ -47,6 +47,10 @@ asked for in the desktop app always opens the Site URL. See step 3 of the [websi
 1. In Google Cloud Console, create an **OAuth client ID** of type **Web application**.
 2. Under **Authorized redirect URIs**, add `https://your-project-ref.supabase.co/auth/v1/callback`.
 3. In Supabase, open **Authentication > Sign In / Providers > Google**, turn it on, and paste the client ID and secret.
+4. A new client is in **Testing**: only the accounts listed under **Google Auth Platform > Audience > Test users** can sign
+   in. To let everyone in, fill in the home page, privacy policy and terms links under **Branding**, add the website's
+   domain to **Authorized domains**, save, and choose **Publish app** under **Audience**. Vedit asks only for the name, email
+   and picture, so no Google review is needed as long as you don't upload a logo.
 
 ## 5. Facebook
 
@@ -57,7 +61,11 @@ asked for in the desktop app always opens the Site URL. See step 3 of the [websi
    **Allow users without an email**. Facebook accounts made with a phone number don't share an email, and Supabase
    refuses them otherwise ("Error getting user email from external provider"). Such an account stays separate from
    the same person's Google account, because there is no email to link the two.
-5. Meta needs the app switched to Live (with a privacy policy URL) before people outside your developer team can sign in.
+5. Until the app is published, only people with a role in it can sign in; everyone else sees "App not active". Under
+   **App settings > Basic**, add the privacy policy and terms links, the data deletion link, a 1024 x 1024 icon and a
+   category, save, and then choose **Publish**.
+
+The website has the three pages both ask for: `/privacy/`, `/terms/` and `/delete-data/`.
 
 ## 6. Lifetime plan
 
@@ -78,6 +86,16 @@ signing out and back in.
 
 - The installed app is allowed to reach `https://*.supabase.co` (see `connect-src` in `src-tauri/tauri.conf.json`).
 - Email sign in works in the desktop window.
-- Google refuses sign in from embedded windows, so the desktop app answers "Google and Facebook sign in come
-  with the installer" for now. The installer task adds the system-browser hand-off: open the provider in the
-  default browser and return through a `vedit://` link. That `vedit://` address then goes in the Redirect URLs list.
+- Google refuses sign in from embedded windows, so Google and Facebook open in the person's own browser and come back
+  to the app through a `vedit://auth` link. That address must be in the **Redirect URLs** list; without it the browser
+  ends up on the Site URL and the app keeps waiting.
+
+## When a sign in doesn't work
+
+- **"Can't reach the account service"**: open the project in the Supabase dashboard. Supabase pauses a free project
+  after about a week without use, and then its address stops working for everyone: email, Google and Facebook. Choose
+  **Resume project** and wait a few minutes. The Pro plan never pauses.
+- **"That sign in isn't available yet"**: Google or Facebook is switched off under **Authentication > Sign In /
+  Providers**. The app asks the project before it opens the provider's page.
+- **Google says `redirect_uri_mismatch`, or Facebook says the URL is blocked**: the callback address in step 4 or 5 is
+  missing or misspelled there.
