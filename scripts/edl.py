@@ -40,8 +40,10 @@ def frame_size(aspect: str, short: int) -> tuple[int, int]:
     return even(short), even(short * h / w)
 DEFAULT_PAD = (0.10, 0.18)
 TRANSITION_DURATION = 0.4  # seconds, when the edl names a type but no duration
-TRANSITION_RANGE = (0.1, 1.5)
-MAX_FADE = 5
+TRANSITION_RANGE = (0.1, 3.0)
+MAX_FADE = 10
+SPEED_RANGE = (0.1, 16)  # times as fast
+MAX_ZOOM = 10
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic"}
 
 
