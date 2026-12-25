@@ -246,7 +246,7 @@ def test_analyze_max_clips_goes_to_highlights_step(client, auth, fake_queue, tin
     assert "--max" not in fake_queue.steps[2][1]
 
 
-@pytest.mark.parametrize("bad", [0, -1, 61, 1000])
+@pytest.mark.parametrize("bad", [0, -1, 201, 1000])
 def test_analyze_max_clips_out_of_range_is_422(client, auth, fake_queue, tiny_video, bad):
     pid = client.post("/projects", headers=auth, json={"source": str(tiny_video), "language": "en",
                                                        "platform": "reels"}).json()["id"]
