@@ -51,7 +51,7 @@ Every edit is stored as a plain JSON file (`edl.json`, an *edit decision list*).
 - **Category suggestion.** After a first look at your video, Vedit suggests the category that fits (talk, game or event). It is a prompt with one button, never automatic.
 
 ### Editing
-- **Smart cuts.** Removes dead air, filler words (*um*, *uh*) and flubbed takes, keeping the final take. Cuts are word-accurate, so a word is never cut in half.
+- **Smart cuts.** Removes dead air, filler words (*um*, *uh*) and flubbed takes, keeping the final take. Cuts follow the voice itself, so they land in the quiet around a word.
 - **Jump-cut masking.** Alternating punch-in zooms hide cuts in single-camera footage.
 - **Platform presets.** YouTube, Shorts, TikTok, Reels, LinkedIn (square), podcast, tutorial.
 - **Multi-format export.** Render one edit as 16:9, 9:16, 1:1 and 4:5, with face-aware cropping.
