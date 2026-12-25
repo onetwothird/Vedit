@@ -105,7 +105,14 @@ function FontPicker({ value, onChange }: { value: string; onChange(v: string): v
 }
 
 /** "Words at a time" choices: short pops for animated styles, subtitle lines for Clean (its default, 10, is one). */
-const wordChoices = (clean: boolean) => (clean ? [4, 6, 8, 10, 12] : [1, 2, 3, 4, 5]);
+const wordChoices = (clean: boolean) => (clean ? [4, 6, 8, 10, 12, 16, 20] : [1, 2, 3, 4, 5, 6, 8]);
+
+/** How far above the bottom the captions sit, as a share of the frame: a named height (scripts/captions.py _plan) or any number. */
+function captionHeight(position: unknown, clean: boolean, aspect: string): number {
+  if (typeof position === "number") return position;
+  const lower = aspect === "9:16" || aspect === "4:5" ? 0.24 : 0.14;
+  return { bottom: 0.07, lower, middle: 0.45 }[String(position ?? (clean ? "bottom" : "lower"))] ?? 0.14;
+}
 
 function Captions({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
   const c = rec(edl.captions);
@@ -131,7 +138,7 @@ function Captions({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
       <h3 className="ed-sub">{t("edit.cap.group.text")}</h3>
       <FontPicker value={String(c.font ?? DEFAULT_CAPTION_FONT)} onChange={(v) => patch({ font: v })} />
       <Slider
-        label={t("edit.cap.size")} value={pct(c.scale)} min={50} max={200} step={5}
+        label={t("edit.cap.size")} value={pct(c.scale)} min={40} max={300} step={5}
         format={(v) => `${Math.round(v)}%`} onCommit={(v) => patch({ scale: v === 100 ? null : v })}
       />
       <Choice
@@ -169,10 +176,20 @@ function Captions({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
 
       <h3 className="ed-sub">{t("edit.cap.group.place")}</h3>
       <Choice
-        label={t("edit.cap.position")} name="cap-pos" value={(c.position as string | undefined) ?? (clean ? "bottom" : "lower")}
+        label={t("edit.cap.position")} name="cap-pos" value={String(c.position ?? (clean ? "bottom" : "lower"))}
         options={["lower", "middle", "bottom"].map((p) => ({ value: p, label: t(`edit.cap.position.${p}`) }))}
         onChange={(v) => patch({ position: v })}
       />
+      <Slider
+        label={t("edit.cap.height")} value={captionHeight(c.position, clean, String(rec(edl.output).aspect ?? "9:16"))} min={0.02} max={0.9} step={0.01}
+        format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => patch({ position: Math.round(v * 100) / 100 })}
+      />
+      <Slider
+        label={t("edit.cap.shift")} value={typeof c.shift === "number" ? c.shift : 0} min={-2} max={2} step={0.05}
+        format={(v) => (Math.abs(v) < 0.025 ? t("edit.cap.shift.none") : t(v < 0 ? "edit.cap.shift.early" : "edit.cap.shift.late", { n: Math.abs(v).toFixed(2) }))}
+        onCommit={(v) => patch({ shift: Math.abs(v) < 0.025 ? null : Math.round(v * 100) / 100 })}
+      />
+      <p className="ed-hint">{t("edit.cap.shift.hint")}</p>
       <Choice
         label={t("edit.cap.fillers")} name="cap-fill" value={c.hide_fillers !== false}
         options={onOff(t("edit.cap.fillers"))} onChange={(v) => patch({ hide_fillers: v })}
@@ -311,7 +328,7 @@ function Framing({ edl, onPatch, aspect, sharpZoom = Infinity, sourceSize }: Pic
             format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => onPatch("framing", { crop_y: Math.round(v * 100) / 100 })}
           />
           <Slider
-            label={t("edit.frame.zoom")} value={Math.min(2, Math.max(1, zoom))} min={1} max={2} step={0.01}
+            label={t("edit.frame.zoom")} value={Math.min(5, Math.max(1, zoom))} min={1} max={5} step={0.01}
             format={(v) => `${v.toFixed(2)}×`} onCommit={(v) => onPatch("framing", { zoom: Math.round(v * 100) / 100 })}
           />
           <p className="hint">
@@ -410,7 +427,7 @@ function Sound({ edl, onPatch }: Pick<InspectorProps, "edl" | "onPatch">) {
       {music && (
         <>
           <Slider
-            label={t("edit.sound.music.volume")} value={Number(music.volume ?? DEFAULT_VOLUME)} min={0} max={1} step={0.01}
+            label={t("edit.sound.music.volume")} value={Number(music.volume ?? DEFAULT_VOLUME)} min={0} max={2} step={0.01}
             format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => patch({ music: { ...music, volume: Math.round(v * 100) / 100, duck: true } })}
           />
           <p className="hint">{t("edit.sound.music.duck")}</p>
@@ -464,9 +481,9 @@ function ColorTool({ edl, onPatch, frame }: Pick<InspectorProps, "edl" | "onPatc
           onCommit={(v) => patch({ filter_strength: v >= 0.999 ? null : Math.round(v * 100) / 100 })} />
       )}
       <h3 className="ed-sub">{t("edit.color.adjust")}</h3>
-      <Slider label={t("edit.color.brightness")} value={num("brightness")} min={-0.2} max={0.2} step={0.01} format={(v) => pct(v, 0)} onCommit={(v) => set("brightness", v)} />
-      <Slider label={t("edit.color.contrast")} value={num("contrast")} min={0.7} max={1.4} step={0.01} format={(v) => pct(v, 1)} onCommit={(v) => set("contrast", v)} />
-      <Slider label={t("edit.color.saturation")} value={num("saturation")} min={0} max={2} step={0.01} format={(v) => pct(v, 1)} onCommit={(v) => set("saturation", v)} />
+      <Slider label={t("edit.color.brightness")} value={num("brightness")} min={-0.5} max={0.5} step={0.01} format={(v) => pct(v, 0)} onCommit={(v) => set("brightness", v)} />
+      <Slider label={t("edit.color.contrast")} value={num("contrast")} min={0.3} max={2} step={0.01} format={(v) => pct(v, 1)} onCommit={(v) => set("contrast", v)} />
+      <Slider label={t("edit.color.saturation")} value={num("saturation")} min={0} max={3} step={0.01} format={(v) => pct(v, 1)} onCommit={(v) => set("saturation", v)} />
       <Slider label={t("edit.color.warmth")} value={warmth} min={-1} max={1} step={0.05} format={(v) => pct(v, 0)} onCommit={(v) => patch({ warmth: Math.abs(v) < 0.01 ? null : Math.round(v * 100) / 100 })} />
       <Choice label={t("edit.color.sharpen")} name="sharpen" value={c.sharpen === true} options={onOff(t("edit.color.sharpen"))} onChange={(v) => patch({ sharpen: v || null })} />
       <Choice label={t("edit.color.vignette")} name="vignette" value={c.vignette === true} options={onOff(t("edit.color.vignette"))} onChange={(v) => patch({ vignette: v || null })} />
@@ -480,7 +497,7 @@ function ColorTool({ edl, onPatch, frame }: Pick<InspectorProps, "edl" | "onPatc
   );
 }
 
-const SPEEDS = [0.5, 0.75, 1, 1.1, 1.25, 1.5, 2];
+const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.1, 1.25, 1.5, 2, 3, 4, 8, 16];
 const times = (v: number) => ({ value: v, label: `${v}\u00d7` });
 
 /** How fast the clip plays. Speech keeps its pitch; captions and layers follow. A clip cut by time can have a speed of its
@@ -510,15 +527,15 @@ function PieceTool({ edl, onPatch, piece = null }: Pick<InspectorProps, "edl" | 
       <p className="ed-scope">{edl.clips.length > 1 ? (one === null ? t("edit.piece.all") : t("edit.piece.one", { n: one + 1 })) : t("edit.piece.whole")}</p>
       <Choice label={t("edit.speed")} name="speed" value={speed} stack options={PIECE_SPEEDS.map(times)} onChange={(v) => set({ speed: v === 1 ? null : v })} />
       <p className="hint">{t("edit.speed.slow")}</p>
-      <Slider label={t("edit.piece.volume")} value={volume} min={0} max={2} step={0.05} format={(v) => `${Math.round(v * 100)}%`}
+      <Slider label={t("edit.piece.volume")} value={volume} min={0} max={4} step={0.05} format={(v) => `${Math.round(v * 100)}%`}
         onCommit={(v) => set({ mute: null, volume: Math.abs(v - 1) < 0.01 ? null : Math.round(v * 100) / 100 })} />
       <Choice label={t("edit.piece.flip")} name="flip" value={c.flip === true} options={onOff(t("edit.piece.flip"))} onChange={(v) => set({ flip: v || null })} />
     </>
   );
 }
 
-const TRANSITION_LENGTHS = [0.2, 0.4, 0.6, 0.8, 1];
-const FADES = [0, 0.5, 1, 2];
+const TRANSITION_LENGTHS = [0.2, 0.4, 0.6, 0.8, 1, 1.5, 2, 3];
+const FADES = [0, 0.5, 1, 2, 3, 5, 10];
 
 /** The effect where one kept piece of the clip meets the next, and fades at the clip's two ends. It is centred on each cut, so
     the clip keeps its length and its sound. A clip cut by time can have a different one on every cut. */
@@ -565,7 +582,7 @@ function TransitionTool({ edl, onPatch, piece = null }: Pick<InspectorProps, "ed
 /** The right pane: one rail with every tool (transcript, captions, text, b-roll, sound, framing, colour, speed, transition) and
     the chosen tool's settings. Every setting is one `patch` op on the clip. */
 export default function Inspector({ edl, tab, onTab, transcript, onPatch, layers, aspect, sharpZoom, sourceSize, piece = null, spoken = true }: InspectorProps) {
-  const tabList = isTimed(edl) ? TABS.filter((k) => k !== "transcript" && (spoken || k !== "captions")) : TABS; // it is cut by time, not by its words
+  const tabList = isTimed(edl) && !spoken ? TABS.filter((k) => k !== "transcript" && k !== "captions") : TABS; // nothing is said in it
   const id = useId();
   const tabs = useRef(new Map<InspectorTab, HTMLButtonElement>());
 
