@@ -211,6 +211,7 @@ test.describe("folders", () => {
     const puts = await acceptUploads(page);
     await page.goto("/#/p/mock-1/edit/h01");
     await expect(page.locator('.tx [data-w="0"]')).toBeVisible();
+    await expect(page.getByRole("button", { name: "Wrong language?" })).toHaveCount(0); // the website does not listen again
     await page.getByRole("tab", { name: "B-roll", exact: true }).click();
     const tool = page.getByRole("tabpanel", { name: "B-roll" });
 
