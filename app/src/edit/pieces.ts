@@ -5,7 +5,7 @@ import type { Edl, EdlClip } from "../engine/types";
 import { clipSpan, parseTime } from "./timeline";
 
 export const SHORTEST = 0.1; // seconds a piece keeps when its edge is dragged
-export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4] as const;
+export const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 8, 16] as const;
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
