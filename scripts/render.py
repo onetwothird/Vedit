@@ -25,9 +25,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import captions as cap  # noqa: E402
 import sfx  # noqa: E402
-from common import even, ffmpeg_bin, ffprobe, filter_path, need, number, parse_time, progress, ts  # noqa: E402
+from common import even, ffmpeg_bin, ffprobe, filter_path, need, number, parse_time, plain_color, progress, ts  # noqa: E402
 from captions import TEXT_FONT, TEXT_FONTS, text_font_has  # noqa: E402
 from edl import Timeline, transition_of  # noqa: E402
+from soundtracks import sound_in  # noqa: E402
 from looks import ANIM_TIME, EFFECT_STRENGTH, EFFECTS, XFADE, color_look, color_look_filters, effect_graph  # noqa: E402
 
 
@@ -103,16 +104,18 @@ def _text_overlays(tl, fc: list[str], vlab: str, OW: int, OH: int) -> str:
     return vlab
 
 def atempo_chain(speed: float) -> list[str]:
-    out, s = [], speed
+    """The filters that change the speed of 48 kHz sound and keep its pitch. Each atempo plays it 512 samples early, which
+    slow motion makes long enough to notice, so the sound is held back by as much."""
+    steps, s = [], speed
     while s > 2.0:
-        out.append("atempo=2.0")
+        steps.append(2.0)
         s /= 2.0
     while s < 0.5:
-        out.append("atempo=0.5")
+        steps.append(0.5)
         s /= 0.5
     if abs(s - 1.0) > 1e-3:
-        out.append(f"atempo={s:.5f}")
-    return out
+        steps.append(s)
+    return [f for x in steps for f in ("adelay=delays=512S:all=1", f"atempo={x:.5f}")]
 
 
 def color_filters(c: dict, d: str | Path) -> list[str]:
@@ -171,6 +174,7 @@ def fit_box(sw: int, sh: int, W: int, H: int, size: float = 0.0, x: float = 0.5,
 
 def video_chain(tl: Timeline, c: dict) -> str:
     s = tl.sources[c["src"]]
+    plain = plain_color(s["info"])
     sw, sh = s["info"]["width"], s["info"]["height"]
     OW, OH, F = tl.out["width"], tl.out["height"], tl.out["fps"]
     r = OW / OH
@@ -196,10 +200,12 @@ def video_chain(tl: Timeline, c: dict) -> str:
                              number(tl.edl.get("fit_y", 0.5)))
         fg = f"scale={w}:{h}:flags=lanczos"
         if fit == "pad":
-            f += [fg, f"crop={min(w, OW)}:{min(h, OH)}:{max(0, -x)}:{max(0, -y)}",
+            f += [fg, *plain, f"crop={min(w, OW)}:{min(h, OH)}:{max(0, -x)}:{max(0, -y)}",
                   f"pad={OW}:{OH}:{max(0, x)}:{max(0, y)}:black", "setsar=1"]
         else:  # blurred background fill
             # blurred at a quarter of the size and enlarged: it looks the same as blurring every pixel and takes a quarter of the time
+            if plain:
+                f += ([fg] if w * h < sw * sh else []) + plain
             pre, bw, bh = ",".join(f), even(OW / 4), even(OH / 4)
             return (f"{pre},split[ba][bb];[ba]scale={bw}:{bh}:force_original_aspect_ratio=increase:flags=area,"
                     f"crop={bw}:{bh},boxblur=8:2,eq=brightness=-0.08,scale={OW}:{OH}:flags=bicubic[bg];[bb]{fg}[fg];"
@@ -238,11 +244,12 @@ def video_chain(tl: Timeline, c: dict) -> str:
             ease = f"(1-cos(PI*{on}/{n}))/2" if (isinstance(z, dict) and z.get("ease", True)) else f"{on}/{n}"
             fx = f"({f0[0]}+({f1[0]}-{f0[0]})*{ease})"
             fy = f"({f0[1]}+({f1[1]}-{f0[1]})*{ease})"
-            f += [f"scale={OW * 2}:{OH * 2}:flags=lanczos",
+            f += [*plain, f"scale={OW * 2}:{OH * 2}:flags=lanczos",
                   f"zoompan=z='{zfrom}+({zto}-{zfrom})*{ease}':x='(iw-iw/zoom)*{fx}':y='(ih-ih/zoom)*{fy}'"
                   f":d=1:s={OW}x{OH}:fps={F}"]
         else:
-            f.append(f"scale={OW}:{OH}:flags=lanczos")
+            resize = [f"scale={OW}:{OH}:flags=lanczos"]
+            f += resize + plain if cw * ch > OW * OH else plain + resize
         if c.get("flip"):  # mirrored after the crop, so what was in the frame stays in it
             f.append("hflip")
         f.append("setsar=1")
@@ -282,7 +289,7 @@ def head_short(tl: Timeline, c: dict) -> float:
 
 def audio_chain(c: dict) -> str:
     d = c["dur"]
-    f = ["asetpts=PTS-STARTPTS"] + atempo_chain(c["speed"])
+    f = ["asetpts=PTS-STARTPTS", "aresample=48000"] + atempo_chain(c["speed"])
     if c.get("volume", 1.0) != 1.0:
         f.append(f"volume={number(c['volume'])}")
     f += ["aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo", "apad", f"atrim=0:{d:.4f}"]
@@ -311,14 +318,16 @@ def seg_cmd(tl: Timeline, c: dict, out: Path, preview: bool) -> list[str]:
     a = tl.sources[c["audio_alias"]]
     if a["info"]["has_audio"] and not c.get("mute"):
         cmd += ["-ss", f"{max(0.0, c['ain']):.4f}", "-t", f"{span:.4f}", "-i", a["path"]]
+        heard = sound_in(a["path"], 1)
     else:
         cmd += ["-f", "lavfi", "-t", f"{span:.4f}", "-i", "anullsrc=r=48000:cl=stereo"]
+        heard = "[1:a]"
     vc = video_chain(tl, c)
-    fc = f"[0:v]{vc}[v];[1:a]{audio_chain(c)}[a]"
+    fc = f"[0:v]{vc}[v];{heard}{audio_chain(c)}[a]"
     # segments are intermediates the final pass encodes again: near-lossless, so the export loses detail only once
     q = ["-preset", "ultrafast", "-crf", "26"] if preview else ["-preset", "veryfast", "-crf", "8"]
     return cmd + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", *q,
-                  "-c:a", "pcm_s16le", "-t", f"{seg_len(c):.4f}", str(out)]
+                  "-c:a", "pcm_f32le", "-t", f"{seg_len(c):.4f}", str(out)]  # not 16 bit: a piece made louder would clip
 
 
 def render_segments(tl: Timeline, cache: Path, preview: bool, jobs: int) -> list[Path]:
@@ -411,6 +420,23 @@ def join_graph(tl: Timeline, cuts: list[dict]) -> list[str]:
     return fc
 
 
+def overlay_color(ov: dict, p: Path) -> str:
+    """The filters (each followed by a comma) that give a picture or video laid over the edit the edit's own kind of colour."""
+    try:
+        info = ffprobe(p)
+    except (Exception, SystemExit):
+        return ""  # ffmpeg says what is wrong with the file
+    # a picture keeps its see-through parts; its own format, not its tags, says how its colours are stored
+    f = plain_color({"color_space": "gbr"}, "yuva420p") if ov["type"] == "image" else plain_color(info)
+    return "".join(x + "," for x in f)
+
+
+def loudness(lufs: float, seconds: float) -> str:
+    """Bring sound to a loudness. loudnorm needs 3 seconds to work in: given less, silence becomes a sound no encoder takes
+    and faint noise is raised to full volume, so a shorter sound gets silence after it (the caller cuts it off again)."""
+    return (f"apad=whole_dur={max(3.2, seconds):.3f}," if seconds < 3.2 else "") + f"loudnorm=I={lufs}:TP=-1.5:LRA=11,aresample=48000"
+
+
 def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, preview: bool):
     wd = tl.dir
     cuts = getattr(tl, "cuts", None) or []  # set by plan_transitions
@@ -452,7 +478,7 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
                   "bottom-right": f"W-w-{m}:H-h-{m}", "center": "(W-w)/2:(H-h)/2"}[ov.get("position", "top-right")]
         fade = float(ov.get("fade", 0.25))
         op = float(ov.get("opacity", 1.0))
-        ch = f"[{n_in}:v]{sc},setsar=1,format=yuva420p"
+        ch = f"[{n_in}:v]{sc},{overlay_color(ov, p)}setsar=1,format=yuva420p"
         if op < 1:
             ch += f",colorchannelmixer=aa={op}"
         if fade > 0:
@@ -476,11 +502,13 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
 
     au = {"normalize": True, "target_lufs": -14, "voice_polish": True, "denoise": False,
           **(tl.edl.get("audio") or {})}
-    af = ["highpass=f=70"]
+    # rumble under a voice is cut only when the voice is what is being cleaned: in a game or a song it is the bass
+    af = ["highpass=f=70"] if au.get("denoise") or au.get("voice_polish") else ["anull"]
     if au.get("denoise"):
         af.append("afftdn=nf=-25:tn=1")
     if au.get("voice_polish"):
-        af += ["acompressor=threshold=-21dB:ratio=3:attack=5:release=150:makeup=2",
+        # first bring a quiet speaker up to a loud one, over about a second; what is under -38 dB (the room) stays down
+        af += ["dynaudnorm=f=150:g=7:p=0.8:m=5:r=0.12:t=0.012", "acompressor=threshold=-21dB:ratio=3:attack=5:release=150:makeup=2",
                "equalizer=f=3500:t=q:w=1.2:g=2"]
     fc.append(f"[{alab0}]{','.join(af)}[voice0]")
     added = []
@@ -534,7 +562,7 @@ def final_pass(tl: Timeline, segs: list[Path], ass: Path | None, out: Path, prev
         fc.append(f"[{alab}]{','.join(af)}[faded]")
         alab = "faded"
     if au.get("normalize", True):
-        fc.append(f"[{alab}]loudnorm=I={number(au.get('target_lufs', -14))}:TP=-1.5:LRA=11,aresample=48000[aout]")
+        fc.append(f"[{alab}]{loudness(number(au.get('target_lufs', -14)), D)}[aout]")
     else:
         fc.append(f"[{alab}]anull[aout]")
 
@@ -612,7 +640,8 @@ def splice_inserts(tl: Timeline, out: Path, plan: list[dict], preview: bool) -> 
         else:
             inputs += ["-ss", f"{p['src_in']:.3f}", "-t", f"{d:.3f}", "-i", str(p["path"])]
         src = n  # this insert's input index: the main video is input 0, the inserts follow in order
-        fc.append(f"[{src}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,"
+        plain = overlay_color({"type": "image" if p["image"] else "video"}, p["path"])
+        fc.append(f"[{src}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,{plain}pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,"
                   f"setsar=1,fps={F},format=yuv420p,trim=duration={d:.4f},setpts=PTS-STARTPTS[iv{i}]")
         has_audio = False
         if not p["image"]:
@@ -621,8 +650,8 @@ def splice_inserts(tl: Timeline, out: Path, plan: list[dict], preview: bool) -> 
             except (Exception, SystemExit):
                 has_audio = False
         if has_audio:
-            fc.append(f"[{src}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                      f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,atrim=duration={d:.4f},apad=whole_dur={d:.4f},"
+            fc.append(f"{sound_in(p['path'], src)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                      f"{loudness(-14, d)},atrim=duration={d:.4f},apad=whole_dur={d:.4f},"
                       f"asetpts=PTS-STARTPTS[ia{i}]")
         else:
             fc.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={d:.4f},asetpts=PTS-STARTPTS[ia{i}]")
