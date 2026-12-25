@@ -26,7 +26,7 @@ def test_transition_type_alone_takes_the_default_duration():
     assert transition_of({"transition": "whip"}) == {"type": "whip", "duration": TRANSITION_DURATION}
 
 
-@pytest.mark.parametrize("bad", [{"type": "wipe"}, {"type": "whip", "duration": 0}, {"type": "whip", "duration": 3},
+@pytest.mark.parametrize("bad", [{"type": "wipe"}, {"type": "whip", "duration": 0}, {"type": "whip", "duration": 3.5},
                                  {"type": "crossfade", "duration": True}, {"type": "crossfade", "duration": "0.4"}, 7])
 def test_bad_transitions_are_refused(bad):
     with pytest.raises(ValueError):
@@ -138,21 +138,29 @@ def test_hard_cut_segments_are_unchanged():
     assert "tpad" not in fc and "adelay" not in fc and plain[1][plain[1].index("-ss") + 1] == "15.0000"
 
 
+def joined(tl):
+    """The graph final_pass joins these clips with."""
+    from render import join_graph, plan_transitions, spans_of
+    cuts = plan_transitions(tl)
+    for i, x in enumerate(cuts):
+        x["back"] = x["type"] == "whip" and i % 2 == 1
+    return join_graph(spans_of(tl.clips, [f"{i}.mkv" for i in range(len(tl.clips))], cuts), cuts, tl.out["width"], tl.out["fps"])
+
+
 def test_crossfade_graph_overlaps_the_pictures_and_butts_the_sound():
-    from render import join_graph, plan_transitions
     tl = fake_tl([2.0, 3.0, 1.5])
-    g = join_graph(tl, plan_transitions(tl))
+    g = joined(tl)
     assert "[s0][s1]xfade=transition=fade:duration=0.400000:offset=1.800000[x1]" in g
     assert "[x1][s2]xfade=transition=fade:duration=0.400000:offset=4.800000[x2]" in g
     assert "[x2]null[vjoin]" in g
-    assert "[1:a]atrim=start_sample=9600:end_sample=153600,asetpts=PTS-STARTPTS[a1]" in g
+    assert "[1:a]asetpts=N/SR/TB,atrim=start_sample=9600:end_sample=153600,asetpts=PTS-STARTPTS[a1]" in g
     assert "[a0][a1][a2]concat=n=3:v=0:a=1[ajoin]" in g
 
 
 def test_whip_graph_alternates_direction_and_blurs_only_during_the_whip():
-    from render import WHIP_BLUR, join_graph, plan_transitions
+    from render import WHIP_BLUR
     tl = fake_tl([2.0, 3.0, 1.5], kind="whip", duration=0.4)
-    g = "\n".join(join_graph(tl, plan_transitions(tl)))
+    g = "\n".join(joined(tl))
     assert "xfade=transition=slideleft:duration=0.400000:offset=1.800000" in g
     assert "xfade=transition=slideright:duration=0.400000:offset=4.800000" in g
     r = round(1080 * WHIP_BLUR)
@@ -160,10 +168,10 @@ def test_whip_graph_alternates_direction_and_blurs_only_during_the_whip():
 
 
 def test_a_cut_too_short_for_a_transition_is_joined_plainly():
-    from render import join_graph, plan_transitions
+    from render import plan_transitions, spans_of
     tl = fake_tl([2.0, 1 / 30, 2.0])
-    g = join_graph(tl, plan_transitions(tl))
-    assert "[s0][s1]concat=n=2:v=1:a=0,settb=1/30[x1]" in g and "[x1][s2]concat=n=2:v=1:a=0,settb=1/30[x2]" in g
+    [span] = spans_of(tl.clips, ["a.mkv", "b.mkv", "c.mkv"], plan_transitions(tl))
+    assert span["files"] == ["a.mkv", "b.mkv", "c.mkv"]
 
 
 # ---------- a real render ----------

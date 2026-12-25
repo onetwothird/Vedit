@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import ClipList from "../components/ClipList";
 import FilmFrame from "../components/FilmFrame";
 import Inspector, { type InspectorTab } from "../components/Inspector";
+import ListenAgain from "../components/ListenAgain";
 import NoCloudVideo, { needsDesktop } from "../components/NoCloudVideo";
 import Screen from "../components/Screen";
 import TourCoach from "../components/TourCoach";
@@ -10,16 +11,19 @@ import { tourKey } from "../lib/tour";
 import PieceTimeline from "../components/PieceTimeline";
 import Timeline from "../components/Timeline";
 import TranscriptPanel from "../components/TranscriptPanel";
+import { editsOf, type CaptionEdit } from "../edit/captionEdits";
 import { useClipStore } from "../edit/edlStore";
 import { keptWords } from "../edit/inverse";
 import { captionSpans, wordSlot } from "../edit/lanes";
-import { laneOf } from "../edit/overlays";
+import { laneOf, putAt, withIds } from "../edit/overlays";
 import { isTimed } from "../edit/pieces";
 import { keptRanges } from "../edit/timeline";
 import { parseAspect } from "../lib/frame";
 import { useUndoKeys } from "../edit/useUndoKeys";
 import { engine } from "../engine/client";
-import type { Aspect, EditSection, Edl, Overlay, Project, Transcript } from "../engine/types";
+import { useJob } from "../engine/events";
+import { isWeb } from "../engine/flavor";
+import type { Aspect, EditSection, Edl, Language, Overlay, Project, Transcript } from "../engine/types";
 import { t } from "../i18n/t";
 import { isWhole } from "../lib/projectKind";
 import { keptCount, sortClips, type ClipSort } from "../lib/clips";
@@ -53,7 +57,9 @@ export default function Edit() {
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [sort, setSort] = useState<ClipSort>("best");
   const [keepError, setKeepError] = useState(false);
-  const [tab, setTab] = useState<InspectorTab>("transcript");
+  const [picked, setTab] = useState<InspectorTab | null>(null); // until one is picked, the tool that suits the clip
+  const [listenId, setListenId] = useState<string | undefined>();
+  const listening = useJob(listenId);
   const [layer, setLayer] = useState<string | null>(null); // the selected text or b-roll, shared by the timeline and tools
   const [piece, setPiece] = useState<number | null>(null); // the picked piece of a clip that is cut by time
   const [outT, setOutT] = useState(0);
@@ -98,6 +104,24 @@ export default function Edit() {
       live = false;
     };
   }, [id, attempt]);
+
+  // listening again: pick up one that is running, and show the new words once it is done
+  useEffect(() => {
+    if (!id || isWeb()) return;
+    let live = true;
+    setListenId(undefined);
+    engine.activeJobs(id, "listen").then((list) => live && list[0] && setListenId(list[0].id), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  const heardAgain = listening?.state === "done";
+  useEffect(() => {
+    if (!heardAgain || !id || !hid) return;
+    setAttempt((n) => n + 1);
+    void useClipStore.getState().load(id, hid, true);
+    engine.getProject(id).then(setProject, () => undefined);
+  }, [heardAgain]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!id || !hid) return;
@@ -171,12 +195,22 @@ export default function Edit() {
     const spans = captionSpans(view.captions, ranges);
     return view.captions.uppercase ? spans.map((c) => ({ ...c, text: c.text.toUpperCase() })) : spans;
   }, [view, ranges]);
+  // nothing is said in a gameplay or scenery clip; where something is, its words correct the captions
+  const timed = isTimed(edl);
+  const said = useMemo(() => {
+    if (!timed) return kept;
+    const mid = (i: number) => (words[i].start + words[i].end) / 2;
+    return new Set(words.map((_, i) => i).filter((i) => ranges.some(([a, b]) => mid(i) >= a && mid(i) <= b)));
+  }, [timed, kept, words, ranges]);
+  const spoken = said.size > 0;
+  const w0 = timed ? Math.min(...said, words.length) : h?.w0 ?? 0;
+  const w1 = timed ? Math.max(...said, -1) : h?.w1 ?? -1;
   let now: number | null = null;
   if (h && words.length) {
-    for (let i = h.w0; i <= h.w1 && i < words.length; i++) {
-      const [a, b] = wordSlot(words, i, h.w1);
+    for (let i = w0; i <= w1 && i < words.length; i++) {
+      const [a, b] = wordSlot(words, i, w1);
       if (srcT >= a && srcT < b) {
-        now = kept.has(i) ? i : null;
+        now = said.has(i) ? i : null;
         break;
       }
     }
@@ -192,6 +226,7 @@ export default function Edit() {
   const onCut = useCallback((a: number, b: number) => apply({ op: "cut", w0: a, w1: b }), [apply]);
   const onRestore = useCallback((a: number, b: number) => apply({ op: "restore", w0: a, w1: b }), [apply]);
   const onFix = useCallback((wrong: string, right: string) => apply({ op: "fix_word", wrong, right }), [apply]);
+  const onText = useCallback((edits: CaptionEdit[]) => apply({ op: "patch", section: "captions", patch: { edits: edits.length ? edits : null } }), [apply]);
   const onOverlays = useCallback((items: Overlay[]) => apply({ op: "patch", section: "overlays", patch: { items } }), [apply]);
   const suggestBroll = useCallback(async (folder: string, assets?: string[]) => {
     if (!id || !hid) throw new Error("no clip");
@@ -206,6 +241,12 @@ export default function Edit() {
     const o = ((useClipStore.getState().view?.edl.overlays as Overlay[] | undefined) ?? []).find((x, i) => (x.id ?? `o-${i}`) === lid);
     if (o) setTab({ text: "text", broll: "broll", fx: "effects", sounds: "effects" }[laneOf(o)] as InspectorTab);
   }, []);
+  const drag = useMemo(() => ({
+    layer,
+    onLayer,
+    onPlace: (lid: string, x: number, y: number) =>
+      onOverlays(withIds((useClipStore.getState().view?.edl.overlays as Overlay[] | undefined) ?? []).map((o) => (o.id === lid ? putAt(o, x, y) : o))),
+  }), [layer, onLayer, onOverlays]);
   const onTogglePlay = useCallback(() => player.current?.toggle(), []);
   const onPlayFrom = useCallback((w: number) => {
     if (!words[w]) return;
@@ -259,10 +300,8 @@ export default function Edit() {
     }
   }
 
-  // nothing is said in a gameplay or scenery clip: it is cut by time, with a timeline of pieces and no transcript
-  const timed = isTimed(edl);
-  const spoken = ranges.some(([a, b]) => words.some((w) => w.start < b && w.end > a));
-  const shownTab: InspectorTab = timed && (tab === "transcript" || (tab === "captions" && !spoken)) ? "framing" : tab;
+  const tab = picked ?? (timed ? "framing" : "transcript");
+  const shownTab: InspectorTab = timed && !spoken && (tab === "transcript" || tab === "captions") ? "framing" : tab;
   const sourceEnd = Math.max(transcript?.duration || (film ? film.every * film.count : 0), h?.end ?? 0); // how far a piece can be pulled out
   const frame = useCallback((width: number) => <FilmFrame film={film} t={srcT} width={width} />, [film, Math.round(srcT)]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -328,6 +367,7 @@ export default function Edit() {
                 aspect={aspect}
                 fit={stageBox}
                 onTime={setOutT}
+                drag={drag}
                 poster={(f) => <FilmFrame film={film} t={h.start} width={coverWidth(film, f.width, f.height)} />}
               />
             )}
@@ -369,19 +409,34 @@ export default function Edit() {
             transcript={
               <TranscriptPanel
                 words={words}
-                w0={h.w0}
-                w1={h.w1}
-                kept={kept}
+                w0={w0}
+                w1={w1}
+                kept={said}
+                textOnly={timed}
                 ranges={view.kept_ranges}
                 replace={((edl.captions ?? {}) as { replace?: Record<string, string> }).replace ?? {}}
+                edits={editsOf(edl)}
                 now={now}
-                active={tab === "transcript"}
+                active={shownTab === "transcript"}
                 onCut={onCut}
                 onRestore={onRestore}
                 onFix={onFix}
+                onText={onText}
                 onPlayFrom={onPlayFrom}
                 onTogglePlay={onTogglePlay}
-              />
+              >
+                {!isWeb() && (
+                  <ListenAgain
+                    language={project.language}
+                    job={listening}
+                    onListen={async (language: Language) => {
+                      await useClipStore.getState().settled(); // an edit still being saved is part of what is kept
+                      setListenId((await engine.listen(project.id, language)).id);
+                    }}
+                    onCancel={() => listenId && void engine.cancelJob(listenId).catch(() => undefined)}
+                  />
+                )}
+              </TranscriptPanel>
             }
           />
         ) : (

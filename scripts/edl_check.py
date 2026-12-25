@@ -12,11 +12,11 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Iterator
 
-from edl import MAX_FADE, RESOLUTIONS, TRANSITION_RANGE, parse_aspect
+from edl import MAX_FADE, MAX_ZOOM, RESOLUTIONS, SPEED_RANGE, TRANSITION_RANGE, parse_aspect
 from looks import ANIMS, EFFECTS, FILTERS, SOUNDS, TRANSITIONS
 
 MAX_CLIPS = 5000
-MAX_OVERLAYS = 100
+MAX_OVERLAYS = 2000
 MAX_CHAPTERS = 200
 MAX_SOURCES = 1000  # a story has a voice file per line
 MAX_TIME = 86400.0
@@ -200,6 +200,8 @@ CAPTION_KEYS: dict[str, Rule] = {
     "outline_color": color, "outline": num(0, 200), "outline_scale": num(0, 300), "shadow": num(0, 50),
     "active_scale": num(10, 300), "min_show": num(0, 30), "language": text(20),
     "position": either(one_of(*CAPTION_POSITIONS), unit, want="lower, middle, bottom or a number from 0 to 1"),
+    "edits": items(obj({"src": alias, "words": pair(num(0, 10_000_000, whole=True)), "text": text(1000, empty=True)}, need=("words", "text")), MAX_CLIPS),
+    "shift": num(-30, 30),
     "replace": mapping(text(200), text(200, empty=True), 2000), "speaker_colors": mapping(text(100), color, 100),
 }
 _MUSIC = obj({"path": path, "volume": volume, "fade_in": fade, "fade_out": fade, "duck": flag}, need=("path",))
@@ -207,12 +209,12 @@ AUDIO_KEYS: dict[str, Rule] = {
     "normalize": flag, "target_lufs": num(-70, -5), "voice_polish": flag, "denoise": flag,
     "music": either(path, _MUSIC, want="an audio file"),
 }
-_ZOOM = obj({"from": num(1, 10), "to": num(1, 10), "focus_from": pair(unit), "focus_to": pair(unit), "ease": flag})
+_ZOOM = obj({"from": num(1, MAX_ZOOM), "to": num(1, MAX_ZOOM), "focus_from": pair(unit), "focus_to": pair(unit), "ease": flag})
 CLIP_KEYS: dict[str, Rule] = {
     "src": alias, "words": pair(num(0, 10_000_000, whole=True)), "in": clock, "out": clock, "duration": seconds,
-    "pad": pair(num(0, 60)), "speed": num(0.25, 4), "zoom_asked": num(1, 10), "punchin": flag,
+    "pad": pair(num(0, 60)), "speed": num(*SPEED_RANGE), "zoom_asked": num(1, MAX_ZOOM), "punchin": flag,
     "crop_x": lambda v, w: None if v == "auto" else unit(v, w), "crop_y": unit, "focus": pair(unit),
-    "zoom": lambda v, w: _ZOOM(v, w) if isinstance(v, dict) else num(1, 10)(v, w),
+    "zoom": lambda v, w: _ZOOM(v, w) if isinstance(v, dict) else num(1, MAX_ZOOM)(v, w),
     "fit": one_of(*FITS), "audio_src": alias, "mute": flag, "volume": volume, "fade_in": fade, "fade_out": fade,
     "color": obj(COLOR_KEYS), "captions": flag, "note": text(500, lines=True, empty=True), "flip": flag,
     "transition": obj({"type": one_of(*TRANSITIONS), "duration": num(*TRANSITION_RANGE)}, need=("type",)),
@@ -224,17 +226,17 @@ _LAYER: dict[str, Rule] = {"id": matching(LAYER_ID, "a plain id"), "type": one_o
 _LENGTH = num(0.01, MAX_TIME)
 _MEDIA = {**_LAYER, "path": path, "duration": either(_LENGTH, one_of("full"), want="seconds or full"),
           "mode": one_of("full", "pip", "insert"), "position": one_of(*PIP_POSITIONS), "scale": num(0.02, 1),
-          "fade": fade, "opacity": unit, "src_in": seconds}
+          "fade": fade, "opacity": unit, "src_in": seconds, "x": unit, "y": unit}
 OVERLAY_KEYS: dict[str, dict[str, Rule]] = {
     "layer": {**_LAYER, "text": text(1000, lines=True), "duration": _LENGTH, "size": num(0.1, 5),
               "position": one_of("top", "center", "bottom"), "color": color, "box": flag, "anim": one_of(*ANIMS),
-              "font": font},
+              "font": font, "x": unit, "y": unit},
     "text": {**_LAYER, "text": text(1000, lines=True), "duration": _LENGTH, "size": num(4, 1000),
              "position": one_of(*TEXT_POSITIONS), "color": color},
     "image": _MEDIA, "video": _MEDIA,
     "audio": {**_LAYER, "path": path, "duration": _LENGTH, "src_in": seconds, "volume": volume},
     "effect": {**_LAYER, "effect": one_of(*EFFECTS), "duration": _LENGTH, "strength": unit},
-    "sound": {**_LAYER, "sound": one_of(*SOUNDS), "duration": _LENGTH, "volume": num(0, 2)},
+    "sound": {**_LAYER, "sound": one_of(*SOUNDS), "duration": _LENGTH, "volume": num(0, 4)},
 }
 
 

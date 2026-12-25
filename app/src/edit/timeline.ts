@@ -18,9 +18,11 @@ export type Op =
 
 /** The shapes offered as buttons; an "output" patch may set any shape within 1:3 to 3:1 (lib/frame.ts parseAspect). */
 export const OUTPUT_ASPECTS = ["9:16", "4:5", "1:1", "16:9"] as const;
-export const TRANSITION_RANGE = [0.1, 1.5] as const; // seconds, as edl.py checks it
+export const TRANSITION_RANGE = [0.1, 3] as const; // seconds, as edl.py checks it
 export const TRANSITION_DURATION = 0.4; // when a type is set without one
-export const MAX_FADE = 5; // seconds from and to black
+export const MAX_FADE = 10; // seconds from and to black
+export const SPEED_RANGE = [0.1, 16] as const; // times as fast
+export const MAX_ZOOM = 10;
 export const MIN_PIECE = 0.05; // seconds of source, as edl_ops.py checks it
 
 export const DEFAULT_PAD: [number, number] = [0.1, 0.18];
@@ -177,7 +179,7 @@ function checkPieces(items: unknown): EdlClip[] {
       if (c.words[0] > c.words[1]) throw new Error(`piece ${i + 1} ends before it starts`);
     } else if (c.in === undefined || c.out === undefined) throw new Error(`piece ${i + 1} needs a start and an end`);
     else if (parseTime(c.out) - parseTime(c.in) < MIN_PIECE) throw new Error(`piece ${i + 1} is too short`);
-    if (c.speed !== undefined && !(c.speed >= 0.25 && c.speed <= 4)) throw new Error("speed must be a number from 0.25 to 4");
+    if (c.speed !== undefined && !(c.speed >= SPEED_RANGE[0] && c.speed <= SPEED_RANGE[1])) throw new Error(`speed must be a number from ${SPEED_RANGE[0]} to ${SPEED_RANGE[1]}`);
     return c;
   });
 }
@@ -216,7 +218,7 @@ export function patchSection(edl: Edl, section: EditSection, patch: Record<strin
         throw new Error(`${k} must be a number from 0 to 1`);
       }
     }
-    if (typeof patch.zoom === "number" && (patch.zoom < 1 || patch.zoom > 3)) throw new Error("zoom must be from 1 to 3");
+    if (typeof patch.zoom === "number" && (patch.zoom < 1 || patch.zoom > MAX_ZOOM)) throw new Error(`zoom must be from 1 to ${MAX_ZOOM}`);
     for (const k of FIT_KEYS) {
       if (!(k in patch)) continue;
       if (patch[k] === null) delete e[k];

@@ -10,6 +10,7 @@ import {
 } from "./types";
 import { isWeb } from "./flavor";
 import { CAPTION_FONTS, DEFAULT_CAPTION_FONT } from "../edit/captionFonts";
+import { editAt, editsOf } from "../edit/captionEdits";
 import { spelledAs } from "../edit/spelling";
 import { isTimed } from "../edit/pieces";
 import { fixWord, parseTime, patchSection } from "../edit/timeline";
@@ -189,7 +190,8 @@ function clipView(edl: Edl, tr: Transcript): ClipView {
   // the mock source is one short sample, so a clip's times are made relative to its first word and held inside it
   const base = ranges.length ? Math.floor(ranges[0][0] / PASSAGE_LEN) * CLIP_SPAN_SEC : 0;
   const replace = ((edl.captions ?? {}) as { replace?: Record<string, string> }).replace;
-  const hideFillers = ((edl.captions ?? {}) as { hide_fillers?: boolean }).hide_fillers !== false;
+  const { hide_fillers = true, shift = 0 } = (edl.captions ?? {}) as { hide_fillers?: boolean; shift?: number };
+  const edits = editsOf(edl);
   const mapped = ranges
     .map(([a, b]) => [(tr.words[a]?.start ?? 0) - base, Math.min((tr.words[b]?.end ?? 0) - base, SAMPLE_SEC)] as [number, number]);
   const kept_ranges = mapped.filter(([a, b]) => b > a);
@@ -203,12 +205,22 @@ function clipView(edl: Edl, tr: Transcript): ClipView {
     for (let i = a; i <= b && i < tr.words.length; i++) {
       const w = tr.words[i];
       if (w.start - base >= SAMPLE_SEC) break;
-      if (hideFillers && w.filler === "hard") continue;
+      const edit = editAt(edits, i);
+      if (edit) { // scripts/captions.py typed_over: the text shares the time of the words it stands for
+        const last = Math.min(b, edit.words[1]);
+        const texts = edit.text.split(/\s+/).filter(Boolean);
+        const each = (tr.words[last].end - w.start) / (texts.length || 1);
+        texts.forEach((text, k) => spoken.push({ text, start: round(t + w.start - s0 + k * each), end: round(t + w.start - s0 + (k + 1) * each), speaker: w.speaker ?? null }));
+        i = last;
+        continue;
+      }
+      if (hide_fillers && w.filler === "hard") continue;
       spoken.push({ text: spelledAs(w.text, replace), start: round(t + w.start - s0), end: round(t + w.end - s0), speaker: w.speaker ?? null });
     }
     t += kr[1] - kr[0];
   });
-  return { edl: copy(edl), kept_ranges, captions: captionTrack(edl, spoken), sample_offset: base };
+  const moved = spoken.map((w) => ({ ...w, start: round(Math.max(0, w.start + shift)), end: round(w.end + shift) })).filter((w) => w.end > 0.05);
+  return { edl: copy(edl), kept_ranges, captions: captionTrack(edl, moved), sample_offset: base };
 }
 
 // ---- b-roll suggestions: a small port of scripts/broll.py over a fixed mock folder --------------------------------
@@ -870,6 +882,24 @@ export function createMockEngine(opts: { tickMs?: number; persist?: Pick<Storage
       const p = project(pid);
       if (!p.clips.length) throw notFound("transcript");
       return snapshot(isActivity(p.category) ? { words: [], duration: SAMPLE_SEC } : transcript); // nobody speaks in the mock's gameplay
+    },
+    async listen(pid, language) {
+      const p = project(pid);
+      if ([...jobs.values()].some((j) => j.project_id === pid && j.kind === "listen" && (j.state === "queued" || j.state === "running"))) {
+        throw new EngineError(400, "bad_request", "Vedit is already listening to this video");
+      }
+      return run(newJob(pid, "listen"), [["transcribe", 1]], (job) => {
+        p.language = language;
+        for (const c of p.clips) {
+          const key = `${pid}/${c.highlight.id}`;
+          const edl = edls.get(key);
+          if (!edl) continue;
+          const { edits: _edits, replace: _replace, ...captions } = (edl.captions ?? {}) as Record<string, unknown>;
+          edls.set(key, { ...edl, captions: { ...captions, language } });
+          save(key, edls.get(key)!);
+        }
+        job.result = { words: transcript.words.length, language };
+      });
     },
     async clip(pid, hid) {
       project(pid);

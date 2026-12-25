@@ -40,8 +40,10 @@ def frame_size(aspect: str, short: int) -> tuple[int, int]:
     return even(short), even(short * h / w)
 DEFAULT_PAD = (0.10, 0.18)
 TRANSITION_DURATION = 0.4  # seconds, when the edl names a type but no duration
-TRANSITION_RANGE = (0.1, 1.5)
-MAX_FADE = 5
+TRANSITION_RANGE = (0.1, 3.0)
+MAX_FADE = 10
+SPEED_RANGE = (0.1, 16)  # times as fast
+MAX_ZOOM = 10
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic"}
 
 
@@ -318,23 +320,24 @@ class Timeline:
         return self.map_time(spec["src"], parse_time(spec["t"]))
 
     def output_words(self) -> list[dict]:
-        """All transcript words that survive the edit, in output time, tagged with clip index."""
+        """All transcript words that survive the edit, in output time, tagged with clip index and word number."""
         out = []
         for c in self.clips:
             if c.get("_bumper") or c.get("mute") or c.get("captions") is False:
                 continue
-            W = self.words_for(c["src"])
+            W, of = self.words_for(c["src"]), self.ref if self.sources[c["src"]]["synced"] else c["src"]
             if not W and c["audio_alias"] != c["src"]:  # e.g. photo + voice-over line: words live on the audio
                 t = self.sources[c["audio_alias"]]["transcript"]
                 if t:
                     shift = c["ain"] - c["tin"]
-                    W = [{**w, "start": w["start"] - shift, "end": w["end"] - shift} for w in t["words"]]
+                    W, of = [{**w, "start": w["start"] - shift, "end": w["end"] - shift} for w in t["words"]], c["audio_alias"]
             if not W:
                 continue
-            for w in W:
+            for n, w in enumerate(W):
                 mid = (w["start"] + w["end"]) / 2
                 if c["tin"] <= mid <= c["tout"]:
                     s = c["t0"] + (max(w["start"], c["tin"]) - c["tin"]) / c["speed"]
                     e = c["t0"] + (min(w["end"], c["tout"]) - c["tin"]) / c["speed"]
-                    out.append({**w, "ostart": s, "oend": max(e, s + 0.05), "clip": c["index"]})
+                    out.append({**w, "ostart": s, "oend": max(e, s + 0.05), "clip": c["index"],
+                                "n": n, "of": of})  # its number in the transcript, and whose transcript that is
         return out

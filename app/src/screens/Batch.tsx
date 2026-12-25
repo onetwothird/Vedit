@@ -35,7 +35,7 @@ const FORMATS: { value: Aspect; label: string }[] = [
   { value: "16:9", label: "export.format.169" },
 ];
 const POLL_MS = 1500;
-const MAX_VIDEOS = 50;
+const maxVideos = (): number => (isWeb() ? 50 : 200); // the website uploads each one
 const UPLOADS_AT_ONCE = 3; // the website sends a batch's videos three at a time
 /** A download link lasts 24 hours; one this old is replaced before it is followed. */
 const LINK_STALE_MS = 23 * 3600 * 1000;
@@ -121,7 +121,7 @@ function BatchForm() {
     const ok = paths.filter((p) => (web ? kindOfName(baseName(p)) === "video" : isVideoName(baseName(p))));
     const skipped = paths.length - ok.length;
     setNotice(skipped ? t(skipped === 1 ? "batch.add.skipped.one" : "batch.add.skipped.other", { n: skipped }) : null);
-    setFiles((cur) => [...cur, ...ok.filter((p) => !cur.includes(p))].slice(0, MAX_VIDEOS));
+    setFiles((cur) => [...cur, ...ok.filter((p) => !cur.includes(p))].slice(0, maxVideos()));
   }
   const addRef = useRef(add);
   addRef.current = add;
@@ -263,7 +263,7 @@ function BatchForm() {
   }
 
   const noFormat = autoExport && formats.size === 0;
-  const full = files.length >= MAX_VIDEOS;
+  const full = files.length >= maxVideos();
   return (
     <Screen bar={NO_STEPS}>
       <TourCoach screen="batch" />
@@ -310,7 +310,7 @@ function BatchForm() {
               )}
               {files.length > 0 && (
                 <div className="vf-bar">
-                  <span className="vf-tc mono">{pad(files.length)} / {MAX_VIDEOS}</span>
+                  <span className="vf-tc mono">{pad(files.length)} / {maxVideos()}</span>
                   <span className="vf-file">
                     <span id="videos-h">{t(files.length === 1 ? "batch.count.one" : "batch.count.other", { n: files.length })}</span>
                   </span>

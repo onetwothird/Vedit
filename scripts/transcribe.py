@@ -10,6 +10,7 @@ Backends (first one installed wins): faster-whisper (recommended), openai-whispe
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -109,8 +110,16 @@ def snap_words(words: list[dict], audio, sr: int = 16000) -> list[dict]:
     def quiet(a: int, b: int, *said):
         """Which of the 10 ms steps a..b are silent, against the room and the softest of the words `said` (a guest can be
         much softer than the host before them); None if unclear."""
-        voice = min(np.percentile(db[step(w["start"]):max(step(w["end"]), step(w["start"]) + 1)], 90) for w in said)
-        room = np.percentile(db[max(0, a - 1000):b + 1000], 5)
+        around = db[max(0, a - 1000):b + 1000]
+        room, least = np.percentile(around, 5), np.percentile(around, 95) - 30
+
+        def level(w: dict, before: int, after: int) -> float:
+            return np.percentile(db[max(0, step(w["start"]) - before):max(step(w["end"]), step(w["start"]) + 1) + after], 90)
+
+        # Whisper times some words almost wholly over the silence beside them: that is not how softly they are spoken, so
+        # such a word is measured with the speech on its other side
+        voice = min(v if (v := level(w, 0, 0)) >= least else max(v, least, level(w, 40 * (w is said[0]), 40 * (w is said[-1])))
+                    for w in said)
         return db[a:b] < max(room + 4, voice - 30) if voice - room >= 9 else None
 
     def runs(q) -> list[tuple[int, int]]:
@@ -123,14 +132,15 @@ def snap_words(words: list[dict], audio, sr: int = 16000) -> list[dict]:
     out = [dict(w) for w in words]
     for a, b in zip(out, out[1:]):
         gap = b["start"] - a["end"]
-        if gap < 0.1 and a["text"][-1:] not in SENTENCE_END + ",;:":
-            continue
+        # words that touch: a comma or a full stop says there is a pause. Many languages are written down without them, and
+        # there only a silence too long to be the stop before a t or k counts
+        least = 30 if gap < 0.1 and a["text"][-1:] not in SENTENCE_END + ",;:" else 6
         lo, hi = step(max(a["start"] + 0.05, a["end"] - 0.25)), step(b["end"] - 0.05)
         q = quiet(lo, hi, a, b) if hi - lo >= 5 else None
         if q is None:
             continue
         # a pause that touches the one Whisper heard; one further on is inside the next word
-        near = [(e - s, s, e) for s, e in runs(q) if e - s >= 6 and lo + s <= step(b["start"]) + 5 and lo + e >= step(a["end"]) - 5]
+        near = [(e - s, s, e) for s, e in runs(q) if e - s >= least and lo + s <= step(b["start"]) + 5 and lo + e >= step(a["end"]) - 5]
         if near:
             _, s, e = max(near)
             a["end"], b["start"] = (lo + s) / 100, (lo + e) / 100
@@ -148,6 +158,88 @@ def snap_words(words: list[dict], audio, sr: int = 16000) -> list[dict]:
     if q is not None and (r := [s for s, e in runs(q) if e - s >= 6 and lo + e >= step(last["end"]) - 5]):
         last["end"] = (lo + min(r)) / 100
     return out
+
+
+# Seconds of audio decoded in one go. With 30, the most it takes, the model jumps over whole sentences now and then: one English
+# talk came out 98 % or 40 % right depending on a tenth of a second at its start. With 20 it was 98 % every time.
+CHUNK = 20
+MISSED = 1.0  # seconds of voice without words before it counts as missed: word times are off by a few tenths on both sides
+LONGEST = 25.0  # seconds heard in one go; the model takes 30
+
+
+def _said_by(w: dict) -> float:
+    """When a word is over at the latest: one letter written over eight seconds stands for a sentence that was not."""
+    return min(w["end"], w["start"] + 1.2 + 0.15 * len(w["text"]))
+
+
+def unheard(words: list[dict], voice: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The stretches where somebody speaks (`voice`, from the voice detector) but no words were written down."""
+    gaps, at, stretched = [], 0.0, None
+    for w in words:
+        gaps.append((at, w["start"], stretched))
+        end = _said_by(w)
+        at, stretched = max(at, end), w["start"] if w["end"] - end > 0.3 else None
+    gaps.append((at, float("inf"), stretched))
+    out = []
+    for lo, hi, from_word in gaps:
+        said = [(max(a, lo), min(b, hi)) for a, b in voice if min(b, hi) > max(a, lo)]
+        if sum(b - a for a, b in said) < MISSED:
+            continue
+        if from_word is not None:
+            said[0] = (from_word, said[0][1])
+        parts = []
+        for a, b in said:
+            if parts and b - parts[-1][0] <= LONGEST:
+                parts[-1][1] = b
+            else:
+                n = max(1, math.ceil((b - a) / LONGEST))  # a voice without a single pause: equal parts
+                parts += [[a + (b - a) * k / n, a + (b - a) * (k + 1) / n] for k in range(n)]
+        out += [(a, b) for a, b in parts if b - a >= 0.5]
+    return out
+
+
+def filled_in(words: list[dict], stretch: tuple[float, float], new: list[dict]) -> list[dict]:
+    """`words` with those heard the second time in their place. Nothing changes when nothing was heard."""
+    lo, hi = stretch
+    before = [w for w in words if w["start"] < lo - 1e-6]
+    after = [w for w in words if w["start"] >= hi - 1e-6]
+    if before and new and _norm(new[0]["text"]) == _norm(before[-1]["text"]) and new[0]["start"] - before[-1]["end"] < 0.5:
+        new = new[1:]  # the end of the word before, heard twice
+    if after and new and _norm(new[-1]["text"]) == _norm(after[0]["text"]) and after[0]["start"] - new[-1]["end"] < 0.5:
+        new = new[:-1]
+    return before + new + after if new else words
+
+
+def listen_again(model, audio, words: list[dict], voice: list[tuple[float, float]], language: str | None, prompt: str | None) -> list[dict]:
+    """Whisper hears long audio in chunks, once each, and now and then jumps over a sentence without a sign. Every stretch with
+    a voice but no words is heard again by itself. What it is not sure of (music, a crowd) is left out."""
+    left = max(120.0, len(audio) / 16000 / 4)  # seconds: a game full of voices must not take twice as long
+    for lo, hi in unheard(words, voice):
+        if hi - lo > left:
+            continue
+        left -= hi - lo
+        off = max(0.0, lo - 0.2)
+        segs, _ = model.transcribe(audio[int(off * 16000):int((hi + 0.2) * 16000)], language=language, word_timestamps=True,
+                                   initial_prompt=prompt, condition_on_previous_text=False, beam_size=5, vad_filter=False)
+        new = []
+        for s in segs:
+            heard = [(w.word, w.probability) for w in s.words or []]
+            # "probably silence" alone says little: whole clear sentences get it. With words it is unsure of, it is a guess
+            guess = s.no_speech_prob > 0.6 and s.avg_logprob < -0.3
+            if (not heard or guess or s.avg_logprob < -1.0 or s.compression_ratio > 2.4
+                    or sum(p for _, p in heard) / len(heard) < 0.4 or echoes_prompt(heard, prompt)):
+                continue
+            new += [{"start": off + w.start, "end": min(off + w.end, hi + 0.2), "text": w.word.strip(), "p": round(w.probability, 3)}
+                    for w in s.words if off + w.start < hi]
+        words = filled_in(words, (lo, hi), new)
+    return words
+
+
+def voice_in(audio) -> list[tuple[float, float]]:
+    """When somebody speaks, in seconds: the voice detector that comes with faster-whisper."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps  # type: ignore
+    found = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=160, speech_pad_ms=30))
+    return [(v["start"] / 16000, v["end"] / 16000) for v in found]
 
 
 def transcribe_words(wav: str, model_name: str, language: str | None, keep_fillers: bool):
@@ -170,7 +262,7 @@ def transcribe_words(wav: str, model_name: str, language: str | None, keep_fille
             # batched: speech is cut into chunks at the silences (which are skipped) and the chunks decoded together
             segs, info = BatchedInferencePipeline(model).transcribe(
                 audio if audio is not None else wav, language=spoken, word_timestamps=True, initial_prompt=prompt,
-                condition_on_previous_text=False, beam_size=5, batch_size=plan["batch"])
+                condition_on_previous_text=False, beam_size=5, batch_size=plan["batch"], chunk_length=CHUNK)
             words = []
             for s in segs:  # lazy: GPU errors (missing CUDA/cuBLAS DLLs) show up here, not at load
                 if echoes_prompt([(w.word, w.probability) for w in s.words or []], prompt):
@@ -182,6 +274,11 @@ def transcribe_words(wav: str, model_name: str, language: str | None, keep_fille
                 if info.duration:
                     progress("transcribe", 100 * s.end / info.duration, "Transcribing")
             print(file=sys.stderr)
+            if audio is not None:
+                found = len(words)
+                words = listen_again(model, audio, words, voice_in(audio), info.language, prompt)
+                if len(words) != found:
+                    print(f"[transcribe] {len(words) - found:+d} words from speech that was missed at first", file=sys.stderr)
             return snap_words(words, audio), info.language
 
         if accel.gpu_ready():

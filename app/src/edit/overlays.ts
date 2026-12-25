@@ -20,6 +20,21 @@ export const lanesFor = (overlays: readonly Overlay[]): Lane[] =>
 /** The timeline's rows: the ruler, a row for each of those lanes, then the rest. */
 export const laneRows = (lanes: readonly Lane[], rest: string) => ({ gridTemplateRows: `18px repeat(${lanes.length}, 26px) ${rest}` });
 
+/** A layer that can be put anywhere in the frame: text, or a photo or video in a small window. */
+export const isPlaceable = (o: Overlay): boolean => o.type === "text" || (isMedia(o) && o.mode === "pip");
+export const PIP_WIDTH = 0.35; // of the frame, when no size is set
+
+/** Where the middle of a layer is, as shares of the frame: where it was put, or about where its named position is. */
+export function placeOf(o: Overlay): { x: number; y: number } {
+  if (o.type === "text") return { x: o.x ?? 0.5, y: o.y ?? { top: 0.15, center: 0.5, bottom: 0.67 }[o.position] };
+  if (!isMedia(o)) return { x: 0.5, y: 0.5 };
+  const [row, col] = (o.position ?? "top-right").split("-");
+  const half = (o.scale ?? PIP_WIDTH) / 2 + 0.04;
+  return { x: o.x ?? (col === "left" ? half : col === "right" ? 1 - half : 0.5), y: o.y ?? (row === "top" ? 0.13 : row === "bottom" ? 0.87 : 0.5) };
+}
+export const putAt = (o: Overlay, x: number, y: number): Overlay =>
+  ({ ...o, x: Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000, y: Math.round(Math.min(1, Math.max(0, y)) * 1000) / 1000 }) as Overlay;
+
 export const newLayerId = () => `o${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

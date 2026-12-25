@@ -58,6 +58,37 @@ def test_words_inside_a_sentence_keep_their_times():
     _near(_times(snap_words(w, _voice([(1.0, 2.0)]), SR)), _times(w))
 
 
+def test_a_long_pause_is_found_without_punctuation():
+    """Japanese, Thai and others come without punctuation, and with words that touch: the second of silence is still not speech."""
+    x = _voice([(0.5, 2.5), (3.6, 5.0)])
+    _near(_times(snap_words([_w("\u8a71\u3057\u307e\u3059", 1.6, 2.76), _w("\u9ad8\u3044", 2.76, 3.9)], x, SR)), [(1.6, 2.5), (3.6, 3.9)])
+
+
+def test_a_word_timed_over_the_silence_before_it_does_not_hide_the_pause():
+    """A synthetic or noise-gated voice: the "silence" itself goes up and down far below the voice. Whisper started the next
+    word a second early, so most of that word is silence and must not be taken for how loud it is spoken."""
+    x = _voice([(0.5, 2.5), (3.5, 5.0)], room=0.0)
+    hum = np.random.default_rng(5).normal(0, 1, len(x)).astype(np.float32)
+    level = np.full(len(x), 1e-6, np.float32)
+    level[int(2.6 * SR):int(2.68 * SR)] = 1e-8  # the only moment below everything else
+    x = x + hum * level
+    _near(_times(snap_words([_w("\u3057\u307e\u3059", 1.6, 2.36), _w("\u9ad8", 2.94, 3.54), _w("\u3044", 3.54, 4.2)], x, SR)),
+          [(1.6, 2.5), (3.5, 3.54), (3.54, 4.2)])
+
+
+def test_a_guest_far_softer_than_the_host_is_still_a_voice():
+    """40 dB softer, a hundredth of the host: their words must not be taken for the pause."""
+    x = _voice([(0.5, 2.0)]) + _voice([(2.6, 4.0)], room=0.0, level=0.002)
+    x = x - _voice([], room=0.0005) + _voice([], room=0.00001)
+    _near(_times(snap_words([_w("Right?", 1.0, 2.1), _w("Yes,", 2.5, 3.2), _w("sure.", 3.2, 3.9)], x, SR)), [(1.0, 2.0), (2.6, 3.2), (3.2, 4.0)], 0.03)
+
+
+def test_a_short_stop_between_words_that_touch_is_not_a_pause():
+    """The voice stops for 120 ms before a hard t or k: cutting there would clip the word."""
+    w = [_w("\u3053\u308c", 1.0, 1.5), _w("\u3068", 1.5, 2.2)]
+    _near(_times(snap_words(w, _voice([(1.0, 1.44), (1.56, 2.2)]), SR)), _times(w))
+
+
 def test_sound_that_never_gets_quiet_is_left_alone():
     """A game or music under the voice: its pauses cannot be heard."""
     w = [_w("go", 1.0, 1.4), _w("left", 2.0, 2.4)]

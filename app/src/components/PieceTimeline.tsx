@@ -38,7 +38,7 @@ export interface PieceTimelineProps {
   canRedo: boolean;
 }
 
-const ZOOM_MAX = 10;
+const ZOOM_MAX = 40;
 const MIN_PPS = 24; // a narrow window scrolls the lanes rather than squeezing them
 const GRAB = 5; // pixels a press moves before it is a drag
 const THUMB = 78; // one frame of the 16:9 strip at the lane's height

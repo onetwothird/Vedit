@@ -71,12 +71,12 @@ test("shift-click selects a range and Delete cuts all of it", async ({ page }) =
   await expect(footer(page)).toHaveText(/5 words cut/);
 });
 
-test("Fix spelling changes the caption on the video", async ({ page }) => {
+test("Edit text changes the caption on the video", async ({ page }) => {
   await open(page);
   await expect(page.locator("[data-caption]")).toContainText("Nobody");
   await word(page, 0).click();
-  await page.getByRole("button", { name: "Fix spelling" }).click();
-  const input = page.getByRole("textbox", { name: "Correct spelling" });
+  await page.getByRole("button", { name: "Edit text" }).click();
+  const input = page.getByRole("textbox", { name: "Caption text" });
   await expect(input).toBeFocused();
   await input.fill("Noone");
   await input.press("Enter");
@@ -85,10 +85,91 @@ test("Fix spelling changes the caption on the video", async ({ page }) => {
 
   // Esc leaves the word as it is
   await word(page, 0).click();
-  await page.getByRole("button", { name: "Fix spelling" }).click();
-  await page.getByRole("textbox", { name: "Correct spelling" }).fill("Zzz");
+  await page.getByRole("button", { name: "Edit text" }).click();
+  await page.getByRole("textbox", { name: "Caption text" }).fill("Zzz");
   await page.keyboard.press("Escape");
   await expect(word(page, 0)).toHaveText("Noone");
+});
+
+test("retype several words as one phrase, hide it, and go back to what was heard", async ({ page }) => {
+  await open(page);
+  const caption = page.locator("[data-caption]");
+  await word(page, 0).click();
+  await word(page, 2).click({ modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "Edit text" }).click();
+  await page.getByRole("textbox", { name: "Caption text" }).fill("Not one single person tells");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(word(page, 0)).toHaveText("Not one single person tells");
+  await expect(page.locator(".tx .w")).not.toHaveCount(0);
+  await expect(word(page, 1)).toHaveCount(0); // the phrase is one button
+  await expect(caption).toContainText("Not one single");
+  await expect(footer(page)).toHaveText(/2 words cut/); // correcting a caption moves no cut
+
+  await word(page, 0).click();
+  await page.getByRole("button", { name: "Hide from captions" }).click();
+  await expect(word(page, 0)).toHaveClass(/\boff\b/);
+  await word(page, 0).click();
+  await page.getByRole("button", { name: "Use what was heard" }).click();
+  await expect(word(page, 0)).toHaveText("Nobody");
+  await expect(word(page, 1)).toHaveCount(1);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  await expect(word(page, 0)).toHaveText("Nobody");
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+test("captions can come earlier or later, and sit at any height", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Captions" }).click();
+  const caption = page.locator("[data-caption]");
+  await expect(caption).toBeVisible();
+  const height = page.getByRole("slider", { name: "Height" });
+  const before = (await caption.boundingBox())!.y;
+  await height.focus();
+  for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await caption.boundingBox())!.y).toBeLessThan(before - 40);
+  await expect(page.getByRole("radio", { name: "Lower" })).not.toBeChecked();
+  await page.getByRole("radio", { name: "Lower" }).check();
+  await expect.poll(async () => Math.abs((await caption.boundingBox())!.y - before)).toBeLessThan(2);
+
+  await page.getByRole("slider", { name: "Timing" }).focus();
+  await page.keyboard.press("End"); // two seconds later: nothing is captioned at the start any more
+  await expect(page.getByText("2.00 s later")).toBeVisible();
+  await expect(caption).toHaveCount(0);
+});
+
+test("listen to the video again in another language", async ({ page }) => {
+  await open(page);
+  await expect(page.getByText("Heard as Taglish.")).toBeVisible();
+  await page.getByRole("button", { name: "Wrong language?" }).click();
+  await page.getByRole("button", { name: "Language spoken in the video" }).or(page.getByRole("combobox", { name: "Language spoken in the video" })).first().click();
+  await page.getByRole("option", { name: /^Japanese/ }).first().click();
+  await page.getByRole("button", { name: "Listen again" }).click();
+  await expect(page.getByText(/Listening again/).first()).toBeVisible();
+  await expect(page.getByText("Heard as Japanese.")).toBeVisible({ timeout: 20_000 });
+  await expect(footer(page)).toHaveText(/2 words cut/);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+test("text is dragged anywhere on the video, or placed with the sliders", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Text" }).click();
+  await page.getByRole("button", { name: "Add text at the playhead" }).click();
+  const layer = page.locator(".pv-ov-text span"), frame = (await page.locator(".pv-frame").boundingBox())!;
+  const at = async () => { const b = (await layer.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+  const [x, y] = await at();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 30, y + 120, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await at())[0] - x)).toBe(-30);
+  expect(Math.abs((await at())[1] - y - 120)).toBeLessThan(2);
+  await expect(page.locator(".pv video")).toHaveJSProperty("paused", true); // a press on a layer does not play the video
+
+  await page.getByRole("slider", { name: "Up and down" }).focus();
+  await page.keyboard.press("End");
+  await expect.poll(async () => Math.abs((await at())[1] - (frame.y + frame.height))).toBeLessThan(2);
+  await page.getByRole("radio", { name: "Middle" }).check();
+  await expect.poll(async () => Math.abs((await at())[1] - (frame.y + frame.height / 2))).toBeLessThan(2);
 });
 
 test("caption style, words at a time and position update the overlay", async ({ page }) => {
@@ -225,7 +306,7 @@ test("keyboard shortcuts", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Cut word" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("F2");
-  await expect(page.getByRole("textbox", { name: "Correct spelling" })).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Caption text" })).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Delete");
   await expect(word(page, 9)).toHaveClass(/\bcut\b/);

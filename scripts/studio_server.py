@@ -43,6 +43,7 @@ import sync_bundle  # noqa: E402
 from sync_transfer import check_url  # noqa: E402
 import broll  # noqa: E402
 import models  # noqa: E402
+import relisten  # noqa: E402
 import vedit  # noqa: E402
 import voices  # noqa: E402
 import edl_check  # noqa: E402
@@ -116,6 +117,10 @@ class NewProject(BaseModel):
     category: Optional[Literal["talk", "game", "tutorial", "webinar", "event"]] = None  # None: keep or start as talk
 
 
+class ListenBody(BaseModel):
+    language: Language  # what is really spoken in the video
+
+
 class AIOptions(BaseModel):
     provider: Literal["anthropic", "openai"]
     api_key: str
@@ -124,7 +129,7 @@ class AIOptions(BaseModel):
 
 class AnalyzeBody(BaseModel):
     ai: Optional[AIOptions] = None
-    max_clips: Optional[int] = Field(default=None, ge=1, le=60)  # most highlights to keep; None = the engine default
+    max_clips: Optional[int] = Field(default=None, ge=1, le=200)  # most highlights to keep; None = the engine default
     category: Optional[Literal["talk", "game", "tutorial", "webinar", "event"]] = None  # switch the project first
 
 
@@ -166,12 +171,12 @@ class BuildStoryBody(BaseModel):
 
 
 class BatchBody(BaseModel):
-    sources: list[str] = Field(min_length=1, max_length=50)
+    sources: list[str] = Field(min_length=1, max_length=200)
     type: Literal["clip", "vlog", "reel"] = "clip"
     language: Language
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     ai: Optional[AIOptions] = None
-    max_clips: Optional[int] = Field(default=None, ge=1, le=60)
+    max_clips: Optional[int] = Field(default=None, ge=1, le=200)
     export: bool = True  # export every kept clip as soon as its video is analysed
     formats: list[str] = ["9:16"]
     quality: Literal["normal", "high"] = "normal"
@@ -258,6 +263,10 @@ def check_ai_key(provider: str, api_key: str) -> dict:
 
 
 # ---- errors and small helpers ---------------------------------------------------------------------------------
+
+class NothingHeard(ValueError):
+    """Listening again found no words (its message is shown as it is)."""
+
 
 class NotFound(Exception):
     """An explicit lookup (project, clip, job, transcript) found nothing: the API answers 404."""
@@ -628,6 +637,8 @@ class Engine:
                         self._set_overlay(raw.id, result=self._finish_analyze(p))
                         if self.cloud is not None:  # new clips and highlights: the desktop must see a newer bundle
                             sync_bundle.bump_rev(p)
+                    elif raw.kind == "listen" and raw.state == "done" and p is not None:
+                        self._set_overlay(raw.id, result=self._finish_listen(p))
                     elif raw.kind == "export":
                         self._set_overlay(raw.id, result=self._finish_export(
                             raw, self._take_published(raw.id) if self.cloud is not None else None))
@@ -641,6 +652,8 @@ class Engine:
                             part = self.sync_parts.pop(raw.id, None)
                         if part is not None:
                             part.unlink(missing_ok=True)
+                except NothingHeard as e:
+                    self._set_overlay(raw.id, state="failed", error=str(e))
                 except Exception as e:  # noqa: BLE001 - post-processing failure fails the job, not the server
                     self._set_overlay(raw.id, state="failed", error=f"post-processing failed: {e}")
                 if self.cloud is not None:  # a failed job (even one that failed after its steps) gives its minutes back
@@ -651,7 +664,7 @@ class Engine:
             with self._meta_lock:
                 job = self._overlaid(raw)
                 self._jobs[job.id] = job
-            if p is not None and raw.kind != "sync":  # a transfer is not the project's analysis or export
+            if p is not None and raw.kind not in ("sync", "listen"):  # neither is the project's analysis or export
                 p.last_job = _job_dict(job)
                 auto = p.settings.get("auto_export")
                 if raw.kind == "analyze" and job.state == "done" and isinstance(auto, dict) and not auto.get("job") \
@@ -745,6 +758,41 @@ class Engine:
         self._set_media(p, wd)
         return {"clips": len(p.clips), "new": len(added), "reason": data.get("reason"),
                 "suggestion": _suggested(data)}
+
+    def _finish_listen(self, p: Project) -> dict:
+        """Put the new transcript in place and move every edit of this video onto its words. A video's clip, vlog and reel
+        projects share one transcript, so all of them move. Everything is worked out before anything is written."""
+        wd = workdir_for(p.source)
+        fresh, main = wd / f"transcript.{relisten.NAME}.json", wd / "transcript.main.json"
+        try:
+            tr = {**load_json(fresh), "name": "main"}
+            before = load_json(main) if main.is_file() else {}
+            old, new = before.get("words") or [], tr.get("words") or []
+            if not new:
+                raise NothingHeard(relisten.NOTHING_HEARD)
+            chosen = p.settings.get("listen_language") or p.language
+            spoken = whisper_code(chosen) or tr.get("language")
+            edits = {f: relisten.moved(load_json(f), old, new, spoken) for f in wd.glob("*.edl.json")}
+            sents = before.get("sentences") or [], tr.get("sentences") or []
+            others = [q for q in list_recent(limit=sys.maxsize) if q.id != p.id and workdir_for(q.source) == wd]
+            for q in (p, *others):
+                q.language = chosen
+                for c in q.clips:
+                    c.highlight = {**whole_highlight(wd, q.source, new), "title": c.highlight.get("title", "")} \
+                        if q.type != "clip" else relisten.moved_highlight(c.highlight, old, new, *sents)
+            for f, e in edits.items():
+                _atomic_write_json(f, e)
+            _atomic_write_json(main, tr)
+            text = fresh.with_suffix(".txt")
+            if text.is_file():
+                os.replace(text, main.with_suffix(".txt"))
+            p.settings.pop("listen_language", None)
+            for q in (p, *others):
+                save_project(q)
+            return {"words": len(new), "language": spoken}
+        finally:
+            for f in (fresh, fresh.with_suffix(".txt")):
+                f.unlink(missing_ok=True)
 
     def _brand_file(self) -> Path | None:
         """The brand kit edits are built with. Cloud: its asset references resolved to this user's files now."""
@@ -884,10 +932,11 @@ def source_aspect(source: str) -> str:
         return "16:9"
 
 
-def whole_highlight(wd: Path, source: str) -> dict:
+def whole_highlight(wd: Path, source: str, words: list[dict] | None = None) -> dict:
     """The whole video as one "highlight": every word, titled after the file."""
     tp = Path(wd) / "transcript.main.json"
-    words = load_json(tp).get("words", []) if tp.is_file() else []
+    if words is None:
+        words = load_json(tp).get("words", []) if tp.is_file() else []
     if words:
         start, end = float(words[0]["start"]), float(words[-1]["end"])
     else:
@@ -992,6 +1041,16 @@ def _spoken(p: Project, wd: Path) -> str | None:
     if code is None and (wd / "transcript.main.json").is_file():
         code = load_json(wd / "transcript.main.json").get("language")
     return code
+
+
+def with_model(language: str, steps: list) -> list:
+    """`steps`, after downloading the speech model for `language` (30% of the job) when this computer does not have it."""
+    model = model_for(language)
+    # the model this computer will run: without a GPU, the faster stand-in (see accel.speech_plan)
+    need = model if accel.gpu_ready() else accel.CPU_SWAP.get(model, model)
+    if models.status()[need]["installed"]:
+        return steps
+    return [("model", py_cmd("models.py", "download", need), 0.3)] + [(st, argv, share * 0.7, *rest) for st, argv, share, *rest in steps]
 
 
 def analyze_steps(p: Project, body: Optional[AnalyzeBody]) -> list:
@@ -1493,13 +1552,21 @@ def create_app(token: str | None, queue: JobQueue | None = None, cloud=None) -> 
         if category is not None and category != p.category:
             p.category = category
             save_project(p)
-        model = model_for(p.language)
-        steps = analyze_steps(p, body)
-        # the model this computer will run: without a GPU, the faster stand-in (see accel.speech_plan)
-        need = model if accel.gpu_ready() else accel.CPU_SWAP.get(model, model)
-        if not models.status()[need]["installed"]:  # fetch the speech model first, as 30% of the job
-            steps = [("model", py_cmd("models.py", "download", need), 0.3)] +                     [(st, argv_, share * 0.7, *rest) for st, argv_, share, *rest in steps]
-        return _job_dict(engine.submit(pid, "analyze", steps))
+        return _job_dict(engine.submit(pid, "analyze", with_model(p.language, analyze_steps(p, body))))
+
+    if cloud is None:  # desktop only: on the website a video is imported again, which counts its minutes
+        @app.post("/projects/{pid}/listen")
+        def listen(pid: str, body: ListenBody):
+            """Transcribe the video again in another language; its edits then move onto the new words (_finish_listen)."""
+            with engine.lock_for(pid):
+                p = _video_project(pid)
+                if any(j.project_id == pid and j.kind in ("analyze", "listen") for j in engine.active_jobs()):
+                    raise ValueError("Vedit is already listening to this video")
+                p.settings["listen_language"] = body.language
+                save_project(p)
+                argv = py_cmd("transcribe.py", str(Path(p.source)), "--name", relisten.NAME, "--out", str(workdir_for(p.source)),
+                              "--model", model_for(body.language), "--language", body.language)
+                return _job_dict(engine.submit(pid, "listen", with_model(body.language, [("transcribe", argv, 1.0)])))
 
     @app.get("/projects/{pid}/transcript")
     def transcript(pid: str):

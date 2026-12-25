@@ -14,8 +14,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from autocut import make_edl  # noqa: E402
 from captions import TEXT_FONTS  # noqa: E402
 from common import load_json, parse_time  # noqa: E402
-from edl import DEFAULT_PAD, RESOLUTIONS, clip_span, fades_of, parse_aspect, transition_of, word_range  # noqa: E402
-from edl_check import CLIP_KEYS, COLOR  # noqa: E402
+from edl import DEFAULT_PAD, MAX_ZOOM, RESOLUTIONS, SPEED_RANGE, clip_span, fades_of, parse_aspect, transition_of, word_range  # noqa: E402
+from edl_check import CLIP_KEYS, COLOR, MAX_OVERLAYS  # noqa: E402
 from highlights import Highlight  # noqa: E402
 from looks import ANIMS, EFFECT_STRENGTH, EFFECTS, FILTERS, SOUNDS, TRANSITIONS  # noqa: E402
 from presets import make_edl_kwargs  # noqa: E402
@@ -28,10 +28,9 @@ OVERLAY_TYPES = ("text", "image", "video", "effect", "sound")
 TEXT_POSITIONS = ("top", "center", "bottom")
 MEDIA_MODES = ("full", "pip", "insert")  # insert: full screen with its own sound, the main video waits and resumes
 PIP_POSITIONS = ("top-right", "top-left", "bottom-left", "bottom-right", "center")
-MAX_OVERLAYS = 200
-MAX_PIECES = 500
+MAX_PIECES = 5000
 MIN_PIECE = 0.05  # seconds of source
-MAX_TEXT = 200
+MAX_TEXT = 1000
 
 
 def _number(v, what: str, lo: float, hi: float) -> float:
@@ -67,7 +66,7 @@ def _overlay(item) -> dict:
             raise ValueError(f"text position must be one of {', '.join(TEXT_POSITIONS)}")
         out["position"] = pos
         if "size" in item:
-            out["size"] = _number(item["size"], "text size", 0.5, 3)
+            out["size"] = _number(item["size"], "text size", 0.2, 5)
         if "color" in item:
             if not isinstance(item["color"], str) or not COLOR.fullmatch(item["color"]):
                 raise ValueError("text color must look like #FFD400")
@@ -91,7 +90,7 @@ def _overlay(item) -> dict:
         if item.get("sound") not in SOUNDS:
             raise ValueError(f"sound must be one of {', '.join(SOUNDS)}")
         out["sound"] = item["sound"]
-        out["volume"] = _number(item.get("volume", 0.8), "sound volume", 0, 2)
+        out["volume"] = _number(item.get("volume", 0.8), "sound volume", 0, 4)
     else:
         path = item.get("path")
         if not isinstance(path, str) or not path.strip():
@@ -106,8 +105,16 @@ def _overlay(item) -> dict:
             if pos not in PIP_POSITIONS:
                 raise ValueError(f"picture-in-picture position must be one of {', '.join(PIP_POSITIONS)}")
             out["position"] = pos
+            if "scale" in item:
+                out["scale"] = _number(item["scale"], "picture-in-picture size", 0.05, 1)
+        if mode != "insert" and "opacity" in item:
+            out["opacity"] = _number(item["opacity"], "opacity", 0, 1)
         if kind == "video" and "src_in" in item:
             out["src_in"] = _number(item["src_in"], "b-roll start", 0, 86400)
+    if kind == "text" or out.get("mode") == "pip":  # put anywhere: where its middle is, as a share of the frame
+        for k in ("x", "y"):
+            if item.get(k) is not None:
+                out[k] = _number(item[k], f"layer {k}", 0, 1)
     return out
 
 
@@ -203,7 +210,6 @@ CLIP_WIDE = ("crop_x", "crop_y", "speed")  # set on every clip by the framing pa
 
 
 PIECE_KEYS = ("zoom", "punchin")  # what one piece can have that the piece beside it does not
-MAX_PIECES = 2000
 
 
 def _pieces(clip: dict, pieces: list | None) -> list[dict]:
@@ -220,7 +226,7 @@ def _pieces(clip: dict, pieces: list | None) -> list[dict]:
             raise ValueError("each piece needs its first word, 'w'")
         keys = {}
         if "zoom" in p:
-            keys["zoom"] = _number(p["zoom"], "zoom", 1, 3)
+            keys["zoom"] = _number(p["zoom"], "zoom", 1, MAX_ZOOM)
         if "punchin" in p:
             if not isinstance(p["punchin"], bool):
                 raise ValueError("'punchin' must be true or false")
@@ -355,11 +361,11 @@ def patch_section(edl: dict, section: Section, patch: dict) -> dict:
                     isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1):
                 raise ValueError(f"{k} must be a number from 0 to 1")
         zm = patch.get("zoom")
-        if isinstance(zm, (int, float)) and not isinstance(zm, bool) and not 1 <= zm <= 3:
-            raise ValueError("zoom must be from 1 to 3")
+        if isinstance(zm, (int, float)) and not isinstance(zm, bool) and not 1 <= zm <= MAX_ZOOM:
+            raise ValueError(f"zoom must be from 1 to {MAX_ZOOM}")
         sp = patch.get("speed")
-        if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float)) or not 0.25 <= sp <= 4):
-            raise ValueError("speed must be a number from 0.25 to 4")
+        if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float)) or not SPEED_RANGE[0] <= sp <= SPEED_RANGE[1]):
+            raise ValueError(f"speed must be a number from {SPEED_RANGE[0]} to {SPEED_RANGE[1]}")
         for k in FIT_KEYS:
             if k in patch:
                 if patch[k] is None:

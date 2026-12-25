@@ -1,8 +1,8 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { Overlay } from "../engine/types";
 import { cssFont } from "../edit/captionFonts";
 import { ANIM_TIME } from "../edit/looks";
-import { isMedia } from "../edit/overlays";
+import { isMedia, isPlaceable, PIP_WIDTH } from "../edit/overlays";
 import { overlayUrl } from "../lib/overlayMedia";
 import { useMediaUrl } from "../lib/useMediaUrl";
 import { outputLength, outputStart, toOutputTime, type Range } from "./playback";
@@ -75,35 +75,109 @@ export function textMotion(o: TextLayer, since: number, frameHeight: number): CS
   return { opacity, transform: move ? `translateY(${move.toFixed(1)}px)` : undefined };
 }
 
-export default function OverlayLayer({ overlays, ranges, out, frameWidth, frameHeight, playing }: {
+/** Lets the layers be moved with the pointer: which one is picked, and where one was dropped (shares of the frame). */
+export interface LayerDrag {
+  layer: string | null;
+  onLayer(id: string): void;
+  onPlace(id: string, x: number, y: number): void;
+}
+
+const SNAP = 0.02; // of the frame: how close to the middle a dragged layer jumps onto it
+const HELD = 3; // px the pointer travels before a press becomes a drag
+
+interface Held { id: string; px: number; py: number; x: number; y: number; w: number; h: number; moved: boolean }
+
+/** The pointer side of moving a layer: `at` is where the held one is now. */
+function useDrag(drag: LayerDrag | undefined) {
+  const held = useRef<Held | null>(null);
+  const [at, setAt] = useState<{ id: string; x: number; y: number } | null>(null);
+  const to = (g: Held, e: PointerEvent) => {
+    const near = (v: number) => (Math.abs(v - 0.5) < SNAP ? 0.5 : Math.min(1, Math.max(0, v)));
+    return { x: near(g.x + (e.clientX - g.px) / g.w), y: near(g.y + (e.clientY - g.py) / g.h) };
+  };
+  const props = (o: Overlay) => (!drag || !o.id || !isPlaceable(o) ? {} : {
+    "data-layer": o.id,
+    onPointerDown(e: PointerEvent<HTMLElement>) {
+      const frame = e.currentTarget.closest(".pv-ov")?.getBoundingClientRect();
+      if (e.button !== 0 || !frame?.width) return;
+      const r = (e.currentTarget.querySelector("span") ?? e.currentTarget).getBoundingClientRect();
+      held.current = {
+        id: o.id!, px: e.clientX, py: e.clientY, w: frame.width, h: frame.height, moved: false,
+        x: (r.left + r.width / 2 - frame.left) / frame.width, y: (r.top + r.height / 2 - frame.top) / frame.height,
+      };
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      e.preventDefault(); // no text selection, no picture ghost
+      e.stopPropagation();
+      drag.onLayer(o.id!);
+    },
+    onPointerMove(e: PointerEvent<HTMLElement>) {
+      const g = held.current;
+      if (!g) return;
+      if (!g.moved && Math.hypot(e.clientX - g.px, e.clientY - g.py) < HELD) return;
+      g.moved = true;
+      setAt({ id: g.id, ...to(g, e) });
+    },
+    onPointerUp(e: PointerEvent<HTMLElement>) {
+      const g = held.current;
+      held.current = null;
+      if (g?.moved) {
+        const { x, y } = to(g, e);
+        drag.onPlace(g.id, x, y);
+      }
+      setAt(null);
+    },
+    onPointerCancel() {
+      held.current = null;
+      setAt(null);
+    },
+    onClick: (e: { stopPropagation(): void }) => e.stopPropagation(), // a press on the video itself plays it
+  });
+  return { at, props };
+}
+
+/** The style of a layer that was put somewhere, by its middle. */
+const placed = (x: number | undefined, y: number | undefined): CSSProperties | null =>
+  x === undefined && y === undefined ? null
+    : { left: `${(x ?? 0.5) * 100}%`, top: `${(y ?? 0.5) * 100}%`, right: "auto", bottom: "auto", transform: "translate(-50%, -50%)" };
+
+export default function OverlayLayer({ overlays, ranges, out, frameWidth, frameHeight, playing, drag }: {
   overlays: readonly Overlay[];
   ranges: Range[];
   out: number;
   frameWidth: number;
   frameHeight: number;
   playing: boolean;
+  drag?: LayerDrag;
 }) {
+  const { at, props } = useDrag(drag);
   const shown = activeOverlays(overlays, ranges, out);
   if (!shown.length) return null;
   return (
     <div className="pv-ov" aria-hidden="true" style={{ "--m": `${Math.round(frameWidth * 0.04)}px` } as CSSProperties}>
-      {shown.map(({ o, since }, i) =>
-        o.type === "text" ? (
-          <p key={o.id ?? i} className={`pv-ov-text ${o.position}`} style={textStyle(o, frameHeight)}>
+      {at && at.x === 0.5 && <i className="pv-ov-mid x" />}
+      {at && at.y === 0.5 && <i className="pv-ov-mid y" />}
+      {shown.map(({ o: saved, since }, i) => {
+        const o = at && at.id === saved.id ? ({ ...saved, x: at.x, y: at.y } as Overlay) : saved;
+        const place = o.type === "text" || (isMedia(o) && o.mode === "pip") ? placed(o.x, o.y) : null;
+        const cls = `${drag && isPlaceable(o) ? " grab" : ""}${drag && !playing && o.id !== undefined && drag.layer === o.id ? " on" : ""}`;
+        return o.type === "text" ? (
+          <p key={o.id ?? i} className={`pv-ov-text ${place ? "placed" : o.position}${cls}`} style={{ ...textStyle(o, frameHeight), ...place }} {...props(o)}>
             <span className={o.box === false ? "outline" : undefined} style={textMotion(o, since, frameHeight)}>{o.text}</span>
           </p>
         ) : isMedia(o) && (
-          <Broll key={o.id ?? i} o={o} since={since} playing={playing} />
-        ),
-      )}
+          <Broll key={o.id ?? i} o={o} since={since} playing={playing} cls={cls} place={place} hold={props(o)} />
+        );
+      })}
     </div>
   );
 }
 
-function Broll({ o, since, playing }: { o: Extract<Overlay, { type: "image" | "video" }>; since: number; playing: boolean }) {
+function Broll({ o, since, playing, cls: extra, place, hold }: {
+  o: Extract<Overlay, { type: "image" | "video" }>; since: number; playing: boolean; cls: string; place: CSSProperties | null; hold: object;
+}) {
   const { url, onError } = useMediaUrl(() => overlayUrl(o.path)); // a fresh link when the website's token changes
   const video = useRef<HTMLVideoElement>(null);
-  const cls = `pv-ov-media ${o.mode === "pip" ? `pip ${o.position ?? "top-right"}` : "full"}`;
+  const cls = `pv-ov-media ${o.mode === "pip" ? `pip ${place ? "" : o.position ?? "top-right"}` : "full"}${extra}`;
   useEffect(() => {
     const v = video.current;
     if (!v) return;
@@ -112,11 +186,13 @@ function Broll({ o, since, playing }: { o: Extract<Overlay, { type: "image" | "v
     if (playing) v.play().catch(() => undefined);
     else v.pause();
   }, [since, playing, o.src_in]);
-  const style = { opacity: brollOpacity(since, o.duration) };
-  if (!url) return <div className={`${cls} missing`} style={style}><span>{o.path.split(/[\\/]/).pop()}</span></div>;
+  const style: CSSProperties = {
+    opacity: brollOpacity(since, o.duration) * (o.opacity ?? 1), ...(o.mode === "pip" ? { width: `${(o.scale ?? PIP_WIDTH) * 100}%` } : {}), ...place,
+  };
+  if (!url) return <div className={`${cls} missing`} style={style} {...hold}><span>{o.path.split(/[\\/]/).pop()}</span></div>;
   return o.type === "image" ? (
-    <img className={cls} src={url} alt="" style={style} onError={onError} />
+    <img className={cls} src={url} alt="" style={style} onError={onError} draggable={false} {...hold} />
   ) : (
-    <video ref={video} className={cls} src={url} muted playsInline preload="auto" style={style} onError={onError} />
+    <video ref={video} className={cls} src={url} muted playsInline preload="auto" style={style} onError={onError} {...hold} />
   );
 }

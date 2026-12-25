@@ -74,6 +74,6 @@ describe("pieces of a clip cut by time", () => {
     expect(bad([])).toThrow(/at least one/);
     expect(bad([{ src: "main", in: 3 }])).toThrow(/start and an end/);
     expect(bad([{ src: "main", in: 3, out: 3.01 }])).toThrow(/too short/);
-    expect(bad([{ src: "main", in: 3, out: 5, speed: 9 }])).toThrow(/speed/);
+    expect(bad([{ src: "main", in: 3, out: 5, speed: 17 }])).toThrow(/speed/);
   });
 });
