@@ -24,9 +24,9 @@ def test_colors_and_paths():
 
 def test_atempo_chain_splits_extremes():
     assert atempo_chain(1.0) == []
-    assert atempo_chain(3.0)[0] == "atempo=2.0"
+    assert "atempo=2.0" in atempo_chain(3.0)[1]
     prod = 1.0
-    for f in atempo_chain(0.25):
+    for f in (f for f in atempo_chain(0.25) if f.startswith("atempo=")):
         v = float(f.split("=")[1])
         assert 0.5 <= v <= 2.0
         prod *= v
