@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import broll  # noqa: E402
 import models  # noqa: E402
+import relisten  # noqa: E402
 import vedit  # noqa: E402
 from common import load_json, save_json, workdir_for  # noqa: E402
 from conftest import SCRIPTS  # noqa: E402
@@ -1259,3 +1260,69 @@ def test_cancel_before_a_render_starts_keeps_the_earlier_export_of_that_name(cli
     fake_queue.emit(job["id"], state="cancelled")
     app.state.engine.wait_idle()
     assert older.read_bytes() == b"older export"
+
+
+# ---- listening again in another language --------------------------------------------------------------------------------------------------
+
+def heard(wd, language="tl"):
+    """What the transcribe step leaves: every other word of the video, said differently."""
+    tr = load_json(wd / "transcript.main.json")
+    tr["words"] = [{**w, "text": f"salita{i}"} for i, w in enumerate(tr["words"][::2])]
+    save_json({**tr, "language": language}, wd / f"transcript.{relisten.NAME}.json")
+    return tr["words"]
+
+
+def listen(client, auth, project, language="taglish"):
+    return client.post(f"/projects/{project['id']}/listen", headers=auth, json={"language": language})
+
+
+def test_listening_again_replaces_the_words_and_keeps_the_cuts(client, auth, app, fake_queue, analyzed_project):
+    pid, wd = analyzed_project["id"], analyzed_project["wd"]
+    hid = client.get(f"/projects/{pid}", headers=auth).json()["clips"][0]["highlight"]["id"]
+    before = client.get(f"/projects/{pid}/clips/{hid}", headers=auth).json()
+    r = listen(client, auth, analyzed_project)
+    assert r.status_code == 200 and r.json()["kind"] == "listen"
+    argv = fake_queue.steps[-1][1]
+    assert argv[argv.index("--language") + 1] == "taglish" and argv[argv.index("--name") + 1] == relisten.NAME
+    assert client.get(f"/projects/{pid}/clips/{hid}", headers=auth).json()["edl"] == before["edl"]  # nothing moves until it is done
+    new = heard(wd)
+    fake_queue.finish(r.json()["id"])
+    app.state.engine.wait_idle()
+    job = client.get(f"/jobs/{r.json()['id']}", headers=auth).json()
+    assert job["state"] == "done" and job["result"] == {"words": len(new), "language": "tl"}
+    p = client.get(f"/projects/{pid}", headers=auth).json()
+    assert p["language"] == "taglish" and (p["last_job"] or {}).get("kind") == "analyze"  # its analysis is still what Pick shows
+    assert client.get(f"/projects/{pid}/transcript", headers=auth).json()["words"][0]["text"] == "salita0"
+    after = client.get(f"/projects/{pid}/clips/{hid}", headers=auth).json()
+    assert after["edl"]["captions"]["language"] == "tl"
+    assert abs(after["kept_ranges"][0][0] - before["kept_ranges"][0][0]) < 1.0
+    assert "salita" in json.dumps(after["captions"])
+    assert not list(wd.glob(f"transcript.{relisten.NAME}.*"))
+
+
+@pytest.mark.parametrize("end", ["failed", "nothing"])
+def test_a_try_that_fails_changes_nothing(client, auth, app, fake_queue, analyzed_project, end):
+    pid, wd = analyzed_project["id"], analyzed_project["wd"]
+    files = {f: f.read_bytes() for f in wd.glob("*.edl.json")} | {wd / "transcript.main.json": (wd / "transcript.main.json").read_bytes()}
+    job = listen(client, auth, analyzed_project).json()["id"]
+    if end == "nothing":
+        heard(wd)
+        save_json({**load_json(wd / f"transcript.{relisten.NAME}.json"), "words": []}, wd / f"transcript.{relisten.NAME}.json")
+        fake_queue.finish(job)
+    else:
+        fake_queue.emit(job, state="failed", error="boom")
+    app.state.engine.wait_idle()
+    got = client.get(f"/jobs/{job}", headers=auth).json()
+    assert got["state"] == "failed" and (end == "failed" or got["error"] == relisten.NOTHING_HEARD)
+    assert {f: f.read_bytes() for f in files} == files
+    assert client.get(f"/projects/{pid}", headers=auth).json()["language"] == "en"
+
+
+def test_only_one_job_reads_a_video_at_a_time(client, auth, fake_queue, analyzed_project):
+    assert listen(client, auth, analyzed_project).status_code == 200
+    r = listen(client, auth, analyzed_project, "ja")
+    assert r.status_code == 400 and "already" in r.json()["detail"]
+
+
+def test_a_language_vedit_does_not_know_is_refused(client, auth, fake_queue, analyzed_project):
+    assert listen(client, auth, analyzed_project, "klingon").status_code in (400, 422)
