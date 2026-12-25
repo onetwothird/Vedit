@@ -124,7 +124,7 @@ class AIOptions(BaseModel):
 
 class AnalyzeBody(BaseModel):
     ai: Optional[AIOptions] = None
-    max_clips: Optional[int] = Field(default=None, ge=1, le=60)  # most highlights to keep; None = the engine default
+    max_clips: Optional[int] = Field(default=None, ge=1, le=200)  # most highlights to keep; None = the engine default
     category: Optional[Literal["talk", "game", "tutorial", "webinar", "event"]] = None  # switch the project first
 
 
@@ -166,12 +166,12 @@ class BuildStoryBody(BaseModel):
 
 
 class BatchBody(BaseModel):
-    sources: list[str] = Field(min_length=1, max_length=50)
+    sources: list[str] = Field(min_length=1, max_length=200)
     type: Literal["clip", "vlog", "reel"] = "clip"
     language: Language
     platform: Literal["reels", "shorts", "tiktok", "youtube"]
     ai: Optional[AIOptions] = None
-    max_clips: Optional[int] = Field(default=None, ge=1, le=60)
+    max_clips: Optional[int] = Field(default=None, ge=1, le=200)
     export: bool = True  # export every kept clip as soon as its video is analysed
     formats: list[str] = ["9:16"]
     quality: Literal["normal", "high"] = "normal"
