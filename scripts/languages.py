@@ -259,6 +259,28 @@ def word_gap(before: str, after: str) -> str:
     return "" if (na and nb) or (na and b.isdigit()) or (nb and a.isdigit()) else " "
 
 
+# what a person typed, one unit after another: a word of writing with spaces, or one character with the marks and vowels
+# that are written around it (a Thai vowel before its consonant, the tone marks above it)
+_UNIT = re.compile(rf"[^{_NO_SPACE.pattern[1:-1]}]+|[\u0E40-\u0E44\u0EC0-\u0EC4]?.")
+_FOLLOWS = re.compile("[\u0E30\u0E32\u0E33\u0E45\u0EB0\u0EB2\u0EB3]")
+
+
+def typed_words(text: str) -> list[str]:
+    """The words of a text someone typed: at its spaces, and in writing without them pieces of a few characters, like the
+    ones a transcript of that language has."""
+    out: list[str] = []
+    for part in text.split():
+        units: list[str] = []
+        for u in _UNIT.findall(part):
+            if units and (unicodedata.category(u[0]) in ("Mn", "Mc") or _FOLLOWS.match(u)):
+                units[-1] += u
+            else:
+                units.append(u)
+        out += [w["text"] for w in join_characters([{"text": u, "start": 0.0, "end": 0.0, "p": 1.0} for u in units], "ja")] \
+            if len(units) > 1 else units
+    return out
+
+
 _SLOW_SIGNS = re.compile("[\u3000-\U0003FFFF]")  # Chinese and Japanese: a character is a syllable or two
 LONGEST_WORD = 20
 
