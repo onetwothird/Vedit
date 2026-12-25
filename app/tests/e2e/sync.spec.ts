@@ -74,6 +74,24 @@ test.describe("desktop", () => {
     await expect(row.getByText("Both")).toBeVisible();
   });
 
+  test("a downloaded project is listed even if the home page never went away", async ({ page }) => {
+    await desktop(page, { projects: [{ id: "c-beach", title: "Beach day", has_video_in_cloud: true, video_bytes: 120 * MB }] });
+    await page.addInitScript(() => { // back again before the clips page is drawn, so the home page stays mounted
+      const push = history.pushState.bind(history);
+      history.pushState = (state: unknown, title: string, url?: string | URL | null) => {
+        push(state, title, url);
+        if (String(url).endsWith("/pick")) queueMicrotask(() => {
+          history.replaceState(null, "", "#/");
+          dispatchEvent(new PopStateEvent("popstate"));
+        });
+      };
+    });
+    await page.goto("/#/");
+    await page.getByRole("button", { name: /Beach day/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Download" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "Beach day" }).getByText("Both")).toBeVisible();
+  });
+
   test("an expired cloud video cannot be downloaded", async ({ page }) => {
     await desktop(page, { projects: [{ id: "c-old", title: "Old trip", has_video_in_cloud: false, expired: true }] });
     await page.goto("/#/");
