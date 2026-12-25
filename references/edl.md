@@ -23,7 +23,9 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
                "color": "#FFFFFF", "highlight": "#FFD400", "uppercase": true,
                "position": "lower",                          // lower | middle | bottom
                "hide_fillers": true, "srt": true,
-               "replace": {"cloud code": "Claude Code"},
+               "replace": {"cloud code": "Claude Code"},     // spelled this way everywhere
+               "edits": [{"words": [12, 14], "text": "Claude Code itself"}], // these words only; "" leaves them out
+               "shift": -0.2,                                // seconds later (or earlier, below 0)
                "speaker_colors": {"host": "#FFD400"}},
 
   "audio": {"normalize": true, "target_lufs": -14,           // -14 social/YouTube, -16 podcasts
@@ -64,8 +66,10 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
 Text and b-roll added in the app's Edit screen carry an `id` and are anchored to a moment of the source,
 `"at": {"src": "main", "t": seconds}`, so they stay on their words when clips are cut or sped up (a moment that was
 cut is skipped). render.py draws text layers in Poppins Bold, wrapped to 88% of the frame width and centred, on a
-55% black box; `position` is `top`, `center` or `bottom` and `size` is 0.8, 1 or 1.4. B-roll `mode` is `full` or
-`pip` (a corner at 35% of the width, `position` `top-left` to `bottom-right`), fading in and out over 0.25 s.
+55% black box; `position` is `top`, `center` or `bottom` and `size` is 0.2 to 5. B-roll `mode` is `full` or
+`pip` (a corner, `position` `top-left` to `bottom-right`, at 35% of the width or `scale` 0.05 to 1), fading in and out
+over 0.25 s, with an `opacity` of 0 to 1. `x` and `y` (0 to 1) put the middle of a text or `pip` layer anywhere in the
+frame, in place of its `position`.
 Text overlays without an `id` are hand-written ones and are drawn by captions.py as before.
 A text layer can also have a `font` (one of the caption fonts), a `color`, `box: false` (an outline in place of the box)
 and an `anim`: `fade`, `rise`, `drop` or `blink`.
@@ -76,8 +80,8 @@ Two more kinds of layer sit on the timeline (their names are in `scripts/looks.p
 - `{"type": "sound", "sound": "boom", "at": ..., "duration": 1.6, "volume": 0.8}`: `whoosh`, `pop`, `ding`, `click`,
   `shutter`, `hit`, `boom`, `riser`, `glitch` or `beep`, made from scratch by `scripts/sfx.py`
 
-The app's Speed tool sets `speed` on every clip (0.5 to 4); the Color tool writes `brightness` (−0.2 to 0.2),
-`contrast` (0.7 to 1.4), `saturation` (0 to 2), `sharpen` and `vignette`, and also a `filter` (a name from
+The app's Speed tool sets `speed` on every clip (0.1 to 16); the Color tool writes `brightness` (−0.5 to 0.5),
+`contrast` (0.3 to 2), `saturation` (0 to 3), `sharpen` and `vignette`, and also a `filter` (a name from
 `scripts/looks.py`, such as `vivid`, `cinema` or `mono`), its `filter_strength` (0 to 1) and `warmth` (-1 cool to 1 warm).
 
 A clip cut by time (`in` and `out`, no `words`), such as gameplay, is edited as pieces in the app: each has its own
@@ -95,7 +99,7 @@ video takes to come from black and go to black. A `transition` on a clip is used
 | `words` | `[first, last]` word numbers from transcript.<src>.txt (synced sources use main's) |
 | `in`, `out` / `duration` | seconds in source time base |
 | `pad` | `[before, after]` seconds around `words` clips, never overlapping neighbor words |
-| `speed` | 0.25–4 (audio pitch preserved) |
+| `speed` | 0.1–16 (audio pitch preserved) |
 | `zoom` | number (static) or `{from, to, focus_from?, focus_to?, ease?}` (animated, Ken Burns/pan) |
 | `punchin` | `true` on autocut's jump-cut zooms: render keeps them only as far as the source has pixels to spare (none when the crop is already enlarged), so no cut looks softer. `false` = a zoom you chose, kept as it is |
 | `focus` | `[x, y]` subject point in source (0–1) for zooms |
