@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+**Speech**
+- **Cuts never slice a word**: word times now follow the voice itself, so a cut lands in the silence around a word and keeps no
+  dead air, and captions come in with their word (they could be up to a third of a second early)
+- **The microphone is no longer lost**: a recording with the game and the microphone on separate tracks (OBS, ShadowPlay) keeps both
+  in the captions, the preview and the export. One that also has a full mix doubles nothing
+- **Speakers come out equally loud**: a guest who is much softer than the host is brought up, and the room is not
+
+**Export**
+- **HDR phone videos keep their colours** in the preview and the export, instead of looking grey. Full-range and older videos and photos
+  are stored in the same kind of colour as the rest of the edit
+- Recordings with an uneven frame rate stay smooth: the export uses the real rate, not the average
+- Very short clips without sound can be exported, and faint noise in a short clip is not raised to full volume
+- Gameplay and events keep their bass: the voice clean-up is on for speech only (Sound, "Clean up voice")
+- Slow and fast pieces keep their sound exactly with the picture, and a piece made louder does not distort
+
 ## 0.5.0 - 2026-12-25
 
 **New**
