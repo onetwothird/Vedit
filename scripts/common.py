@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 
 # Windows consoles default to cp1252; never crash on the arrows/emoji used in readable output.
@@ -116,12 +117,55 @@ def ffprobe(path: str | Path) -> dict:
             w, h = h, w
         num, den = (v.get("avg_frame_rate") or v.get("r_frame_rate") or "30/1").split("/")
         fps = float(num) / float(den) if float(den) else 30.0
-        info.update({"width": w, "height": h, "fps": round(fps, 3), "vcodec": v.get("codec_name"),
-                     "rotation": rot})
+        num, den = (v.get("r_frame_rate") or "0/1").split("/")
+        real = float(num) / float(den) if float(den) else 0.0
+        info.update({"width": w, "height": h, "fps": round(fps, 3), "rate": round(real or fps, 3), "vcodec": v.get("codec_name"),
+                     "rotation": rot, **{k: v[k] for k in ("color_transfer", "color_space", "color_range") if k in v}})
     if a:
         info.update({"acodec": a.get("codec_name"), "sample_rate": int(a.get("sample_rate", 48000)),
                      "channels": int(a.get("channels", 2))})
     return info
+
+
+def output_fps(info: dict) -> int:
+    """The whole frame rate to export a video at: its own, at most 60. Phones and screen recorders leave pictures out where
+    little moves ("fps", the average, is then below "rate", the real one): averaged, the moving parts would lose pictures too."""
+    average = float(info.get("fps") or 30)
+    real = float(info.get("rate") or average)
+    if real <= average * 1.02:
+        return max(1, min(60, round(average)))
+    if round(real) in (24, 25, 30, 50, 60) and abs(real - round(real)) < 0.1:
+        return round(real)
+    return 30 if average <= 30.6 else 60  # the file names no usable rate: the next usual one
+
+
+HDR = {"arib-std-b67": "HLG, most phones", "smpte2084": "PQ, HDR10"}  # the light curves of HDR video
+
+
+@lru_cache(maxsize=1)
+def _has_zscale() -> bool:
+    r = subprocess.run([ffmpeg_bin("ffmpeg"), "-hide_banner", "-filters"], capture_output=True, text=True)
+    return " zscale " in r.stdout
+
+
+def plain_color(v: dict, pix_fmt: str = "yuv420p") -> list[str]:
+    """Filters that turn a video's (or photo's) colours into the ordinary kind every app and website shows right (BT.709,
+    limited range); none when they already are. `v` has ffprobe's color_transfer, color_space and color_range.
+    HDR: 203 nits, its usual white, becomes white less the room that brighter light (to 1,000 nits) needs above it. This
+    is slow on every pixel, so put it after a crop or a scale that leaves fewer of them."""
+    t, m, r = v.get("color_transfer"), v.get("color_space"), v.get("color_range")
+    if t in HDR:
+        if _has_zscale():
+            return [f"zscale=tin={t}:pin=2020:min=2020_ncl:rin={'full' if r == 'pc' else 'limited'}:t=linear:npl=203",
+                    "format=gbrpf32le", "zscale=p=bt709", "tonemap=mobius:param=0.6:desat=0:peak=4.93",
+                    "zscale=t=bt709:m=bt709:r=limited", f"format={pix_fmt}"]
+        print("[color] this ffmpeg has no zscale filter: HDR colours stay as they are", file=sys.stderr)
+        return []
+    if r == "pc" or m in ("smpte170m", "bt470bg", "bt2020nc", "gbr"):
+        # without these flags the rounding makes every picture a little darker
+        return ["scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int", f"format={pix_fmt}",
+                "setparams=color_primaries=bt709:color_trc=bt709"]
+    return []
 
 
 def workdir_for(video: str | Path, workdir: str | None = None) -> Path:

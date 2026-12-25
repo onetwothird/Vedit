@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from common import load_json, save_json, ts  # noqa: E402
+from common import load_json, output_fps, save_json, ts  # noqa: E402
 from presets import PRESETS, apply_brand, find_brand, get_preset  # noqa: E402
 from chapters import suggest_chapters  # noqa: E402
 
@@ -99,7 +99,7 @@ def make_edl(wd: Path, src: str = "main", mode: str | None = None, max_gap: floa
     edl = {
         "sources": {src: probe["path"]},
         "output": {"path": out_path or str(Path(probe["path"]).with_name(Path(probe["path"]).stem + suffix + ".mp4")),
-                   **({"aspect": aspect} if aspect else {}), "fps": min(60, round(probe.get("fps", 30)))},
+                   **({"aspect": aspect} if aspect else {}), "fps": output_fps(probe)},
         "captions": {"enabled": captions != "off", "style": captions if captions != "off" else "pop"},
         "audio": {"normalize": True, "target_lufs": lufs, "voice_polish": True, "denoise": False},
         "color": {},

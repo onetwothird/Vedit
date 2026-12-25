@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Vedit Studio",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "identifier": "studio.vedit.app",
   "build": {
     "beforeDevCommand": "npm run dev",

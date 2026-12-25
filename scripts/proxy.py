@@ -14,7 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import accel  # noqa: E402
-from common import die, ffmpeg_bin, load_json, need, progress, save_json, workdir_for  # noqa: E402
+from common import HDR, die, ffmpeg_bin, load_json, need, plain_color, progress, save_json, workdir_for  # noqa: E402
+from soundtracks import sound_in, sound_tracks  # noqa: E402
 
 PROXY_SHORT_SIDE = 1080  # the preview crops to vertical and zooms, so it needs the source's detail up to 1080p
 PROXY_CRF = "20"
@@ -78,7 +79,8 @@ def needs_proxy(info: dict) -> bool:
             or (a is not None and a.get("codec_name") != "aac")
             or not ("mp4" in names or "mov" in names)
             or duration > MAX_DIRECT_SECONDS
-            or rotation(v) != 0)
+            or rotation(v) != 0
+            or v.get("color_transfer") in HDR)
 
 
 def _fps(v: dict) -> int:
@@ -131,7 +133,9 @@ def make_proxy(video: Path, wd: Path) -> Path:
     """Upright H.264/AAC proxy (the source's size, at most 1080p) in wd/proxy.mp4 (cached by source size+mtime), or `video` itself if fine."""
     video, wd = Path(video), Path(wd)
     info = probe(video)
-    if not needs_proxy(info):
+    tracks = sound_tracks(video) if audio_stream(info) else (0,)
+    redo = needs_proxy(info)
+    if not redo and tracks == (0,):
         return video
     need("ffmpeg")
     wd.mkdir(parents=True, exist_ok=True)
@@ -139,13 +143,18 @@ def make_proxy(video: Path, wd: Path) -> Path:
     st = video.stat()
     key = {"src": str(video.resolve()), "size": st.st_size, "mtime": st.st_mtime,
            "short": PROXY_SHORT_SIDE, "crf": PROXY_CRF}  # an older, smaller proxy is rebuilt
+    v = video_stream(info)
+    hdr = plain_color(v) if v.get("color_transfer") in HDR else []
+    if hdr:
+        key["color"] = hdr  # a washed-out proxy from before is rebuilt
+    if tracks != (0,):
+        key["tracks"] = list(tracks)  # a player plays one sound track: give it the microphone and the game in one
     if out.exists() and meta.exists():
         try:
             if load_json(meta) == key:
                 return out
         except (ValueError, OSError):
             pass
-    v = video_stream(info)
     w, h = int(v["width"]), int(v["height"])
     if rotation(v) in (90, 270):
         w, h = h, w
@@ -158,9 +167,15 @@ def make_proxy(video: Path, wd: Path) -> Path:
     duration = float(info.get("format", {}).get("duration", 0) or 0)
 
     def cmd(gpu: bool) -> list[str]:
-        c = [ff, "-y", "-v", "error", "-i", str(video), "-vf", f"scale={scale}", "-pix_fmt", "yuv420p"]
-        c += video_codec(ff, g, gpu)
-        c += ["-c:a", "aac", "-b:a", "128k"] if audio_stream(info) else ["-an"]
+        c = [ff, "-y", "-v", "error", "-i", str(video), "-map", "0:v:0"]
+        if redo:
+            c += ["-vf", ",".join([f"scale={scale}", *hdr]), "-pix_fmt", "yuv420p", *video_codec(ff, g, gpu)]
+        else:
+            c += ["-c:v", "copy"]  # only the sound needs work
+        if audio_stream(info):
+            c += ["-filter_complex", sound_in(video) + "anull[a]", "-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
+        else:
+            c += ["-an"]
         return c + ["-movflags", "+faststart", "-f", "mp4", str(tmp)]
 
     progress("proxy", 0, "Building preview proxy")

@@ -19,13 +19,14 @@ import accel  # noqa: E402
 import models  # noqa: E402
 from common import die, ffmpeg_bin, need, norm_word, progress, run, save_json, ts, workdir_for  # noqa: E402
 from languages import fillers, join_characters, join_words, model_for, whisper_code  # noqa: E402
+from soundtracks import sound_in  # noqa: E402
 
 # Whisper drops disfluencies unless prompted with text that contains them.
 FILLER_PROMPT = "Umm, let me think, like, hmm... Okay, uh, so here's what I'm, you know, thinking."
 
 
 # Bump when prompts or decoding change, so cached transcripts get redone.
-TRANSCRIBE_VERSION = 4
+TRANSCRIBE_VERSION = 5
 
 # Tagalog/Taglish: an English filler prompt makes Whisper guess English-sounding spellings.
 # A short, correctly spelled Taglish sample steers spelling and sentence structure instead.
@@ -74,7 +75,8 @@ def pick_prompt(language: str | None, keep_fillers: bool):
 
 def extract_audio(video: str, wav: str):
     need("ffmpeg")
-    run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-i", video, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
+    run([ffmpeg_bin("ffmpeg"), "-y", "-v", "error", "-i", video, "-vn", "-filter_complex", sound_in(video) + "anull",
+         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
 
 
 def _load_wav16k(path: str):
@@ -88,6 +90,64 @@ def _load_wav16k(path: str):
             return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
     except Exception:
         return None
+
+
+def snap_words(words: list[dict], audio, sr: int = 16000) -> list[dict]:
+    """Move the start and end of words at a pause to where the voice really stops and starts. Whisper's times are off by up
+    to half a second there: a cut would slice a word or keep dead air, and a caption would come early. Where the voice does
+    not stop, the pause is closed, so nothing is cut in the middle of speech. Sound that never gets quiet (music, a game) is left alone."""
+    if audio is None or not words or len(audio) < sr:
+        return words
+    import numpy as np
+    hop = sr // 100  # 10 ms
+    n = len(audio) // hop
+    x = np.asarray(audio[:n * hop], np.float32)
+    x = x - 0.7 * np.concatenate((x[:1], x[:-1]))  # less rumble, more of the s and t that words end with
+    power = (x.reshape(n, hop) ** 2).mean(1)
+    db = 10 * np.log10(np.convolve(power, np.ones(3) / 3, "same") + 1e-12)
+
+    def quiet(a: int, b: int, *said):
+        """Which of the 10 ms steps a..b are silent, against the room and the softest of the words `said` (a guest can be
+        much softer than the host before them); None if unclear."""
+        voice = min(np.percentile(db[step(w["start"]):max(step(w["end"]), step(w["start"]) + 1)], 90) for w in said)
+        room = np.percentile(db[max(0, a - 1000):b + 1000], 5)
+        return db[a:b] < max(room + 4, voice - 30) if voice - room >= 9 else None
+
+    def runs(q) -> list[tuple[int, int]]:
+        edge = np.flatnonzero(np.diff(np.concatenate(([0], q.astype(np.int8), [0]))))
+        return list(zip(edge[::2].tolist(), edge[1::2].tolist()))
+
+    def step(t: float) -> int:
+        return min(n - 1, max(0, round(t * 100)))
+
+    out = [dict(w) for w in words]
+    for a, b in zip(out, out[1:]):
+        gap = b["start"] - a["end"]
+        if gap < 0.1 and a["text"][-1:] not in SENTENCE_END + ",;:":
+            continue
+        lo, hi = step(max(a["start"] + 0.05, a["end"] - 0.25)), step(b["end"] - 0.05)
+        q = quiet(lo, hi, a, b) if hi - lo >= 5 else None
+        if q is None:
+            continue
+        # a pause that touches the one Whisper heard; one further on is inside the next word
+        near = [(e - s, s, e) for s, e in runs(q) if e - s >= 6 and lo + s <= step(b["start"]) + 5 and lo + e >= step(a["end"]) - 5]
+        if near:
+            _, s, e = max(near)
+            a["end"], b["start"] = (lo + s) / 100, (lo + e) / 100
+        elif gap >= 0.1:
+            s, e = step(a["end"]), step(b["start"])
+            if e - s >= 5 and not quiet(s, e, a, b)[2:-2].any():  # the voice goes right through it
+                a["end"] = b["start"] = (s + int(np.argmin(db[s:e]))) / 100
+    first, last = out[0], out[-1]
+    lo, hi = step(first["start"] - 0.3), step(first["end"] - 0.05)
+    q = quiet(lo, hi, first) if hi - lo >= 5 else None
+    if q is not None and (r := [e for s, e in runs(q) if e - s >= 6 and lo + s <= step(first["start"]) + 5]):
+        first["start"] = (lo + max(r)) / 100
+    lo, hi = step(max(last["start"] + 0.05, last["end"] - 0.25)), step(last["end"] + 0.5)
+    q = quiet(lo, hi, last) if hi - lo >= 5 else None
+    if q is not None and (r := [s for s, e in runs(q) if e - s >= 6 and lo + e >= step(last["end"]) - 5]):
+        last["end"] = (lo + min(r)) / 100
+    return out
 
 
 def transcribe_words(wav: str, model_name: str, language: str | None, keep_fillers: bool):
@@ -122,7 +182,7 @@ def transcribe_words(wav: str, model_name: str, language: str | None, keep_fille
                 if info.duration:
                     progress("transcribe", 100 * s.end / info.duration, "Transcribing")
             print(file=sys.stderr)
-            return words, info.language
+            return snap_words(words, audio), info.language
 
         if accel.gpu_ready():
             try:
@@ -143,7 +203,7 @@ def transcribe_words(wav: str, model_name: str, language: str | None, keep_fille
                  for s in res["segments"]
                  if not echoes_prompt([(w["word"], w.get("probability", 1)) for w in s.get("words", [])], prompt)
                  for w in s.get("words", [])]
-        return words, res.get("language")
+        return snap_words(words, _load_wav16k(wav)), res.get("language")
     except ImportError:
         die("No transcription backend. Install one:  pip install faster-whisper")
 

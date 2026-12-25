@@ -27,7 +27,7 @@ Paths are relative to the edl.json file. Times can be seconds (`12.5`) or `"1:02
                "speaker_colors": {"host": "#FFD400"}},
 
   "audio": {"normalize": true, "target_lufs": -14,           // -14 social/YouTube, -16 podcasts
-            "voice_polish": true,                            // compression + presence EQ
+            "voice_polish": true,                            // even out speakers, compression, presence EQ, cut rumble
             "denoise": false,                                // afftdn, only for noisy rooms
             "music": {"path": "../music.mp3", "volume": 0.15, "duck": true, "fade_in": 1, "fade_out": 2.5}},
 

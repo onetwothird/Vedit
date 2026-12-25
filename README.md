@@ -73,9 +73,14 @@ Every edit is stored as a plain JSON file (`edl.json`, an *edit decision list*).
 - Custom spelling fixes and caption colors per speaker
 
 ### Audio
-- Voice enhancement (compression and presence EQ) and optional noise reduction
+- Voice clean-up: a soft speaker is brought up to a loud one, with compression and presence EQ, and optional noise reduction
+- Recordings with the game and the microphone on separate tracks (OBS, ShadowPlay) keep both
 - Background music that ducks automatically under speech
 - Loudness normalization to platform targets (EBU R128)
+
+### Export quality
+- The picture is compressed once: clips are cut near-lossless, then encoded in one final pass at *Normal* or *High* quality
+- HDR phone videos keep their colours, and recordings with an uneven frame rate stay smooth
 
 ### Creator tools
 - **Brand kit.** Fonts, caption colors, logo watermark, intro/outro, music and LUT, applied to every video
@@ -482,6 +487,7 @@ vedit/
 │   ├── auto.py            one-command pipeline
 │   ├── analyze.py         footage analysis
 │   ├── transcribe.py      word-level transcription (batched, GPU when available)
+│   ├── soundtracks.py     which sound tracks of a recording belong together (game, microphone)
 │   ├── accel.py           NVIDIA GPU detection for speech recognition and NVENC
 │   ├── models.py          Whisper model downloads and status
 │   ├── proxy.py           fast preview copy of the source video
