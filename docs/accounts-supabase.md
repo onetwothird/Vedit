@@ -47,6 +47,10 @@ asked for in the desktop app always opens the Site URL. See step 3 of the [websi
 1. In Google Cloud Console, create an **OAuth client ID** of type **Web application**.
 2. Under **Authorized redirect URIs**, add `https://your-project-ref.supabase.co/auth/v1/callback`.
 3. In Supabase, open **Authentication > Sign In / Providers > Google**, turn it on, and paste the client ID and secret.
+4. A new client is in **Testing**: only the accounts listed under **Google Auth Platform > Audience > Test users** can sign
+   in. To let everyone in, fill in the home page, privacy policy and terms links under **Branding**, add the website's
+   domain to **Authorized domains**, save, and choose **Publish app** under **Audience**. Vedit asks only for the name, email
+   and picture, so no Google review is needed as long as you don't upload a logo.
 
 ## 5. Facebook
 
@@ -57,7 +61,11 @@ asked for in the desktop app always opens the Site URL. See step 3 of the [websi
    **Allow users without an email**. Facebook accounts made with a phone number don't share an email, and Supabase
    refuses them otherwise ("Error getting user email from external provider"). Such an account stays separate from
    the same person's Google account, because there is no email to link the two.
-5. Meta needs the app switched to Live (with a privacy policy URL) before people outside your developer team can sign in.
+5. Until the app is published, only people with a role in it can sign in; everyone else sees "App not active". Under
+   **App settings > Basic**, add the privacy policy and terms links, the data deletion link, a 1024 x 1024 icon and a
+   category, save, and then choose **Publish**.
+
+The website has the three pages both ask for: `/privacy/`, `/terms/` and `/delete-data/`.
 
 ## 6. Lifetime plan
 
