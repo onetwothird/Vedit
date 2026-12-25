@@ -8,6 +8,7 @@ edl.json "captions" block (all optional):
   {"enabled": true, "style": "pop" | "box" | "clean" | "karaoke" | "emoji", "max_words": 3, "font": "Montserrat ExtraBold", "size": null,
    "color": "#FFFFFF", "highlight": "#FFD400", "uppercase": true, "position": "lower" | "middle" | "bottom",
    "hide_fillers": true, "srt": true, "replace": {"teh": "the"}, "min_show": 0.7,
+   "edits": [{"words": [12, 13], "text": "Claude Code"}], "shift": -0.2,  <- text typed over words 12-13; captions 0.2 s earlier
    "speaker_colors": {"maria": "#FF6FB5", "narrator": "#FFD400"},   # skits: active word colored per speaker
    "emoji_font": "Segoe UI Emoji", "scale": 100, "outline_color": "#000000", "outline_scale": 100, "shadow": 1,
    "bold": null, "active_scale": 108}
@@ -24,13 +25,14 @@ from __future__ import annotations
 import argparse
 import functools
 import sys
+from bisect import bisect_right
 from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import hex_to_ass, is_word_char, norm_word  # noqa: E402
 from edl import Timeline  # noqa: E402
-from languages import is_rtl, join_words, text_width, upper as capitals, whisper_code, word_gap  # noqa: E402
+from languages import is_rtl, join_words, text_width, typed_words, upper as capitals, whisper_code, word_gap  # noqa: E402
 
 
 # the default caption font: heavy, rounded and readable at phone size, the usual Reels/TikTok caption look;
@@ -218,7 +220,7 @@ def join_hyphen_pieces(words):
     """Whisper splits Taglish words like "nag-agree" into "nag" + "-agree". Glue them back into one word."""
     out = []
     for w in words:
-        if out and w["text"].startswith("-") and len(w["text"]) > 1 and w["clip"] == out[-1]["clip"] \
+        if out and not w.get("typed") and w["text"].startswith("-") and len(w["text"]) > 1 and w["clip"] == out[-1]["clip"] \
                 and out[-1]["text"][-1:] not in PAUSES:
             out[-1] = {**out[-1], "text": out[-1]["text"] + w["text"], "oend": w["oend"]}
         else:
@@ -230,6 +232,8 @@ def apply_replacements(words, repl: dict):
     if not repl:
         return
     for w in words:
+        if w.get("typed"):
+            continue
         key = norm_word(w["text"])
         for k, v in repl.items():
             if key == norm_word(k):
@@ -238,6 +242,57 @@ def apply_replacements(words, repl: dict):
                     word -= 1
                 trail = w["text"][word:]
                 w["text"] = v + trail
+
+
+def typed_over(words, edits, ref: str):
+    """Put the text a person typed in place of the words they typed it on. `edits` are {"words": [first, last], "text",
+    "src"?} by word number in the transcript of `src` (the main video's when absent). However many words the text has, they
+    share the time of the ones they replace that the edit kept; an empty text leaves those words out of the captions."""
+    spans: dict[str, list] = {}
+    for e in sorted(edits or [], key=lambda e: e["words"][0]):
+        spans.setdefault(e.get("src", ref), []).append((e["words"][0], e["words"][1], str(e.get("text") or "")))
+    if not spans:
+        return words
+    starts = {src: [a for a, _, _ in found] for src, found in spans.items()}
+
+    def edit_of(w):
+        src = w.get("of", ref)
+        k = bisect_right(starts.get(src, ()), w["n"]) - 1
+        return (src, k) if k >= 0 and w["n"] <= spans[src][k][1] else None
+
+    out, run, cur = [], [], None
+
+    def close():
+        if not run:
+            return
+        texts = typed_words(spans[cur[0]][cur[1]][2])
+        room = [max(1, text_width(x)) for x in texts]
+        t, each, k = run[0]["ostart"], (run[-1]["oend"] - run[0]["ostart"]) / max(1, sum(room)), 0
+        for x, n in zip(texts, room):
+            while k + 1 < len(run) and run[k + 1]["ostart"] <= t + 1e-6:
+                k += 1  # the word it is shown on says which piece and speaker it belongs to
+            out.append({**run[k], "text": x, "ostart": t, "oend": t + n * each, "filler": None, "typed": True})
+            t += n * each
+
+    for w in words:
+        found = edit_of(w)
+        if found is None or found != cur or w["n"] <= run[-1]["n"]:  # the same words again: the piece is played twice
+            close()
+            run, cur = [], found
+        if found is None:
+            out.append(w)
+        else:
+            run.append(w)
+    close()
+    return out
+
+
+def moved(words, by: float, end: float):
+    """The words `by` seconds later (earlier when negative); what would fall outside the video is left out."""
+    if not by:
+        return words
+    return [{**w, "ostart": max(0.0, w["ostart"] + by), "oend": min(end, w["oend"] + by)} for w in words
+            if w["oend"] + by > 0.05 and w["ostart"] + by < end - 0.05]
 
 
 def _hex(color, default: str = "#FFFFFF") -> str:
@@ -301,8 +356,9 @@ def _plan(tl: Timeline):
 
     groups = []
     if cfg.get("enabled", True):
-        words = [w for w in tl.output_words() if not (cfg["hide_fillers"] and w["filler"] == "hard")]
-        words = join_hyphen_pieces(words)
+        words = typed_over(tl.output_words(), cfg.get("edits"), tl.ref)
+        words = [w for w in words if not (cfg["hide_fillers"] and w["filler"] == "hard")]
+        words = moved(join_hyphen_pieces(words), float(cfg.get("shift") or 0), tl.duration)
         apply_replacements(words, cfg.get("replace") or {})
         min_show = float(cfg.get("min_show", 0.7))  # seconds a caption must stay up to be readable
         raw = group_words(words, max_words, max_chars)
