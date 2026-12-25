@@ -162,9 +162,10 @@ def plain_color(v: dict, pix_fmt: str = "yuv420p") -> list[str]:
         print("[color] this ffmpeg has no zscale filter: HDR colours stay as they are", file=sys.stderr)
         return []
     if r == "pc" or m in ("smpte170m", "bt470bg", "bt2020nc", "gbr"):
-        # without these flags the rounding makes every picture a little darker
+        # without these flags the rounding makes every picture a little darker. The matrix and the range are named again at
+        # the end because FFmpeg 6 and older convert the picture but leave the file's old names on it
         return ["scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int", f"format={pix_fmt}",
-                "setparams=color_primaries=bt709:color_trc=bt709"]
+                "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"]
     return []
 
 
