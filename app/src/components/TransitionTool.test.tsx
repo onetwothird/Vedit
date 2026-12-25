@@ -21,7 +21,7 @@ describe("transition patch (the local port of edl_ops)", () => {
 
   it("refuses what the engine refuses", () => {
     expect(() => patchSection(EDL, "transition", { type: "teleport" })).toThrow(/type/);
-    expect(() => patchSection(EDL, "transition", { type: "whip", duration: 3 })).toThrow(/duration/);
+    expect(() => patchSection(EDL, "transition", { type: "whip", duration: 3.5 })).toThrow(/duration/);
     expect(() => patchSection(EDL, "transition", { style: "fast" })).toThrow(/unknown transition keys/);
   });
 
