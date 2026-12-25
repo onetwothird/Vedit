@@ -85,7 +85,11 @@ def _text_overlays(tl, fc: list[str], vlab: str, OW: int, OH: int) -> str:
         fs = max(12, round(OH * 0.05 * float(ov.get("size", 1))))
         pad = max(6, fs // 3)
         txt.write_text(wrap_text(str(ov.get("text", "")), fs, OW * TEXT_WIDTH - 2 * pad, face), encoding="utf-8")
-        y = TEXT_Y.get(ov.get("position", "top"), TEXT_Y["top"])
+        x, y = "(w-text_w)/2", TEXT_Y.get(ov.get("position", "top"), TEXT_Y["top"])
+        if "x" in ov:
+            x = f"w*{number(ov['x'])}-text_w/2"
+        if "y" in ov:
+            y = f"h*{number(ov['y'])}-text_h/2"
         rgb = str(ov.get("color", "#FFFFFF")).lstrip("#")
         if not re.fullmatch(r"[0-9A-Fa-f]{6}", rgb):
             raise ValueError("text color must look like #FFD400")
@@ -99,7 +103,7 @@ def _text_overlays(tl, fc: list[str], vlab: str, OW: int, OH: int) -> str:
         if anim in ("rise", "drop"):
             move = f"{'+' if anim == 'rise' else '-'}h*0.04*pow(1-min(1,max(0,{u}/{ANIM_TIME})),2)"
         fc.append(f"[{vlab}]drawtext=textfile='{filter_path(txt)}'{font}:expansion=none:fontsize={fs}:fontcolor=0x{rgb}:"
-                  f"text_align=C:{style}:x=(w-text_w)/2:y='{y}{move}':"
+                  f"text_align=C:{style}:x={x}:y='{y}{move}':"
                   f"enable='between(t,{at:.3f},{at + dur:.3f})'[vt{k}]")
         vlab = f"vt{k}"
     return vlab
@@ -543,6 +547,8 @@ def media_layers(tl: Timeline, layers: list[dict], inputs: list[str], fc: list[s
             m = round(OW * 0.04)
             xy = {"top-right": f"W-w-{m}:{m}", "top-left": f"{m}:{m}", "bottom-left": f"{m}:H-h-{m}",
                   "bottom-right": f"W-w-{m}:H-h-{m}", "center": "(W-w)/2:(H-h)/2"}[ov.get("position", "top-right")]
+            if "x" in ov or "y" in ov:
+                xy = f"W*{number(ov.get('x', 0.5))}-w/2:H*{number(ov.get('y', 0.5))}-h/2"
         fade = float(ov.get("fade", 0.25))
         op = float(ov.get("opacity", 1.0))
         ch = f"[{n_in}:v]{sc},{overlay_color(ov, p)}setsar=1,format=yuva420p"
