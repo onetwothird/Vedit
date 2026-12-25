@@ -96,6 +96,9 @@ export function displayName(meta: { full_name?: string; name?: string; nickname?
   return pool.reduce((best, n) => (n.split(" ").length > best.split(" ").length ? n : best), given);
 }
 
+/** How long the check before a social sign in may take. */
+const SETTINGS_WAIT_MS = 10_000;
+
 /** What Supabase answers when the refresh token itself is over. Anything else (its servers, a rate limit, the network,
     a wrong project key) says nothing about the session, which is then kept. */
 const SESSION_OVER = new Set(["refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
@@ -164,6 +167,19 @@ export function supabaseProvider(opts: SupabaseOptions): AuthProvider {
     }
     if (!res.ok) throw new AuthError(errorCode(res.status, json), String(json.error_code ?? json.code ?? json.error ?? ""));
     return json as unknown as TokenResponse;
+  }
+
+  /** Before anyone leaves for the provider's page: a sign in the project has switched off would answer there with raw
+      code, and a paused project with nothing at all. An unclear answer lets them go on. */
+  async function checkSocial(provider: SocialProvider): Promise<void> {
+    let res: Response;
+    try {
+      res = await doFetch(`${opts.url}/auth/v1/settings`, { headers: { apikey: opts.anonKey }, signal: AbortSignal.timeout(SETTINGS_WAIT_MS) });
+    } catch {
+      throw new AuthError("network");
+    }
+    const settings = res.ok ? ((await res.json().catch(() => null)) as { external?: Record<string, unknown> } | null) : null;
+    if (settings?.external?.[provider] === false) throw new AuthError("social_unavailable");
   }
 
   function toAccount(u: SupabaseUser, provider?: Account["provider"]): Account {
@@ -253,6 +269,7 @@ export function supabaseProvider(opts: SupabaseOptions): AuthProvider {
 
     async social(provider: SocialProvider) {
       if (embedded && !opts.desktop) throw new AuthError("social_unavailable");
+      await checkSocial(provider);
       const { verifier, challenge } = await pkcePair();
       try {
         sessionStorage.setItem(PKCE, verifier);
