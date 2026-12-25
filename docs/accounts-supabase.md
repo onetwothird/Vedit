@@ -22,7 +22,7 @@ demo accounts, whatever `.env.local` says.)
 **Authentication > URL Configuration**
 
 - **Site URL:** `http://localhost:5173`
-- **Redirect URLs:** add `http://localhost:5173/`
+- **Redirect URLs:** add `http://localhost:5173/` and `vedit://auth` (the installed app)
 
 Google and Facebook, and the links in the confirmation and password reset emails, send people back to these
 addresses. For an address that is not listed, Supabase uses the Site URL instead.
@@ -78,6 +78,16 @@ signing out and back in.
 
 - The installed app is allowed to reach `https://*.supabase.co` (see `connect-src` in `src-tauri/tauri.conf.json`).
 - Email sign in works in the desktop window.
-- Google refuses sign in from embedded windows, so the desktop app answers "Google and Facebook sign in come
-  with the installer" for now. The installer task adds the system-browser hand-off: open the provider in the
-  default browser and return through a `vedit://` link. That `vedit://` address then goes in the Redirect URLs list.
+- Google refuses sign in from embedded windows, so Google and Facebook open in the person's own browser and come back
+  to the app through a `vedit://auth` link. That address must be in the **Redirect URLs** list; without it the browser
+  ends up on the Site URL and the app keeps waiting.
+
+## When a sign in doesn't work
+
+- **"Can't reach the account service"**: open the project in the Supabase dashboard. Supabase pauses a free project
+  after about a week without use, and then its address stops working for everyone: email, Google and Facebook. Choose
+  **Resume project** and wait a few minutes. The Pro plan never pauses.
+- **"That sign in isn't available yet"**: Google or Facebook is switched off under **Authentication > Sign In /
+  Providers**. The app asks the project before it opens the provider's page.
+- **Google says `redirect_uri_mismatch`, or Facebook says the URL is blocked**: the callback address in step 4 or 5 is
+  missing or misspelled there.
