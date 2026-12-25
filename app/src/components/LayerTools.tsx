@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { isTauri } from "../engine/client";
 import { isWeb } from "../engine/flavor";
 import type { BrollSuggestions, Overlay } from "../engine/types";
-import { duplicateLayer, isMedia, laneOf, newBroll, newEffect, newSound, newText, withIds, type Lane } from "../edit/overlays";
+import { duplicateLayer, isMedia, laneOf, newBroll, newEffect, newSound, newText, PIP_WIDTH, placeOf, putAt, withIds, type Lane } from "../edit/overlays";
 import { CAPTION_FONTS, cssFont } from "../edit/captionFonts";
 import { ANIMS, EFFECT_STRENGTH, EFFECTS, SOUNDS } from "../edit/looks";
 import { playSound } from "../lib/sfx";
@@ -39,7 +39,6 @@ export interface LayerToolProps {
 }
 
 const TEXT_POS = ["top", "center", "bottom"] as const;
-const SIZES = [[0.8, "s"], [1, "m"], [1.4, "l"]] as const;
 const PIP_POS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 
 const Icon = ({ d }: { d: string }) => (
@@ -65,6 +64,20 @@ function Seg<T extends string | number>({ label, value, options, onChange }: {
         ))}
       </div>
     </div>
+  );
+}
+
+const share = (v: number) => `${Math.round(v * 100)}%`;
+
+/** Where the layer sits in the frame. Dragging it on the video does the same. */
+function Place({ o, onChange }: { o: Overlay; onChange(o: Overlay): void }) {
+  const { x, y } = placeOf(o);
+  return (
+    <>
+      <Slider label={t("edit.place.x")} value={x} min={0} max={1} step={0.01} format={share} onCommit={(v) => onChange(putAt(o, v, y))} />
+      <Slider label={t("edit.place.y")} value={y} min={0} max={1} step={0.01} format={share} onCommit={(v) => onChange(putAt(o, x, v))} />
+      <p className="hint">{t("edit.place.hint")}</p>
+    </>
   );
 }
 
@@ -145,11 +158,14 @@ export function TextTool(props: LayerToolProps) {
       {selected?.type === "text" && (
         <div className="ly-edit" role="group" aria-label={t("edit.ly.selected")}>
           <TextField o={selected} onChange={change} />
-          <Seg label={t("edit.tl.text.pos")} value={selected.position} options={TEXT_POS.map((p) => [p, t(`edit.tl.text.pos.${p}`)] as const)} onChange={(v) => change({ ...selected, position: v })} />
-          <Seg
-            label={t("edit.tl.text.size")} value={(selected.size ?? 1) as 0.8 | 1 | 1.4}
-            options={SIZES.map(([v, k]) => [v, t(`edit.tl.text.size.${k}`)] as const)} onChange={(v) => change({ ...selected, size: v })}
+          <Seg<string>
+            label={t("edit.tl.text.pos")} value={selected.x === undefined && selected.y === undefined ? selected.position : ""}
+            options={TEXT_POS.map((p) => [p, t(`edit.tl.text.pos.${p}`)] as const)}
+            onChange={(v) => change({ ...selected, position: v as (typeof TEXT_POS)[number], x: undefined, y: undefined })}
           />
+          <Place o={selected} onChange={change} />
+          <Slider label={t("edit.tl.text.size")} value={selected.size ?? 1} min={0.2} max={5} step={0.05} format={share}
+            onCommit={(v) => change({ ...selected, size: Math.round(v * 100) / 100 })} />
           <div className="ed-row ed-row-stack">
             <span className="ed-label" id={fontId}>{t("edit.cap.font")}</span>
             <div className="cap-fonts" role="radiogroup" aria-labelledby={fontId}>
@@ -189,7 +205,7 @@ export function EffectsTool(props: LayerToolProps) {
             <Slider label={t("edit.fx.strength")} value={selected.strength ?? EFFECT_STRENGTH} min={0.1} max={1} step={0.05}
               format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => change({ ...selected, strength: Math.round(v * 100) / 100 })} />
           ) : (
-            <Slider label={t("edit.fx.volume")} value={selected.volume ?? 0.8} min={0} max={2} step={0.05}
+            <Slider label={t("edit.fx.volume")} value={selected.volume ?? 0.8} min={0} max={4} step={0.05}
               format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => { change({ ...selected, volume: Math.round(v * 100) / 100 }); playSound(selected.sound, v); }} />
           )}
           <LayerActions o={selected} onDuplicate={() => duplicate(selected)} onDelete={() => remove(selected)} />
@@ -214,6 +230,8 @@ export function EffectsTool(props: LayerToolProps) {
   );
 }
 
+const MAX_TEXT = 1000; // scripts/edl_ops.py
+
 /** Saved when you leave the field or press Enter, so typing is one undo step. A new layer opens with its
     placeholder selected, ready to type over. */
 function TextField({ o, onChange }: { o: Extract<Overlay, { type: "text" }>; onChange(o: Overlay): void }) {
@@ -226,7 +244,7 @@ function TextField({ o, onChange }: { o: Extract<Overlay, { type: "text" }>; onC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.id]);
   const commit = () => {
-    const v = text.trim().slice(0, 200);
+    const v = text.trim().slice(0, MAX_TEXT);
     if (v && v !== o.text) onChange({ ...o, text: v });
     else setText(o.text);
   };
@@ -238,7 +256,7 @@ function TextField({ o, onChange }: { o: Extract<Overlay, { type: "text" }>; onC
         ref={field}
         rows={2}
         value={text}
-        maxLength={200}
+        maxLength={MAX_TEXT}
         onChange={(e) => setText(e.currentTarget.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -310,10 +328,20 @@ export function BrollTool(props: LayerToolProps) {
           />
           <p className="hint">{t("edit.tl.broll.hint")}</p>
           {selected.mode === "pip" && (
-            <Seg
-              label={t("edit.tl.broll.corner")} value={(selected.position ?? "top-right") as (typeof PIP_POS)[number]}
-              options={PIP_POS.map((p) => [p, t(`edit.tl.broll.corner.${p}`)] as const)} onChange={(v) => change({ ...selected, position: v })}
-            />
+            <>
+              <Seg<string>
+                label={t("edit.tl.broll.corner")} value={selected.x === undefined && selected.y === undefined ? selected.position ?? "top-right" : ""}
+                options={PIP_POS.map((p) => [p, t(`edit.tl.broll.corner.${p}`)] as const)}
+                onChange={(v) => change({ ...selected, position: v as (typeof PIP_POS)[number], x: undefined, y: undefined })}
+              />
+              <Place o={selected} onChange={change} />
+              <Slider label={t("edit.place.size")} value={selected.scale ?? PIP_WIDTH} min={0.05} max={1} step={0.01} format={share}
+                onCommit={(v) => change({ ...selected, scale: Math.round(v * 100) / 100 })} />
+            </>
+          )}
+          {selected.mode !== "insert" && (
+            <Slider label={t("edit.place.opacity")} value={selected.opacity ?? 1} min={0.05} max={1} step={0.05} format={share}
+              onCommit={(v) => change({ ...selected, opacity: v > 0.995 ? undefined : Math.round(v * 100) / 100 })} />
           )}
           <LayerActions o={selected} onDuplicate={() => duplicate(selected)} onDelete={() => remove(selected)} />
         </div>
