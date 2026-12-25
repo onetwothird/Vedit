@@ -54,6 +54,9 @@ def test_a_highlight_covers_the_new_words_and_a_title_made_from_the_old_ones_is_
     got = relisten.moved_highlight(h, OLD, NEW)
     assert (got["w0"], got["w1"], got["title"], got["score"], got["start"]) == (0, 2, "Kumusta po kayo", 80, 1.0)
     assert relisten.moved_highlight({**h, "title": "My own title"}, OLD, NEW)["title"] == "My own title"
+    first = [{"w0": 0, "w1": 1}, {"w0": 2, "w1": 9}]  # the title is the first sentence only
+    got = relisten.moved_highlight({**h, "title": relisten.make_title(OLD[0:2])}, OLD, NEW, first, first)
+    assert got["title"] == relisten.make_title(NEW[0:2]) != relisten.make_title(NEW[0:3])
     quiet = relisten.moved_highlight({**h, "start": 6.5, "end": 8, "w0": 5, "w1": 5}, OLD, NEW)
     assert 0 <= quiet["w0"] <= quiet["w1"] < len(NEW)
 
