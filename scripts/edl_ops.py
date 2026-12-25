@@ -132,6 +132,7 @@ def clip_edl(wd: Path, h: Highlight, preset: str, language: str | None, brand: P
         elif edl["output"].get("aspect") in ("9:16", "1:1", "4:5"):
             clip["crop_x"] = "auto"
         edl["clips"] = [clip]
+        edl["audio"]["voice_polish"] = False  # shots, music and a crowd are the sound here: keep them as they are
     elif (wd / "transcript.main.json").exists():
         edl["clips"] = _clamp_words(edl["clips"], h["w0"], h["w1"])
     else:
