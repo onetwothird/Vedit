@@ -595,7 +595,7 @@ export default function Story() {
                               <span className="sr-only">{t("story.scene.say", { n: i + 1 })}</span>
                               <textarea
                                 rows={2}
-                                maxLength={2000}
+                                maxLength={5000}
                                 value={sc.text}
                                 placeholder={t(sc.kind === "image" ? "story.scene.say.placeholder" : "story.scene.say.placeholder.clip")}
                                 onChange={(e) => setScene(i, { text: e.target.value })}
