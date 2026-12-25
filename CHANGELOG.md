@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+**Speech**
+- **Whole sentences no longer go missing.** The speech model now and then jumped over a sentence, in any language: up to a quarter of
+  a one-minute Hindi talk was not in its transcript, captions or cuts. It now listens in shorter stretches, and where a voice is heard
+  but no words were written down it listens again. Nine test talks in nine languages, read by computer voices, all come out 97 % right or better
+- Pauses are found in languages written without commas and full stops too, such as Japanese and Thai, so their dead air is cut as well
+- Videos imported before keep their old words until they are imported again, or read again with "Wrong language?"
+
+**Captions**
+- **Correct anything the captions say**: pick one word or several in the Transcript and type any number of words in their place, or leave
+  them out of the captions. The cuts stay where they are, and "Use what was heard" brings the words back. One word can still be
+  changed everywhere in the clip
+- **Wrong language?** in the Transcript listens to the video again in another language. The cuts and layers are kept, and an AI model is
+  downloaded first if that language needs one. Windows app only
+- Captions can come up to 2 seconds earlier or later, and sit at any height
+- A gameplay clip somebody talks over has a Transcript too, to correct its captions
+
+**Editing**
+- **Text and small windows go anywhere**: drag them on the video, or use the sliders. Any size, and photos and videos can be see-through
+- Wider ranges: speed 0.1x to 16x, zoom to 5x, transitions to 3 s, fades to 10 s, sounds and pieces to 4 times the volume, text up to
+  1,000 letters, a timeline that zooms in 4 times closer, 200 clips in a video and 200 videos in a batch in the Windows app
+
+**Export**
+- **Big edits export**: a clip with hundreds of cuts, texts, sounds, effects or photos failed on Windows with a command that was too long.
+  There is no such limit any more
+- Photos and videos over the clip stay until their last frame; they went one frame early
+
 ## 0.5.1 - 2026-12-25
 
 **Speech**
