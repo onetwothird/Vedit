@@ -65,7 +65,7 @@ def test_a_restore_with_pieces_undoes_a_cut_exactly(w0, w1, pieces):
     assert restore_words(cut_words(TIGHT, w0, w1), w0, w1)["clips"] != TIGHT["clips"]  # joined: the pauses come back
 
 
-@pytest.mark.parametrize("pieces", ["x", [1], [{"w": True}], [{"w": 5, "zoom": 9}], [{"w": 5, "zoom": float("nan")}],
+@pytest.mark.parametrize("pieces", ["x", [1], [{"w": True}], [{"w": 5, "zoom": 11}], [{"w": 5, "zoom": float("nan")}],
                                     [{"w": 5, "punchin": 1}], [{}]])
 def test_bad_pieces_are_refused(pieces):
     with pytest.raises(ValueError):
@@ -266,7 +266,7 @@ def test_patch_section_framing_null_removes_keys():
 
 def test_patch_section_overlays_replace_and_clean():
     items = [
-        {"id": "t1", "type": "text", "at": {"src": "main", "t": 2}, "duration": 3, "text": "Day 1", "position": "top", "x": 9},
+        {"id": "t1", "type": "text", "at": {"src": "main", "t": 2}, "duration": 3, "text": "Day 1", "position": "top", "glow": 9},
         {"type": "image", "at": {"src": "main", "t": 5.5}, "duration": 2, "path": "C:/b.png", "mode": "pip", "position": "top-left"},
     ]
     out = patch_section(E, "overlays", {"items": items})
@@ -294,7 +294,7 @@ def test_patch_section_framing_speed_and_bad_speed():
     out = patch_section(edl, "framing", {"speed": 1.25})
     assert [c["speed"] for c in out["clips"]] == [1.25, 1.25]
     assert "speed" not in patch_section(out, "framing", {"speed": None})["clips"][0]
-    for bad in (0.1, 9, "fast", True):
+    for bad in (0.05, 17, "fast", True):
         with pytest.raises(ValueError):
             patch_section(edl, "framing", {"speed": bad})
 
@@ -325,7 +325,7 @@ def test_framing_can_move_the_picture_up_and_down_and_zoom_in_further():
     e = {"clips": [{"src": "main", "words": [0, 9]}, {"src": "main", "words": [12, 20]}]}
     out = patch_section(e, "framing", {"crop_y": 0.3, "zoom": 2.0})
     assert [c["crop_y"] for c in out["clips"]] == [0.3, 0.3] and [c["zoom"] for c in out["clips"]] == [2.0, 2.0]
-    for bad in ({"crop_y": 1.5}, {"crop_y": "top"}, {"zoom": 0.5}, {"zoom": 9}, {"crop_x": -0.1}):
+    for bad in ({"crop_y": 1.5}, {"crop_y": "top"}, {"zoom": 0.5}, {"zoom": 11}, {"crop_x": -0.1}):
         with pytest.raises(ValueError):
             patch_section(e, "framing", bad)
 
