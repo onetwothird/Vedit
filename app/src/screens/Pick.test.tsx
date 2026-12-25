@@ -174,20 +174,20 @@ describe("Pick", () => {
     expect((button("Find more clips") as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("never asks for more than 60 clips", async () => {
+  it("never asks for more than 200 clips", async () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => clip(`x${i}`, i * 100, 50 + (i % 40)));
-    fake.getProject.mockResolvedValue(project(many(57)));
+    fake.getProject.mockResolvedValue(project(many(197)));
     fake.analyze.mockResolvedValue(job({ id: "j-cap", pct: 0, state: "queued" }));
-    await mount({ analyze: { clips: 57, new: 57 } });
+    await mount({ analyze: { clips: 197, new: 197 } });
     await act(async () => button("Find more clips").click());
-    expect(fake.analyze).toHaveBeenCalledWith("p1", { max_clips: 60 });
+    expect(fake.analyze).toHaveBeenCalledWith("p1", { max_clips: 200 });
   });
 
-  it("disables Find more clips at 60 clips and says why", async () => {
-    fake.getProject.mockResolvedValue(project(Array.from({ length: 60 }, (_, i) => clip(`x${i}`, i * 100, 50))));
-    await mount({ analyze: { clips: 60, new: 60 } });
+  it("disables Find more clips at 200 clips and says why", async () => {
+    fake.getProject.mockResolvedValue(project(Array.from({ length: 200 }, (_, i) => clip(`x${i}`, i * 100, 50))));
+    await mount({ analyze: { clips: 200, new: 200 } });
     expect((button("Find more clips") as HTMLButtonElement).disabled).toBe(true);
-    expect(text()).toContain("You have the most clips Vedit can find (60).");
+    expect(text()).toContain("You have the most clips Vedit can find (200).");
   });
 });
 
