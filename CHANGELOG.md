@@ -19,6 +19,8 @@
 
 **Fixed**
 - The app builds again after the Tauri update: its npm packages match the Rust ones, and a test checks they stay matched
+- Google and Facebook sign in: when one is switched off, or the account service can't be reached, the app says so instead of
+  opening a browser page that only shows an error
 
 ## 0.4.0 - 2026-12-24
 
