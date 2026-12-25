@@ -766,19 +766,20 @@ class Engine:
         fresh, main = wd / f"transcript.{relisten.NAME}.json", wd / "transcript.main.json"
         try:
             tr = {**load_json(fresh), "name": "main"}
-            old = load_json(main).get("words") or [] if main.is_file() else []
-            new = tr.get("words") or []
+            before = load_json(main) if main.is_file() else {}
+            old, new = before.get("words") or [], tr.get("words") or []
             if not new:
                 raise NothingHeard(relisten.NOTHING_HEARD)
             chosen = p.settings.get("listen_language") or p.language
             spoken = whisper_code(chosen) or tr.get("language")
             edits = {f: relisten.moved(load_json(f), old, new, spoken) for f in wd.glob("*.edl.json")}
+            sents = before.get("sentences") or [], tr.get("sentences") or []
             others = [q for q in list_recent(limit=sys.maxsize) if q.id != p.id and workdir_for(q.source) == wd]
             for q in (p, *others):
                 q.language = chosen
                 for c in q.clips:
                     c.highlight = {**whole_highlight(wd, q.source, new), "title": c.highlight.get("title", "")} \
-                        if c.highlight.get("id") == WHOLE_ID else relisten.moved_highlight(c.highlight, old, new)
+                        if q.type != "clip" else relisten.moved_highlight(c.highlight, old, new, *sents)
             for f, e in edits.items():
                 _atomic_write_json(f, e)
             _atomic_write_json(main, tr)
