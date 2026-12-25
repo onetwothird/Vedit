@@ -6,6 +6,13 @@ const norm = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}_']/gu,
 /** The word with its trailing punctuation removed: what a fix replaces. */
 export const bareWord = (text: string): string => text.replace(/[.,!?;:"”]+$/u, "") || text;
 
+/** The key of `replace` that respells this word, if one does. */
+export const fixOf = (text: string, replace: Record<string, string> | undefined): string | undefined =>
+  Object.keys(replace ?? {}).filter((wrong) => norm(wrong) === norm(text)).at(-1);
+
+/** The same word, whatever its case and punctuation. */
+export const sameWord = (a: string, b: string): boolean => norm(a) === norm(b);
+
 /** How `text` reads in the captions after the `replace` fixes. */
 export function spelledAs(text: string, replace: Record<string, string> | undefined): string {
   if (!replace) return text;
