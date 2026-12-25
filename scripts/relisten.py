@@ -60,7 +60,12 @@ def moved(edl: dict, old: list[dict], new: list[dict], language: str | None) -> 
     return e
 
 
-def moved_highlight(h: dict, old: list[dict], new: list[dict]) -> dict:
+def _title(words: list[dict], sents: list[dict], a: int, b: int) -> str:
+    """The title Vedit gives a clip of words a..b: its first sentence (see highlights.find_highlights)."""
+    return make_title(words[a:min([b, *(s["w1"] for s in sents if s["w0"] <= a <= s["w1"])]) + 1])
+
+
+def moved_highlight(h: dict, old: list[dict], new: list[dict], old_sents: list[dict] = (), new_sents: list[dict] = ()) -> dict:
     """A clip's place in the new transcript, and its title again when Vedit had made it from the old words."""
     out = dict(h)
     found = _between(new, float(h["start"]) - 0.2, float(h["end"]) + 0.2)
@@ -69,6 +74,6 @@ def moved_highlight(h: dict, old: list[dict], new: list[dict]) -> dict:
         found = (at, at)
     out["w0"], out["w1"] = found
     w0, w1 = h.get("w0"), h.get("w1")
-    if isinstance(w0, int) and isinstance(w1, int) and h.get("title") == make_title(old[w0:w1 + 1]):
-        out["title"] = make_title(new[found[0]:found[1] + 1]) or h["title"]
+    if isinstance(w0, int) and isinstance(w1, int) and h.get("title") == _title(old, old_sents, w0, w1):
+        out["title"] = _title(new, new_sents, *found) or h["title"]
     return out
