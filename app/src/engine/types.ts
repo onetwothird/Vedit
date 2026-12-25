@@ -69,7 +69,7 @@ export interface ProjectSettings {
   title?: string;
 }
 
-export type JobKind = "analyze" | "export" | "model" | "story" | "zip" | "sync";
+export type JobKind = "analyze" | "export" | "model" | "story" | "zip" | "sync" | "listen";
 export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface AnalyzeResult {
@@ -166,12 +166,15 @@ export interface Edl {
     video, so an overlay stays on its moment when words before it are cut; `duration` is seconds of output. */
 export type Overlay =
   | { id?: string; type: "text"; at: { src: string; t: number }; duration: number; text: string; position: "top" | "center" | "bottom"; size?: number;
+      /** Where its middle is, as a share of the frame; without them `position` says. */ x?: number; y?: number;
       /** #RRGGBB; white when absent. */ color?: string; font?: string; /** false: an outline instead of the dark box. */ box?: boolean; anim?: string }
   | { id?: string; type: "effect"; at: { src: string; t: number }; duration: number; effect: string; strength?: number }
   | { id?: string; type: "sound"; at: { src: string; t: number }; duration: number; sound: string; volume?: number }
   | {
       id?: string; type: "image" | "video"; at: { src: string; t: number }; duration: number; path: string; mode: "full" | "pip" | "insert";
       position?: "top-right" | "top-left" | "bottom-left" | "bottom-right" | "center"; src_in?: number;
+      /** Picture-in-picture: where its middle is and its width, as shares of the frame. */ x?: number; y?: number; scale?: number;
+      opacity?: number;
     };
 
 export interface CaptionWord {
@@ -493,6 +496,8 @@ export interface Engine {
   getProject(pid: string): Promise<Project>;
   analyze(pid: string, body?: AnalyzeBody): Promise<Job>;
   transcript(pid: string): Promise<Transcript>;
+  /** Listens to the video again in another language; its edits keep their cuts (desktop only). */
+  listen(pid: string, language: Language): Promise<Job>;
   filmstrip(pid: string): Promise<FilmstripInfo>;
   clip(pid: string, hid: string): Promise<ClipView>;
   patchClip(pid: string, hid: string, op: ClipOp): Promise<ClipView>;
