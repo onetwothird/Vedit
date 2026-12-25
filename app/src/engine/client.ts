@@ -118,6 +118,7 @@ export function createClient(opts: ClientOptions): Client {
     getProject: (pid) => request<Project>("GET", `/projects/${enc(pid)}`),
     analyze: (pid, body?: AnalyzeBody) => job(request<Job>("POST", `/projects/${enc(pid)}/analyze`, body ?? {})),
     transcript: (pid) => request<Transcript>("GET", `/projects/${enc(pid)}/transcript`),
+    listen: (pid, language) => job(edited(pid, request<Job>("POST", `/projects/${enc(pid)}/listen`, { language }))),
     filmstrip: (pid) => request<FilmstripInfo>("GET", `/projects/${enc(pid)}/filmstrip`),
     clip: (pid, hid) => request<ClipView>("GET", `/projects/${enc(pid)}/clips/${enc(hid)}`),
     patchClip: (pid, hid, op: ClipOp) => edited(pid, request<ClipView>("PATCH", `/projects/${enc(pid)}/clips/${enc(hid)}`, op)),
