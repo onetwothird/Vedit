@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-25
 
 **Speech**
 - **Whole sentences no longer go missing.** The speech model now and then jumped over a sentence, in any language: up to a quarter of
