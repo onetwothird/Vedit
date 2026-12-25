@@ -5,7 +5,7 @@ import { frameSize } from "../lib/frame";
 import { getSafeZone, setSafeZone } from "../lib/prefs";
 import CaptionOverlay from "./CaptionOverlay";
 import InsertStage from "./InsertStage";
-import OverlayLayer, { dueInsert, insertsOf, type Insert } from "./OverlayLayer";
+import OverlayLayer, { dueInsert, insertsOf, type Insert, type LayerDrag } from "./OverlayLayer";
 import {
   advance, captionClock, clipFraming, cropStyle, exportOnly, fitPlace, locate, mirrored, outputLength, outputStart, safeZoneBands, shapesDiffer, speedOf,
   toOutputTime, viewRanges, type Range,
@@ -37,6 +37,8 @@ export interface PlayerProps {
   /** The largest box the frame may fill. */
   fit?: { width: number; height: number };
   onTime?: (outT: number) => void;
+  /** Layers can be picked and moved on the video. */
+  drag?: LayerDrag;
   /** Drawn behind the video until it loads, and instead of it when it cannot be shown. */
   poster?: (frame: { width: number; height: number }) => ReactNode;
   ref?: Ref<PlayerHandle>;
@@ -65,7 +67,7 @@ const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
   </svg>
 );
 
-export default function Player({ view, src, onMediaError, aspect, fit = { width: 360, height: 420 }, onTime, poster, ref }: PlayerProps) {
+export default function Player({ view, src, onMediaError, aspect, fit = { width: 360, height: 420 }, onTime, drag, poster, ref }: PlayerProps) {
   const video = useRef<HTMLVideoElement>(null);
   const blurBox = useRef<HTMLCanvasElement>(null);
   const inBox = useRef<HTMLDivElement>(null);
@@ -392,7 +394,7 @@ export default function Player({ view, src, onMediaError, aspect, fit = { width:
         {shown && fx.bars > 0 && <div className="pv-bars" aria-hidden="true" style={{ borderWidth: `${(fx.bars * fh).toFixed(1)}px 0` }} />}
         {shown && insertNow && <InsertStage key={insertNow.o.id} insert={insertNow} onDone={finishInsert} />}
         {shown && !insertNow && (
-          <OverlayLayer overlays={overlays} ranges={ovRanges} out={out} frameWidth={fw} frameHeight={fh} playing={playing} />
+          <OverlayLayer overlays={overlays} ranges={ovRanges} out={out} frameWidth={fw} frameHeight={fh} playing={playing} drag={drag} />
         )}
         {shown && !insertNow && <CaptionOverlay track={view.captions} outT={captionClock(view.captions, out)} frameHeight={fh} />}
         {shown && dark > 0 && <div className="pv-dark" aria-hidden="true" style={{ opacity: dark }} />}
