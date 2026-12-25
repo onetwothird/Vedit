@@ -35,7 +35,7 @@ export interface TimelineProps {
   onLayer?(id: string | null): void;
 }
 
-const ZOOM_MAX = 10;
+const ZOOM_MAX = 40;
 
 /** Lane width when the layout cannot be measured (jsdom, first paint). */
 export const FALLBACK_WIDTH = 600;
